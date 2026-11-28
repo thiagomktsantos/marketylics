@@ -25808,7 +25808,7 @@ html, body {{ background:transparent; overflow:hidden; font-family:'DM Sans',san
 
     _ultimo_seo_sites_safe = html.escape(_ultima_seo_sites) if _ultima_seo_sites else "Nenhuma atualização realizada"
     st.markdown(f"""
-        <div style="display:flex;align-items:center;gap:12px;margin:2px 0 34px 0;">
+        <div style="display:flex;align-items:center;gap:12px;margin:2px 0 8px;">
             <div style="height:1px;background:#dfe5ec;flex:1"></div>
             <div style="display:flex;align-items:center;gap:4px;font-family:'DM Sans',sans-serif;font-size:9.5px;color:#8a97a6;white-space:nowrap">
                 <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#8a97a6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
@@ -26219,7 +26219,7 @@ function triggerTab(label) {{
     for (var i = 0; i < iframes.length; i++) {{
         try {{
           if (iframes[i].contentWindow === window) {{
-            iframes[i].style.height = '90px';
+            iframes[i].style.height = '78px';
             iframes[i].style.marginTop = '-35px';
             break;
           }}
@@ -26227,7 +26227,7 @@ function triggerTab(label) {{
     }}
 }})();
 </script>
-""", height=90, scrolling=False)
+""", height=78, scrolling=False)
 
     if main_tab == "sites":
 
@@ -26267,9 +26267,9 @@ html, body {{
     -webkit-font-smoothing:antialiased; overflow:visible;
 }}
 body {{ padding-bottom:8px; }}
-.outer-wrap {{ background:#f3f4f6; border-radius:16px; padding:20px; }}
+.outer-wrap {{ width:100%; }}
 .cards-grid {{
-    display:grid;
+    display:grid; width:100%;
     grid-template-columns:repeat(3,minmax(0,1fr));
     gap:18px;
 }}
@@ -26277,7 +26277,6 @@ body {{ padding-bottom:8px; }}
     .cards-grid {{ grid-template-columns:repeat(2,minmax(0,1fr)); }}
 }}
 @media (max-width:620px) {{
-    .outer-wrap {{ padding:14px; }}
     .cards-grid {{ grid-template-columns:1fr; gap:14px; }}
 }}
 .site-card {{
@@ -44899,11 +44898,11 @@ body{{padding-bottom:8px;}}
 .card-footer-btns {{ display:grid; grid-template-columns:1fr; border-top:1px solid #f3f4f6; margin-top:auto; }}
 .footer-btn {{
     padding:10px 6px; display:flex; align-items:center; justify-content:center; gap:6px;
-    font-size:12px; font-weight:700; border:none; background:#eff6ff;
+    font-size:12px; font-weight:700; border:none; background:#13649a;
     cursor:pointer; font-family:'DM Sans',sans-serif; transition:background 0.12s;
-    text-decoration:none; color:#275f8d;
+    text-decoration:none; color:#fff;
 }}
-.footer-btn:hover {{ background:#13649a; color:#ffffff !important; }}
+.footer-btn:hover {{ background:#0f517e; color:#ffffff !important; }}
 .post-ia-panel {{
     border-top:1px solid #bbf7d0; background:#f0fdf4;
     padding:12px 14px; font-size:12px; color:#374151; line-height:1.7;
@@ -45344,7 +45343,7 @@ function buildGrid(posts) {{
             + '</div>'
             + (p.resultado_ia ? '<div class="post-ia-panel"><div class="post-ia-hdr">✨ Análise de IA</div>' + p.resultado_ia + '</div>' : '')
             + '<div class="card-footer-btns">'
-            + '<button class="footer-btn ia" id="ia_btn_' + idx + '" onclick="analisarPost(' + idx + ')">' + (p.tem_ia ? 'Reanalisar' : 'Analisar postagem') + '</button>'
+            + '<button class="footer-btn ia" id="ia_btn_' + idx + '" onclick="analisarPost(' + idx + ')">' + '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 1.2 4.8L18 9l-4.8 1.2L12 15l-1.2-4.8L6 9l4.8-1.2L12 3Z"/><path d="m19 15 .6 2.4L22 18l-2.4.6L19 21l-.6-2.4L16 18l2.4-.6L19 15Z"/></svg><span>' + (p.tem_ia ? 'Reanalisar' : 'Analisar postagem') + '</span></button>'
             + '</div>';
         if (thumbUrl) {{
             var imgEl = card.querySelector('#pimg_' + idx);
@@ -45374,7 +45373,7 @@ function toggleCopy(idx) {{
 
 function analisarPost(idx) {{
     var btn = document.getElementById('ia_btn_' + idx);
-    if (btn) {{ btn.textContent = 'Analisando…'; btn.style.opacity = '0.6'; btn.style.pointerEvents = 'none'; }}
+    if (btn) {{ btn.lastElementChild.textContent = 'Analisando…'; btn.style.opacity = '0.6'; btn.style.pointerEvents = 'none'; }}
     var label = 'post_ia_{aba_ativa}_' + idx;
     var btns = window.parent.document.querySelectorAll('button');
     for (var b of btns) {{

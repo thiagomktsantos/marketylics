@@ -26280,9 +26280,9 @@ body {{ padding-bottom:8px; }}
     .cards-grid {{ grid-template-columns:1fr; gap:14px; }}
 }}
 .site-card {{
-    background:#fff; border:1px solid #e5e7eb; border-radius:14px;
+    background:#fff; border:1px solid #fff; border-radius:14px;
     overflow:hidden; display:flex; flex-direction:column;
-    transition:box-shadow 0.15s; box-shadow:0 4px 20px rgba(0,0,0,0.10);
+    transition:box-shadow 0.15s; box-shadow:0 1px 4px rgba(0,0,0,0.06);
 }}
 .card-header {{
     display:flex; align-items:center; gap:7px;
@@ -44837,7 +44837,7 @@ body{{padding-bottom:8px;}}
 .posts-grid {{ display:grid; gap:12px; margin-top:16px; }}
 
 .post-card {{
-    background:#fff; border:1px solid #e5e7eb;
+    background:#fff; border:1px solid #fff;
     display:flex; flex-direction:column; overflow:hidden;
     position:relative; border-radius:14px;
     box-shadow:0 1px 4px rgba(0,0,0,0.06);

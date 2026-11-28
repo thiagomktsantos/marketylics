@@ -24562,7 +24562,7 @@ function setHeightGeral(isOpen) {{
 """
                 else:
                     _painel_direita_html = f"""
-  <div class="executive-side" style="background:#102f4e;border:none;border-radius:14px;padding:20px 24px;width:290px;min-height:260px;flex-shrink:0;display:flex;flex-direction:column;justify-content:space-between;box-shadow:0 6px 18px rgba(15,47,78,.16);">
+  <div class="executive-side" style="background:#102f4e;border:2px solid #0f1117;border-radius:14px;padding:20px 24px;width:290px;min-height:260px;flex-shrink:0;display:flex;flex-direction:column;justify-content:space-between;box-shadow:0 6px 18px rgba(15,47,78,.16);">
     <div>
       <div style="display:flex;align-items:center;margin-bottom:12px;">
         <div style="display:flex;align-items:center;gap:9px;font-size:15px;font-weight:800;text-transform:uppercase;letter-spacing:0.8px;color:#ffffff;">
@@ -24660,7 +24660,7 @@ html,body {{ background:transparent; font-family:'DM Sans',sans-serif; overflow:
 .ring-tip-wrap .tip {{ display:none; }}
 .insight-cta:hover {{ text-decoration:underline; text-underline-offset:2px; }}
 .executive-layout {{ display:flex; gap:16px; margin-top:16px; margin-bottom:8px; align-items:stretch; }}
-.executive-main {{ background:#fff; border:3px solid #173653; border-radius:16px; overflow:hidden; flex:1; min-width:0; box-shadow:0 4px 14px rgba(23,54,83,.08); }}
+.executive-main {{ background:#fff; border:3px solid #fff; border-radius:16px; overflow:hidden; flex:1; min-width:0; box-shadow:0 4px 14px rgba(23,54,83,.08); }}
 .executive-grid {{
     display:grid;
     grid-template-columns:minmax(190px,.9fr) minmax(240px,1fr) minmax(260px,1.15fr);

@@ -22542,7 +22542,7 @@ html, body {{ background:transparent; font-family:'DM Sans',sans-serif; overflow
 .dd-handle-geral {{ font-size:12px; color:#9ca3af; }}
 .dd-badge-minha-geral, .dd-badge-conc-geral {{
     flex-shrink:0; display:inline-flex; align-items:center;
-    gap:4px; padding:2px 8px; border-radius:20px; font-size:9px; font-weight:700;
+    gap:4px; padding:4px 8px; border-radius:20px; font-size:9px; font-weight:700;
     white-space:nowrap;
 }}
 .dd-badge-minha-geral {{ background:#06bc48; color:#fff; border:0; }}
@@ -29207,7 +29207,7 @@ Seja direto, objetivo e baseado nos dados fornecidos.
                 <div style="flex:1;min-width:0">
                     <div style="font-size:12px;font-weight:700;color:#111827;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{_emp_ativa_nome}</div>
                 </div>
-                <span id="dd-trigger-badge" style="display:none;align-items:center;gap:4px;background:{_badge_bg_h};color:{_badge_col_h};border:1px solid {_badge_brd_h};padding:2px 8px;border-radius:20px;font-size:9px;font-weight:700;white-space:nowrap;flex-shrink:0">{_badge_txt_h}</span>
+                <span id="dd-trigger-badge" style="display:none;align-items:center;gap:4px;background:{_badge_bg_h};color:{_badge_col_h};border:1px solid {_badge_brd_h};padding:4px 8px;border-radius:20px;font-size:9px;font-weight:700;white-space:nowrap;flex-shrink:0">{_badge_txt_h}</span>
             </div>"""
         elif _comp_active:
             _selected_html = """
@@ -29333,7 +29333,7 @@ html, body {{ background:transparent; font-family:'DM Sans',sans-serif; overflow
 .dd-nome {{ font-size:12px; font-weight:700; color:#111827; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; display:block; }}
 .dd-handle {{ font-size:11px; color:#9ca3af; }}
 .dd-item:last-child .dd-handle {{ color:#94a3b8; }}
-.dd-badge-minha, .dd-badge-conc {{ flex-shrink:0; padding:2px 8px; border-radius:20px; font-size:9px; font-weight:700; white-space:nowrap; }}
+.dd-badge-minha, .dd-badge-conc {{ flex-shrink:0; padding:4px 8px; border-radius:20px; font-size:9px; font-weight:700; white-space:nowrap; }}
 .dd-badge-minha {{ background:#06bc48; color:#fff; border:0; }}
 .dd-badge-conc  {{ background:#0183c3; color:#fff; border:0; }}
  
@@ -36353,7 +36353,7 @@ Seja direto, objetivo e baseado nos dados fornecidos.
                 <div style="flex:1;min-width:0">
                     <div style="font-size:12px;font-weight:700;color:#111827;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{_emp_ativa_nome}</div>
                 </div>
-                <span id="dd-trigger-badge" style="display:none;align-items:center;gap:4px;background:{_badge_bg_h};color:{_badge_col_h};border:1px solid {_badge_brd_h};padding:2px 8px;border-radius:20px;font-size:9px;font-weight:700;white-space:nowrap;flex-shrink:0">{_badge_txt_h}</span>
+                <span id="dd-trigger-badge" style="display:none;align-items:center;gap:4px;background:{_badge_bg_h};color:{_badge_col_h};border:1px solid {_badge_brd_h};padding:4px 8px;border-radius:20px;font-size:9px;font-weight:700;white-space:nowrap;flex-shrink:0">{_badge_txt_h}</span>
             </div>"""
         elif _comp_active:
             _selected_html = """
@@ -36495,7 +36495,7 @@ html, body {{ background:transparent; font-family:'DM Sans',sans-serif; overflow
 .dd-nome {{ font-size:12px; font-weight:700; color:#111827; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; display:block; }}
 .dd-handle {{ font-size:11px; color:#9ca3af; }}
 .dd-item:last-child .dd-handle {{ color:#94a3b8; }}
-.dd-badge-minha, .dd-badge-conc {{ flex-shrink:0; padding:2px 8px; border-radius:20px; font-size:9px; font-weight:700; white-space:nowrap; }}
+.dd-badge-minha, .dd-badge-conc {{ flex-shrink:0; padding:4px 8px; border-radius:20px; font-size:9px; font-weight:700; white-space:nowrap; }}
 .dd-badge-minha {{ background:#06bc48; color:#fff; border:0; }}
 .dd-badge-conc  {{ background:#0183c3; color:#fff; border:0; }}
  
@@ -41790,7 +41790,7 @@ html, body {{ background:transparent; font-family:'DM Sans',sans-serif; overflow
 .dd-handle {{ font-size:12px; color:#9ca3af; }}
 .dd-badge-conc {{
     margin-left:auto; flex-shrink:0; display:inline-flex; align-items:center;
-    gap:4px; padding:2px 8px; border-radius:20px; font-size:9px; font-weight:700;
+    gap:4px; padding:4px 8px; border-radius:20px; font-size:9px; font-weight:700;
     white-space:nowrap; background:#0183c3; color:#fff; border:0;
 }}
 .dd-arrow {{ color:#0e2a47; flex-shrink:0; transition:transform 0.15s; margin-left:auto; }}
@@ -43035,7 +43035,7 @@ html, body {{ background:transparent; font-family:'DM Sans',sans-serif; overflow
 .dd-handle {{ font-size:12px; color:#9ca3af; }}
 .dd-badge-minha, .dd-badge-conc {{
     flex-shrink:0; display:inline-flex; align-items:center;
-    gap:4px; padding:2px 8px; border-radius:20px; font-size:9px; font-weight:700;
+    gap:4px; padding:4px 8px; border-radius:20px; font-size:9px; font-weight:700;
     white-space:nowrap;
 }}
 .dd-badge-minha {{ background:#06bc48; color:#fff; border:0; }}

@@ -21770,7 +21770,7 @@ body {{ padding-bottom: 8px; }}
 }}
 .card {{
     background: #fff;
-    border: 1px solid #e5e7eb;
+    border: 2px solid #fff;
     border-radius: 14px;
     overflow: hidden;
     display: flex;
@@ -21783,7 +21783,7 @@ body {{ padding-bottom: 8px; }}
     align-items: center;
     gap: 7px;
     padding: 16px 18px 14px;
-    background: #586e8a;
+    background: linear-gradient(180deg,#f5f8fc 0%,#e9eff6 100%);
 }}
 .avatar {{
     width: 40px; height: 40px; border: 0; border-radius: 50%;
@@ -21791,8 +21791,8 @@ body {{ padding-bottom: 8px; }}
     font-size: 14px; font-weight: 700; color: #374151; background: #fff; flex-shrink: 0;
 }}
 .avatar img {{ width: 24px; height: 24px; object-fit: contain; }}
-.name {{ font-size: 16px; font-weight: 700; color: #fff; overflow-wrap: anywhere; }}
-.divider {{ height: 1px; background: #f3f4f6; margin: 0 20px; }}
+.name {{ font-size: 15px; font-weight: 800; color: #173653; text-transform: uppercase; letter-spacing: 0.8px; overflow-wrap: anywhere; }}
+.divider {{ height: 1px; background: #d7e0ea; }}
 .card-body {{
     padding: 14px 20px 18px;
     display: flex; flex-direction: column; gap: 10px;

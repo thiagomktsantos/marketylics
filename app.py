@@ -26284,6 +26284,13 @@ body {{ padding-bottom:8px; }}
     overflow:hidden; display:flex; flex-direction:column;
     transition:box-shadow 0.15s; box-shadow:0 1px 4px rgba(0,0,0,0.06);
 }}
+.site-card.concorrente {{ border-width:2px; }}
+.site-card.concorrente .card-header {{
+    background:linear-gradient(180deg,#f5f8fc 0%,#e9eff6 100%); border-bottom-color:#d7e0ea;
+}}
+.site-card.concorrente .card-name {{
+    font-size:15px; font-weight:800; color:#173653; text-transform:uppercase; letter-spacing:0.8px;
+}}
 .card-header {{
     display:flex; align-items:center; gap:7px;
     background:#586e8a; padding:16px 18px 14px; border-bottom:1px solid #f3f4f6;
@@ -26376,7 +26383,7 @@ function buildCards() {{
 
     CARDS.forEach(function(c) {{
         var card = document.createElement('div');
-        card.className = 'site-card';
+        card.className = c.is_minha ? 'site-card' : 'site-card concorrente';
 
         var hdr = document.createElement('div');
         hdr.className = 'card-header';

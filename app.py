@@ -26280,20 +26280,13 @@ body {{ padding-bottom:8px; }}
     .cards-grid {{ grid-template-columns:1fr; gap:14px; }}
 }}
 .site-card {{
-    background:#fff; border:1px solid #fff; border-radius:14px;
+    background:#fff; border:2px solid #fff; border-radius:14px;
     overflow:hidden; display:flex; flex-direction:column;
     transition:box-shadow 0.15s; box-shadow:0 1px 4px rgba(0,0,0,0.06);
 }}
-.site-card.concorrente {{ border-width:2px; }}
-.site-card.concorrente .card-header {{
-    background:linear-gradient(180deg,#f5f8fc 0%,#e9eff6 100%); border-bottom-color:#d7e0ea;
-}}
-.site-card.concorrente .card-name {{
-    font-size:15px; font-weight:800; color:#173653; text-transform:uppercase; letter-spacing:0.8px;
-}}
 .card-header {{
     display:flex; align-items:center; gap:7px;
-    background:#586e8a; padding:16px 18px 14px; border-bottom:1px solid #f3f4f6;
+    background:linear-gradient(180deg,#edf2f8 0%,#dce6f1 100%); padding:16px 18px 14px; border-bottom:1px solid #d7e0ea;
 }}
 .avatar {{
     width:40px;height:40px;border:0;border-radius:50%;
@@ -26301,7 +26294,7 @@ body {{ padding-bottom:8px; }}
     font-size:14px;font-weight:700;color:#374151;background:#fff;flex-shrink:0;
 }}
 .avatar img {{ width:24px; height:24px; object-fit:contain; }}
-.card-name {{ font-size:16px;font-weight:700;color:#fff; white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }}
+.card-name {{ font-size:15px;font-weight:800;color:#173653;text-transform:uppercase;letter-spacing:0.8px; white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }}
 .badge {{
     display:inline-block; padding:2px 10px; border:0; border-radius:999px;
     font-size:11px; line-height:14px; font-weight:700; color:#0e2a47; background:#a8cfe7;
@@ -26383,7 +26376,7 @@ function buildCards() {{
 
     CARDS.forEach(function(c) {{
         var card = document.createElement('div');
-        card.className = c.is_minha ? 'site-card' : 'site-card concorrente';
+        card.className = 'site-card';
 
         var hdr = document.createElement('div');
         hdr.className = 'card-header';

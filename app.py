@@ -26286,7 +26286,7 @@ body {{ padding-bottom:8px; }}
 }}
 .card-header {{
     display:flex; align-items:center; gap:7px;
-    background:linear-gradient(180deg,#edf2f8 0%,#dce6f1 100%); padding:16px 18px 14px; border-bottom:1px solid #d7e0ea;
+    background:linear-gradient(180deg,#e0e9f3 0%,#c8d8e8 100%); padding:16px 18px 14px; border-bottom:1px solid #d7e0ea;
 }}
 .avatar {{
     width:40px;height:40px;border:0;border-radius:50%;
@@ -26294,7 +26294,7 @@ body {{ padding-bottom:8px; }}
     font-size:14px;font-weight:700;color:#374151;background:#fff;flex-shrink:0;
 }}
 .avatar img {{ width:24px; height:24px; object-fit:contain; }}
-.card-name {{ font-size:15px;font-weight:800;color:#173653;text-transform:uppercase;letter-spacing:0.8px; white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }}
+.card-name {{ font-size:13px;font-weight:800;color:#173653;text-transform:uppercase;letter-spacing:0.8px; white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }}
 .badge {{
     display:inline-block; padding:2px 10px; border:0; border-radius:999px;
     font-size:11px; line-height:14px; font-weight:700; color:#0e2a47; background:#a8cfe7;

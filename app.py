@@ -33615,11 +33615,11 @@ function enhanceAdsReport(root) {{
     var text = (root.textContent || '').replace(/\s+/g, ' ').trim();
     var scope = root.querySelector('.meta-analysis-scope');
     var scopeText = scope ? scope.textContent : '';
-    var sample = scopeText.match(/Base da análise:\s*(\d+)\s+(?:an[úu]ncios?\b|de\s+\d+\s+an[úu]ncios?\b)/i);
+    var sample = scopeText.match(/Base da análise:\s*(\d+)\s+(?:an[úu]ncios?\\b|de\s+\d+\s+an[úu]ncios?\\b)/i);
     var formatsText = sample ? scopeText : text;
-    var imageMatch = formatsText.match(/\b(\d+)\s+ima(?:gem|gens)\b/i);
-    var videoMatch = formatsText.match(/\b(\d+)\s+v[íi]deos?\b/i);
-    var carouselMatch = formatsText.match(/\b(\d+)\s+carross[ée](?:l|is)\b/i);
+    var imageMatch = formatsText.match(/\\b(\d+)\s+ima(?:gem|gens)\\b/i);
+    var videoMatch = formatsText.match(/\\b(\d+)\s+v[íi]deos?\\b/i);
+    var carouselMatch = formatsText.match(/\\b(\d+)\s+carross[ée](?:l|is)\\b/i);
     if (sample || (imageMatch && videoMatch)) {{
         var total = sample ? Number(sample[1]) : null;
         var metrics = [

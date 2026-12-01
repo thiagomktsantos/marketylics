@@ -27337,7 +27337,7 @@ html, body {{ background:transparent; font-family:'DM Sans',sans-serif; overflow
             ov.appendChild(box);
             doc.body.appendChild(ov);
             window.__sitesModalShowingRaw = false;
-            window.parent.__sitesModalEsc = function(e) {{ if (e.key === 'Escape') fecharModal(); }};
+            window.parent.__sitesModalEsc = function(e) {{ if (e.key === 'Escape' && !doc.getElementById('ads_modal_overlay')) fecharModal(); }};
             doc.addEventListener('keydown', window.parent.__sitesModalEsc);
         }}
 
@@ -28559,6 +28559,385 @@ elif st.session_state.pagina == "ads":
         st.session_state.ads_main_tab = "configuracao" if _nenhuma_empresa_configurada_init else "empresas"
     if "ads_config_empresa_selecionada" not in st.session_state:
         st.session_state.ads_config_empresa_selecionada = None
+    def _meta_gallery_images(ad):
+        images = ad.get("images") or []
+        images_b64 = ad.get("images_b64") or []
+        if "Carrossel" in (ad.get("formato") or ""):
+            carousel = ad.get("carousel_images") or []
+            if len(carousel) > 1:
+                return carousel[:10]
+            if len(images) > 1:
+                unique = list(dict.fromkeys(u for u in images[:20] if u))
+                filtered = [u for u in unique if "stp=" not in u]
+                if len(filtered) == len(unique) and len(unique) >= 4 and len(unique) % 2 == 0:
+                    return unique[::2][:10]
+                return (filtered if len(filtered) > 1 else unique)[:10]
+        return [
+            url for index in (0, 2)
+            if (url := (images_b64[index] if index < len(images_b64) else "")
+                or (images[index] if index < len(images) else ""))
+        ]
+
+    _meta_creative_viewer_js = """
+function openModal(mediaSrc, snapUrl, isVideo) {
+    var doc = window.parent.document;
+    var old = doc.getElementById('ads_modal_overlay');
+    if (old) old.remove();
+
+    var overlay = doc.createElement('div');
+    overlay.id = 'ads_modal_overlay';
+    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.88);z-index:999999;display:flex;align-items:center;justify-content:center;padding:20px;';
+    overlay.onclick = function(e) { if (e.target === overlay) closeModal(); };
+
+    var box = doc.createElement('div');
+    box.style.cssText = 'background:#111;border-radius:16px;overflow:hidden;position:relative;display:inline-flex;flex-direction:column;align-items:center;max-width:min(88vw,860px);max-height:90vh;';
+
+    var closeBtn = doc.createElement('button');
+    closeBtn.textContent = '✕';
+    closeBtn.style.cssText = 'position:absolute;top:10px;right:12px;background:#0e1e35;border:1px solid #1e395e;border-radius:50%;width:34px;height:34px;font-size:17px;color:#22c45e;cursor:pointer;z-index:10;display:flex;align-items:center;justify-content:center;';
+    closeBtn.onclick = closeModal;
+
+    var content = doc.createElement('div');
+    content.id = 'ads_modal_content';
+
+    box.appendChild(closeBtn);
+    box.appendChild(content);
+    overlay.appendChild(box);
+    doc.body.appendChild(overlay);
+
+    window.parent.__adsModalEscFn = function(e) { if (e.key === 'Escape') closeModal(); };
+    doc.addEventListener('keydown', window.parent.__adsModalEscFn);
+
+    if (isVideo) {
+        var isDirectVideo = mediaSrc && (mediaSrc.indexOf('.mp4') !== -1 || mediaSrc.indexOf('fbcdn') !== -1);
+        if (isDirectVideo) {
+            var vid = doc.createElement('video');
+            vid.id = 'ads_modal_video';
+            vid.src = mediaSrc;
+            vid.controls = true;
+            vid.autoplay = true;
+            vid.playsInline = true;
+            vid.style.cssText = 'display:block;max-width:min(84vw,820px);max-height:min(82vh,700px);width:auto;height:auto;border-radius:10px;background:#000;outline:none;';
+            vid.onerror = function() {
+                content.innerHTML = '';
+                if (snapUrl) {
+                    var wrap = doc.createElement('div');
+                    wrap.style.cssText = 'display:flex;flex-direction:column;align-items:center;gap:16px;padding:48px 40px;min-width:280px;font-family:DM Sans,sans-serif;';
+                    var btn = doc.createElement('a');
+                    btn.href = snapUrl; btn.target = '_blank';
+                    btn.style.cssText = 'display:inline-flex;align-items:center;gap:8px;background:#1877F2;color:#fff;padding:14px 28px;border-radius:10px;font-size:15px;font-weight:700;text-decoration:none;';
+                    btn.textContent = '↗ Abrir no Ad Library';
+                    wrap.appendChild(btn);
+                    content.appendChild(wrap);
+                }
+            };
+            content.appendChild(vid);
+        } else {
+            var wrap = doc.createElement('div');
+            wrap.style.cssText = 'display:flex;flex-direction:column;align-items:center;gap:16px;padding:48px 40px;min-width:280px;font-family:DM Sans,sans-serif;';
+            if (snapUrl) {
+                var btn = doc.createElement('a');
+                btn.href = snapUrl; btn.target = '_blank';
+                btn.style.cssText = 'display:inline-flex;align-items:center;gap:8px;background:#1877F2;color:#fff;padding:14px 28px;border-radius:10px;font-size:15px;font-weight:700;text-decoration:none;';
+                btn.textContent = '↗ Abrir vídeo no Ad Library';
+                wrap.appendChild(btn);
+            }
+            content.appendChild(wrap);
+        }
+    } else {
+        if (!mediaSrc && snapUrl) { window.parent.open(snapUrl, '_blank'); closeModal(); return; }
+        if (!mediaSrc) { closeModal(); return; }
+
+        var loading = doc.createElement('div');
+        loading.style.cssText = 'padding:40px;color:rgba(255,255,255,0.6);font-size:14px;text-align:center;font-family:DM Sans,sans-serif;';
+        loading.textContent = 'Carregando…';
+        content.appendChild(loading);
+
+        var tmp = new window.parent.Image();
+        tmp.onload = function() {
+            content.innerHTML = '';
+            var img = doc.createElement('img');
+            img.style.cssText = 'display:block;max-width:min(84vw,820px);max-height:min(82vh,820px);width:auto;height:auto;object-fit:contain;border-radius:10px;';
+            img.src = mediaSrc;
+            content.appendChild(img);
+        };
+        tmp.onerror = function() {
+            content.innerHTML = '';
+            if (snapUrl) { window.parent.open(snapUrl, '_blank'); closeModal(); }
+            else {
+                var msg = doc.createElement('div');
+                msg.style.cssText = 'color:#aaa;font-size:14px;padding:32px;text-align:center;font-family:DM Sans,sans-serif;';
+                msg.textContent = 'Imagem não disponível.';
+                content.appendChild(msg);
+            }
+        };
+        tmp.src = mediaSrc;
+    }
+}
+
+
+function openModalHQ(hqImgs, allImgs, snapUrl) {
+    var doc = window.parent.document;
+    var old = doc.getElementById('ads_modal_overlay');
+    if (old) old.remove();
+    var overlay = doc.createElement('div');
+    overlay.id = 'ads_modal_overlay';
+    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.88);z-index:999999;display:flex;align-items:center;justify-content:center;padding:20px;overflow-y:auto;';
+    overlay.onclick = function(e) { if (e.target === overlay) closeModal(); };
+    var box = doc.createElement('div');
+    box.style.cssText = 'background:transparent;border-radius:16px;position:relative;padding:40px 24px 24px;min-width:320px;max-width:min(92vw,900px);';
+    var closeBtn = doc.createElement('button');
+    closeBtn.textContent = '✕';
+    closeBtn.style.cssText = 'position:absolute;top:10px;right:12px;background:#0e1e35;border:1.5px solid #22c45e;border-radius:50%;width:34px;height:34px;font-size:17px;color:#22c45e;cursor:pointer;z-index:10;display:flex;align-items:center;justify-content:center;';
+    closeBtn.onclick = closeModal;
+
+    if (hqImgs.length > 2) {
+        renderSlider(hqImgs);
+    } else if (hqImgs.length <= 1) {
+        renderGrid(hqImgs);
+    } else {
+        var results = [];
+        var done    = 0;
+        hqImgs.slice(0, 2).forEach(function(src, i) {
+            var tmp = new window.parent.Image();
+            tmp.onload = function() {
+                results.push({ src: src, ratio: this.naturalHeight / (this.naturalWidth || 1) });
+                done++;
+                if (done === hqImgs.slice(0,2).length) {
+                    results.sort(function(a, b) { return a.ratio - b.ratio; });
+                    var srcs = results.map(function(r) { return r.src; });
+                    var diff = Math.abs(results[0].ratio - results[1].ratio);
+                    var maxR = Math.max(results[0].ratio, results[1].ratio) || 1;
+                    if ((diff / maxR) < 0.15) { srcs = [srcs[0]]; }
+                    renderGrid(srcs);
+                }
+            };
+            tmp.onerror = function() {
+                results.push({ src: src, ratio: i === 0 ? 0 : 999 });
+                done++;
+                if (done === hqImgs.slice(0,2).length) {
+                    results.sort(function(a, b) { return a.ratio - b.ratio; });
+                    renderGrid(results.map(function(r) { return r.src; }));
+                }
+            };
+            tmp.src = src || '';
+        });
+    }
+
+    // Carrossel de verdade (3+ slides): uma imagem grande por vez, com setas
+    // e bolinhas de navegação — em vez do grid de 2 colunas (pensado só pra
+    // comparar 2 recortes da mesma arte), que ficava espremido/estranho com
+    // várias fotos diferentes.
+    function renderSlider(imgs) {
+        var idx = 0;
+        var stage = doc.createElement('div');
+        stage.style.cssText = 'position:relative;display:flex;align-items:center;justify-content:center;';
+
+        var cell = doc.createElement('div');
+        cell.style.cssText = 'background:#0a0a0a;border-radius:10px;overflow:hidden;display:flex;align-items:center;justify-content:center;min-width:280px;';
+        var imgEl = doc.createElement('img');
+        imgEl.style.cssText = 'display:block;max-width:min(80vw,760px);max-height:74vh;width:auto;height:auto;object-fit:contain;';
+        imgEl.onerror = function() {
+            cell.innerHTML = '<div style="color:#555;font-size:12px;font-family:DM Sans,sans-serif;text-align:center;padding:32px;">Imagem não disponível</div>';
+        };
+        cell.appendChild(imgEl);
+
+        var counter = doc.createElement('div');
+        counter.style.cssText = 'position:absolute;top:-30px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,0.55);color:#fff;font-size:12px;font-weight:700;padding:4px 14px;border-radius:20px;font-family:DM Sans,sans-serif;white-space:nowrap;';
+
+        var dotsWrap = doc.createElement('div');
+        dotsWrap.style.cssText = 'position:absolute;bottom:10px;left:50%;transform:translateX(-50%);display:flex;gap:5px;';
+
+        function render() {
+            imgEl.src = imgs[idx] || '';
+            counter.textContent = (idx + 1) + ' / ' + imgs.length;
+            dotsWrap.innerHTML = '';
+            imgs.forEach(function(_, d) {
+                var dot = doc.createElement('div');
+                dot.style.cssText = 'width:' + (d === idx ? '18px' : '6px') + ';height:6px;border-radius:3px;background:' + (d === idx ? 'rgba(255,255,255,0.95)' : 'rgba(255,255,255,0.4)') + ';transition:all 0.2s;';
+                dotsWrap.appendChild(dot);
+            });
+        }
+
+        function nav(dir) {
+            idx = (idx + dir + imgs.length) % imgs.length;
+            render();
+        }
+
+        var prev = doc.createElement('button');
+        prev.innerHTML = '&#8249;';
+        prev.style.cssText = 'position:absolute;left:-46px;top:50%;transform:translateY(-50%);width:40px;height:40px;border-radius:50%;background:rgba(255,255,255,0.15);border:none;color:#fff;font-size:26px;cursor:pointer;display:flex;align-items:center;justify-content:center;line-height:1;z-index:2;';
+        prev.onclick = function(e) { e.stopPropagation(); nav(-1); };
+
+        var next = doc.createElement('button');
+        next.innerHTML = '&#8250;';
+        next.style.cssText = 'position:absolute;right:-46px;top:50%;transform:translateY(-50%);width:40px;height:40px;border-radius:50%;background:rgba(255,255,255,0.15);border:none;color:#fff;font-size:26px;cursor:pointer;display:flex;align-items:center;justify-content:center;line-height:1;z-index:2;';
+        next.onclick = function(e) { e.stopPropagation(); nav(1); };
+
+        stage.appendChild(cell);
+        stage.appendChild(counter);
+        stage.appendChild(dotsWrap);
+        stage.appendChild(prev);
+        stage.appendChild(next);
+
+        window.parent.__adsModalKbFn = function(e) {
+            if (e.key === 'ArrowLeft')  nav(-1);
+            if (e.key === 'ArrowRight') nav(1);
+        };
+        doc.addEventListener('keydown', window.parent.__adsModalKbFn);
+
+        render();
+        box.appendChild(closeBtn);
+        box.appendChild(stage);
+        overlay.appendChild(box);
+        doc.body.appendChild(overlay);
+    }
+
+    function renderGrid(imgs) {
+        var grid = doc.createElement('div');
+        grid.style.cssText = 'display:grid;grid-template-columns:' + (imgs.length > 1 ? '1.4fr 1fr' : 'auto') + ';gap:14px;align-items:start;justify-content:center;';
+        imgs.forEach(function(src) {
+            var cell  = doc.createElement('div');
+            cell.style.cssText = 'background:#0a0a0a;border-radius:10px;overflow:hidden;display:flex;flex-direction:column;';
+            var imgEl = doc.createElement('img');
+            imgEl.style.cssText = 'display:block;width:100%;height:auto;object-fit:contain;max-height:65vh;';
+            imgEl.onerror = function() {
+                cell.innerHTML = '<div style="color:#555;font-size:12px;font-family:DM Sans,sans-serif;text-align:center;padding:32px;">Imagem não disponível</div>';
+            };
+            imgEl.src = src || '';
+            cell.appendChild(imgEl);
+            grid.appendChild(cell);
+        });
+        box.appendChild(closeBtn);
+        box.appendChild(grid);
+        overlay.appendChild(box);
+        doc.body.appendChild(overlay);
+    }
+
+    window.parent.__adsModalEscFn = function(e) { if (e.key === 'Escape') closeModal(); };
+    doc.addEventListener('keydown', window.parent.__adsModalEscFn);
+}
+
+function openImagesModal(imgs, snapUrl) {
+    var doc = window.parent.document;
+    var old = doc.getElementById('ads_modal_overlay');
+    if (old) old.remove();
+
+    var overlay = doc.createElement('div');
+    overlay.id = 'ads_modal_overlay';
+    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.88);z-index:999999;display:flex;align-items:center;justify-content:center;padding:20px;overflow-y:auto;';
+    overlay.onclick = function(e) { if (e.target === overlay) closeModal(); };
+
+    var box = doc.createElement('div');
+    box.style.cssText = 'background:transparent;border-radius:16px;position:relative;padding:44px 24px 24px;max-width:min(92vw,900px);';
+
+    var closeBtn = doc.createElement('button');
+    closeBtn.textContent = '✕';
+    closeBtn.style.cssText = 'position:absolute;top:10px;right:12px;background:#0e1e35;border:1.5px solid #22c45e;border-radius:50%;width:34px;height:34px;font-size:17px;color:#22c45e;cursor:pointer;z-index:10;display:flex;align-items:center;justify-content:center;';
+    closeBtn.onclick = closeModal;
+
+    var label = doc.createElement('div');
+    label.textContent = 'Imagens alternativas deste anúncio dinâmico';
+    label.style.cssText = 'color:#fff;font-size:13px;font-weight:600;text-align:center;margin-bottom:14px;font-family:DM Sans,sans-serif;';
+
+    var grid = doc.createElement('div');
+    grid.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;';
+    (imgs || []).forEach(function(src) {
+        var cell = doc.createElement('div');
+        cell.style.cssText = 'background:#0a0a0a;border-radius:10px;overflow:hidden;display:flex;align-items:center;justify-content:center;min-height:120px;';
+        var imgEl = doc.createElement('img');
+        imgEl.style.cssText = 'display:block;width:100%;height:auto;max-height:55vh;object-fit:contain;';
+        imgEl.onerror = function() {
+            cell.innerHTML = '<div style="color:#555;font-size:12px;font-family:DM Sans,sans-serif;text-align:center;padding:24px;">Imagem não disponível' +
+                (snapUrl ? '<br><a href="' + snapUrl + '" target="_blank" style="color:#3a9fd6">Ver no Ad Library →</a>' : '') + '</div>';
+        };
+        imgEl.src = src || '';
+        cell.appendChild(imgEl);
+        grid.appendChild(cell);
+    });
+
+    box.appendChild(closeBtn);
+    box.appendChild(label);
+    box.appendChild(grid);
+    overlay.appendChild(box);
+    doc.body.appendChild(overlay);
+
+    window.parent.__adsModalEscFn = function(e) { if (e.key === 'Escape') closeModal(); };
+    doc.addEventListener('keydown', window.parent.__adsModalEscFn);
+}
+
+function mostrarTranscricaoTip(ev) {
+    if (window.__transcTipHideTimer) { clearTimeout(window.__transcTipHideTimer); window.__transcTipHideTimer = null; }
+    var el = ev.currentTarget;
+    var texto = el.getAttribute('data-texto') || '';
+    if (!texto) return;
+    var old = document.getElementById('transc_tip_flutuante');
+    if (old) old.remove();
+    // Usa o documento LOCAL do iframe (não window.parent.document) e
+    // position:fixed — assim o tooltip escapa do overflow:hidden do
+    // .card/.media-block sem precisar traduzir coordenadas entre o
+    // iframe e a página pai (o que os modais fazem, mas eles cobrem a
+    // tela inteira; aqui precisamos de um balão posicionado perto do
+    // badge, então fica mais simples e correto ficar dentro do iframe).
+    var rect = el.getBoundingClientRect();
+    var tip = document.createElement('div');
+    tip.id = 'transc_tip_flutuante';
+    tip.textContent = texto;
+    // pointer-events:auto (em vez de none) + os listeners abaixo são o
+    // que permite passar o mouse do badge pro balão pra rolar um texto
+    // longo sem ele sumir no meio do caminho — antes, com pointer-events
+    // none, o mouse "atravessava" o balão, contava como se tivesse saído
+    // do badge, e escondia o tooltip bem na hora de tentar ler/rolar.
+    tip.style.cssText = 'position:fixed;z-index:999999;max-width:240px;max-height:200px;overflow-y:auto;' +
+        'background:#111;color:#fff;font-size:11px;line-height:1.5;padding:10px 12px;border-radius:8px;' +
+        'box-shadow:0 6px 20px rgba(0,0,0,0.45);font-family:"DM Sans",sans-serif;pointer-events:auto;' +
+        'white-space:pre-wrap;';
+    tip.addEventListener('mouseenter', function() {
+        if (window.__transcTipHideTimer) { clearTimeout(window.__transcTipHideTimer); window.__transcTipHideTimer = null; }
+    });
+    tip.addEventListener('mouseleave', function() { esconderTranscricaoTip(); });
+    document.body.appendChild(tip);
+    var tipRect = tip.getBoundingClientRect();
+    var top  = rect.bottom + 6;
+    var left = rect.right - tipRect.width;
+    if (left < 6) left = 6;
+    if (top + tipRect.height > window.innerHeight - 6) { top = rect.top - tipRect.height - 6; }
+    if (top < 6) top = 6;
+    tip.style.top  = top + 'px';
+    tip.style.left = left + 'px';
+}
+
+function esconderTranscricaoTip() {
+    // Pequeno atraso antes de remover: dá tempo do mouse entrar no
+    // próprio balão (mostrarTranscricaoTip cancela esse timer) sem o
+    // tooltip desaparecer no instante em que o cursor sai do badge.
+    if (window.__transcTipHideTimer) clearTimeout(window.__transcTipHideTimer);
+    window.__transcTipHideTimer = setTimeout(function() {
+        var old = document.getElementById('transc_tip_flutuante');
+        if (old) old.remove();
+        window.__transcTipHideTimer = null;
+    }, 200);
+}
+
+
+function closeModal() {
+    var doc = window.parent.document;
+    var vid = doc.getElementById('ads_modal_video');
+    if (vid) { vid.pause(); vid.src = ''; }
+    var overlay = doc.getElementById('ads_modal_overlay');
+    if (overlay) overlay.remove();
+    if (window.parent.__adsModalEscFn) {
+        doc.removeEventListener('keydown', window.parent.__adsModalEscFn);
+        window.parent.__adsModalEscFn = null;
+    }
+    if (window.parent.__adsModalKbFn) {
+        doc.removeEventListener('keydown', window.parent.__adsModalKbFn);
+        window.parent.__adsModalKbFn = null;
+    }
+}
+
+"""
+
     if "ads_analises_salvas" not in st.session_state:
         st.session_state.ads_analises_salvas = []
     if "ads_onboarding_regiao" not in st.session_state:
@@ -31688,40 +32067,7 @@ Use apenas os dados fornecidos. Não invente detalhes visuais, garantias, métri
 
                     elif img_primary:
                         all_imgs_js = _json.dumps(images[:4], ensure_ascii=True)
-                        _e_carrossel = "Carrossel" in (ad.get("formato") or "")
-                        _carousel_imgs_ad = ad.get("carousel_images") or []
-                        _metodo_carrossel = "n/a"
-                        if _e_carrossel and len(_carousel_imgs_ad) > 1:
-                            main_modal_imgs_js = _json.dumps(_carousel_imgs_ad[:10], ensure_ascii=True)
-                            _metodo_carrossel = "carousel_images (por card, correto)"
-                        elif _e_carrossel and len(images) > 1:
-                            _legacy_carousel_srcs = []
-                            for _limg in images[:20]:
-                                if not _limg or _limg in _legacy_carousel_srcs:
-                                    continue
-                                if "stp=" in _limg:
-                                    continue
-                                _legacy_carousel_srcs.append(_limg)
-                            _dedup_geral = []
-                            for _limg in images[:20]:
-                                if _limg and _limg not in _dedup_geral:
-                                    _dedup_geral.append(_limg)
-                            if len(_legacy_carousel_srcs) == len(_dedup_geral) and len(_dedup_geral) >= 4 and len(_dedup_geral) % 2 == 0:
-                                _legacy_carousel_srcs = _dedup_geral[::2]
-                                _metodo_carrossel = "índice par (mídia já migrada, sem stp=)"
-                            elif len(_legacy_carousel_srcs) <= 1:
-                                _legacy_carousel_srcs = _dedup_geral
-                                _metodo_carrossel = "sem filtro (nada sobrou ao filtrar stp=)"
-                            else:
-                                _metodo_carrossel = "filtro stp= (mídia ainda com link cru da Meta)"
-                            main_modal_imgs_js = _json.dumps(_legacy_carousel_srcs[:10], ensure_ascii=True)
-                        else:
-                            _modal_src_0 = (images_b64[0] if len(images_b64) > 0 else "") or (images[0] if len(images) > 0 else "")
-                            _modal_src_2 = (images_b64[2] if len(images_b64) > 2 else "") or (images[2] if len(images) > 2 else "")
-                            main_modal_imgs_js = _json.dumps(
-                                [img for img in [_modal_src_0, _modal_src_2] if img],
-                                ensure_ascii=True
-                            )
+                        main_modal_imgs_js = _json.dumps(_meta_gallery_images(ad), ensure_ascii=True)
                         _img_e_do_r2 = bool(R2_PUBLIC_BASE) and img_thumb_url.startswith(R2_PUBLIC_BASE)
                         if _img_e_do_r2:
                             origem_badge_img_html = """
@@ -31828,13 +32174,13 @@ function imgFallback_{uid}(img){{
                     ) if data_inicio else ""
 
                     if body_safe and len(body_clean) > 80:
-                        short_b = body_safe[:80]
-                        rest_b  = body_safe[80:]
+                        short_b = html.escape(body_clean[:80], quote=False)
+                        rest_b  = html.escape(body_clean[80:], quote=False)
                         body_display = (
                             f'<div class="copy-body">{short_b}'
                             f'<span style="color:#9ca3af;font-size:12px" id="ell_{uid}">... </span>'
                             f'<span id="cm_{uid}" style="display:none">{rest_b}</span>'
-                            f'<button id="cb_{uid}" onclick="var m=document.getElementById(\'cm_{uid}\');var b=document.getElementById(\'cb_{uid}\');var e=document.getElementById(\'ell_{uid}\');if(m.style.display===\'none\'){{m.style.display=\'inline\';b.textContent=\'ver menos\';if(e)e.style.display=\'none\'}}else{{m.style.display=\'none\';b.textContent=\'ver mais\';if(e)e.style.display=\'inline\'}}" style="background:none;border:none;color:#3a9fd6;font-weight:700;font-size:12px;cursor:pointer;padding:0;margin-left:3px;">ver mais</button></div>'
+                            f'<button class="meta-copy-toggle" id="cb_{uid}" onclick="var m=document.getElementById(\'cm_{uid}\');var b=document.getElementById(\'cb_{uid}\');var e=document.getElementById(\'ell_{uid}\');if(m.style.display===\'none\'){{m.style.display=\'inline\';b.textContent=\'[ver menos]\';if(e)e.style.display=\'none\'}}else{{m.style.display=\'none\';b.textContent=\'[ver mais]\';if(e)e.style.display=\'inline\'}}">[ver mais]</button></div>'
                         )
                     elif body_safe:
                         body_display = f'<div class="copy-body">{body_safe}</div>'
@@ -31877,250 +32223,7 @@ window.__PLATS_{uid}__ = {plat_js};
                 cards_joined = "\n".join(all_cards_html)
                 n_cols = st.session_state.get(col_key, 4)
 
-                _js_modal_hq = """
-function openModalHQ(hqImgs, allImgs, snapUrl) {
-    var doc = window.parent.document;
-    var old = doc.getElementById('ads_modal_overlay');
-    if (old) old.remove();
-    var overlay = doc.createElement('div');
-    overlay.id = 'ads_modal_overlay';
-    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.88);z-index:999999;display:flex;align-items:center;justify-content:center;padding:20px;overflow-y:auto;';
-    overlay.onclick = function(e) { if (e.target === overlay) closeModal(); };
-    var box = doc.createElement('div');
-    box.style.cssText = 'background:transparent;border-radius:16px;position:relative;padding:40px 24px 24px;min-width:320px;max-width:min(92vw,900px);';
-    var closeBtn = doc.createElement('button');
-    closeBtn.textContent = '✕';
-    closeBtn.style.cssText = 'position:absolute;top:10px;right:12px;background:#0e1e35;border:1.5px solid #22c45e;border-radius:50%;width:34px;height:34px;font-size:17px;color:#22c45e;cursor:pointer;z-index:10;display:flex;align-items:center;justify-content:center;';
-    closeBtn.onclick = closeModal;
 
-    if (hqImgs.length > 2) {
-        renderSlider(hqImgs);
-    } else if (hqImgs.length <= 1) {
-        renderGrid(hqImgs);
-    } else {
-        var results = [];
-        var done    = 0;
-        hqImgs.slice(0, 2).forEach(function(src, i) {
-            var tmp = new window.parent.Image();
-            tmp.onload = function() {
-                results.push({ src: src, ratio: this.naturalHeight / (this.naturalWidth || 1) });
-                done++;
-                if (done === hqImgs.slice(0,2).length) {
-                    results.sort(function(a, b) { return a.ratio - b.ratio; });
-                    var srcs = results.map(function(r) { return r.src; });
-                    var diff = Math.abs(results[0].ratio - results[1].ratio);
-                    var maxR = Math.max(results[0].ratio, results[1].ratio) || 1;
-                    if ((diff / maxR) < 0.15) { srcs = [srcs[0]]; }
-                    renderGrid(srcs);
-                }
-            };
-            tmp.onerror = function() {
-                results.push({ src: src, ratio: i === 0 ? 0 : 999 });
-                done++;
-                if (done === hqImgs.slice(0,2).length) {
-                    results.sort(function(a, b) { return a.ratio - b.ratio; });
-                    renderGrid(results.map(function(r) { return r.src; }));
-                }
-            };
-            tmp.src = src || '';
-        });
-    }
-
-    // Carrossel de verdade (3+ slides): uma imagem grande por vez, com setas
-    // e bolinhas de navegação — em vez do grid de 2 colunas (pensado só pra
-    // comparar 2 recortes da mesma arte), que ficava espremido/estranho com
-    // várias fotos diferentes.
-    function renderSlider(imgs) {
-        var idx = 0;
-        var stage = doc.createElement('div');
-        stage.style.cssText = 'position:relative;display:flex;align-items:center;justify-content:center;';
-
-        var cell = doc.createElement('div');
-        cell.style.cssText = 'background:#0a0a0a;border-radius:10px;overflow:hidden;display:flex;align-items:center;justify-content:center;min-width:280px;';
-        var imgEl = doc.createElement('img');
-        imgEl.style.cssText = 'display:block;max-width:min(80vw,760px);max-height:74vh;width:auto;height:auto;object-fit:contain;';
-        imgEl.onerror = function() {
-            cell.innerHTML = '<div style="color:#555;font-size:12px;font-family:DM Sans,sans-serif;text-align:center;padding:32px;">Imagem não disponível</div>';
-        };
-        cell.appendChild(imgEl);
-
-        var counter = doc.createElement('div');
-        counter.style.cssText = 'position:absolute;top:-30px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,0.55);color:#fff;font-size:12px;font-weight:700;padding:4px 14px;border-radius:20px;font-family:DM Sans,sans-serif;white-space:nowrap;';
-
-        var dotsWrap = doc.createElement('div');
-        dotsWrap.style.cssText = 'position:absolute;bottom:10px;left:50%;transform:translateX(-50%);display:flex;gap:5px;';
-
-        function render() {
-            imgEl.src = imgs[idx] || '';
-            counter.textContent = (idx + 1) + ' / ' + imgs.length;
-            dotsWrap.innerHTML = '';
-            imgs.forEach(function(_, d) {
-                var dot = doc.createElement('div');
-                dot.style.cssText = 'width:' + (d === idx ? '18px' : '6px') + ';height:6px;border-radius:3px;background:' + (d === idx ? 'rgba(255,255,255,0.95)' : 'rgba(255,255,255,0.4)') + ';transition:all 0.2s;';
-                dotsWrap.appendChild(dot);
-            });
-        }
-
-        function nav(dir) {
-            idx = (idx + dir + imgs.length) % imgs.length;
-            render();
-        }
-
-        var prev = doc.createElement('button');
-        prev.innerHTML = '&#8249;';
-        prev.style.cssText = 'position:absolute;left:-46px;top:50%;transform:translateY(-50%);width:40px;height:40px;border-radius:50%;background:rgba(255,255,255,0.15);border:none;color:#fff;font-size:26px;cursor:pointer;display:flex;align-items:center;justify-content:center;line-height:1;z-index:2;';
-        prev.onclick = function(e) { e.stopPropagation(); nav(-1); };
-
-        var next = doc.createElement('button');
-        next.innerHTML = '&#8250;';
-        next.style.cssText = 'position:absolute;right:-46px;top:50%;transform:translateY(-50%);width:40px;height:40px;border-radius:50%;background:rgba(255,255,255,0.15);border:none;color:#fff;font-size:26px;cursor:pointer;display:flex;align-items:center;justify-content:center;line-height:1;z-index:2;';
-        next.onclick = function(e) { e.stopPropagation(); nav(1); };
-
-        stage.appendChild(cell);
-        stage.appendChild(counter);
-        stage.appendChild(dotsWrap);
-        stage.appendChild(prev);
-        stage.appendChild(next);
-
-        window.parent.__adsModalKbFn = function(e) {
-            if (e.key === 'ArrowLeft')  nav(-1);
-            if (e.key === 'ArrowRight') nav(1);
-        };
-        doc.addEventListener('keydown', window.parent.__adsModalKbFn);
-
-        render();
-        box.appendChild(closeBtn);
-        box.appendChild(stage);
-        overlay.appendChild(box);
-        doc.body.appendChild(overlay);
-    }
-
-    function renderGrid(imgs) {
-        var grid = doc.createElement('div');
-        grid.style.cssText = 'display:grid;grid-template-columns:' + (imgs.length > 1 ? '1.4fr 1fr' : 'auto') + ';gap:14px;align-items:start;justify-content:center;';
-        imgs.forEach(function(src) {
-            var cell  = doc.createElement('div');
-            cell.style.cssText = 'background:#0a0a0a;border-radius:10px;overflow:hidden;display:flex;flex-direction:column;';
-            var imgEl = doc.createElement('img');
-            imgEl.style.cssText = 'display:block;width:100%;height:auto;object-fit:contain;max-height:65vh;';
-            imgEl.onerror = function() {
-                cell.innerHTML = '<div style="color:#555;font-size:12px;font-family:DM Sans,sans-serif;text-align:center;padding:32px;">Imagem não disponível</div>';
-            };
-            imgEl.src = src || '';
-            cell.appendChild(imgEl);
-            grid.appendChild(cell);
-        });
-        box.appendChild(closeBtn);
-        box.appendChild(grid);
-        overlay.appendChild(box);
-        doc.body.appendChild(overlay);
-    }
-
-    window.parent.__adsModalEscFn = function(e) { if (e.key === 'Escape') closeModal(); };
-    doc.addEventListener('keydown', window.parent.__adsModalEscFn);
-}
-
-function openImagesModal(imgs, snapUrl) {
-    var doc = window.parent.document;
-    var old = doc.getElementById('ads_modal_overlay');
-    if (old) old.remove();
-
-    var overlay = doc.createElement('div');
-    overlay.id = 'ads_modal_overlay';
-    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.88);z-index:999999;display:flex;align-items:center;justify-content:center;padding:20px;overflow-y:auto;';
-    overlay.onclick = function(e) { if (e.target === overlay) closeModal(); };
-
-    var box = doc.createElement('div');
-    box.style.cssText = 'background:transparent;border-radius:16px;position:relative;padding:44px 24px 24px;max-width:min(92vw,900px);';
-
-    var closeBtn = doc.createElement('button');
-    closeBtn.textContent = '✕';
-    closeBtn.style.cssText = 'position:absolute;top:10px;right:12px;background:#0e1e35;border:1.5px solid #22c45e;border-radius:50%;width:34px;height:34px;font-size:17px;color:#22c45e;cursor:pointer;z-index:10;display:flex;align-items:center;justify-content:center;';
-    closeBtn.onclick = closeModal;
-
-    var label = doc.createElement('div');
-    label.textContent = 'Imagens alternativas deste anúncio dinâmico';
-    label.style.cssText = 'color:#fff;font-size:13px;font-weight:600;text-align:center;margin-bottom:14px;font-family:DM Sans,sans-serif;';
-
-    var grid = doc.createElement('div');
-    grid.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;';
-    (imgs || []).forEach(function(src) {
-        var cell = doc.createElement('div');
-        cell.style.cssText = 'background:#0a0a0a;border-radius:10px;overflow:hidden;display:flex;align-items:center;justify-content:center;min-height:120px;';
-        var imgEl = doc.createElement('img');
-        imgEl.style.cssText = 'display:block;width:100%;height:auto;max-height:55vh;object-fit:contain;';
-        imgEl.onerror = function() {
-            cell.innerHTML = '<div style="color:#555;font-size:12px;font-family:DM Sans,sans-serif;text-align:center;padding:24px;">Imagem não disponível' +
-                (snapUrl ? '<br><a href="' + snapUrl + '" target="_blank" style="color:#3a9fd6">Ver no Ad Library →</a>' : '') + '</div>';
-        };
-        imgEl.src = src || '';
-        cell.appendChild(imgEl);
-        grid.appendChild(cell);
-    });
-
-    box.appendChild(closeBtn);
-    box.appendChild(label);
-    box.appendChild(grid);
-    overlay.appendChild(box);
-    doc.body.appendChild(overlay);
-
-    window.parent.__adsModalEscFn = function(e) { if (e.key === 'Escape') closeModal(); };
-    doc.addEventListener('keydown', window.parent.__adsModalEscFn);
-}
-
-function mostrarTranscricaoTip(ev) {
-    if (window.__transcTipHideTimer) { clearTimeout(window.__transcTipHideTimer); window.__transcTipHideTimer = null; }
-    var el = ev.currentTarget;
-    var texto = el.getAttribute('data-texto') || '';
-    if (!texto) return;
-    var old = document.getElementById('transc_tip_flutuante');
-    if (old) old.remove();
-    // Usa o documento LOCAL do iframe (não window.parent.document) e
-    // position:fixed — assim o tooltip escapa do overflow:hidden do
-    // .card/.media-block sem precisar traduzir coordenadas entre o
-    // iframe e a página pai (o que os modais fazem, mas eles cobrem a
-    // tela inteira; aqui precisamos de um balão posicionado perto do
-    // badge, então fica mais simples e correto ficar dentro do iframe).
-    var rect = el.getBoundingClientRect();
-    var tip = document.createElement('div');
-    tip.id = 'transc_tip_flutuante';
-    tip.textContent = texto;
-    // pointer-events:auto (em vez de none) + os listeners abaixo são o
-    // que permite passar o mouse do badge pro balão pra rolar um texto
-    // longo sem ele sumir no meio do caminho — antes, com pointer-events
-    // none, o mouse "atravessava" o balão, contava como se tivesse saído
-    // do badge, e escondia o tooltip bem na hora de tentar ler/rolar.
-    tip.style.cssText = 'position:fixed;z-index:999999;max-width:240px;max-height:200px;overflow-y:auto;' +
-        'background:#111;color:#fff;font-size:11px;line-height:1.5;padding:10px 12px;border-radius:8px;' +
-        'box-shadow:0 6px 20px rgba(0,0,0,0.45);font-family:"DM Sans",sans-serif;pointer-events:auto;' +
-        'white-space:pre-wrap;';
-    tip.addEventListener('mouseenter', function() {
-        if (window.__transcTipHideTimer) { clearTimeout(window.__transcTipHideTimer); window.__transcTipHideTimer = null; }
-    });
-    tip.addEventListener('mouseleave', function() { esconderTranscricaoTip(); });
-    document.body.appendChild(tip);
-    var tipRect = tip.getBoundingClientRect();
-    var top  = rect.bottom + 6;
-    var left = rect.right - tipRect.width;
-    if (left < 6) left = 6;
-    if (top + tipRect.height > window.innerHeight - 6) { top = rect.top - tipRect.height - 6; }
-    if (top < 6) top = 6;
-    tip.style.top  = top + 'px';
-    tip.style.left = left + 'px';
-}
-
-function esconderTranscricaoTip() {
-    // Pequeno atraso antes de remover: dá tempo do mouse entrar no
-    // próprio balão (mostrarTranscricaoTip cancela esse timer) sem o
-    // tooltip desaparecer no instante em que o cursor sai do badge.
-    if (window.__transcTipHideTimer) clearTimeout(window.__transcTipHideTimer);
-    window.__transcTipHideTimer = setTimeout(function() {
-        var old = document.getElementById('transc_tip_flutuante');
-        if (old) old.remove();
-        window.__transcTipHideTimer = null;
-    }, 200);
-}
-"""
 
                 components.html(f"""
 <!DOCTYPE html><html><head>
@@ -32169,6 +32272,8 @@ body{{padding-bottom:4px;min-height:0;}}
 .cta-domain{{font-size:9px;font-weight:500;color:#65676b;text-transform:uppercase;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}}
 .cta-btn{{background:#e4e6eb;color:#050505;border:none;border-radius:6px;padding:6px 12px;font-size:11px;font-weight:600;cursor:pointer;text-decoration:none;display:inline-block;flex-shrink:0;}}
 .card-btns{{display:grid;grid-template-columns:1fr;border-top:1px solid #e4e6ea;}}
+.meta-copy-toggle{{background:none;border:none;padding:2px 0 0;font-size:11px;font-weight:700;color:#3a9fd6;cursor:pointer;font-family:'DM Sans',sans-serif;display:block;margin-top:4px;transition:color 0.12s;}}
+.meta-copy-toggle:hover{{color:#065f9e;}}
 .card-footer-btns{{display:grid;grid-template-columns:1fr 1fr;border-top:1px solid #f3f4f6;margin-top:auto;}}
 .footer-btn{{padding:10px 6px;display:flex;align-items:center;justify-content:center;gap:6px;font-size:11px;font-weight:700;border:none;background:#eff6ff;cursor:pointer;font-family:'DM Sans',sans-serif;transition:background 0.12s;text-decoration:none;color:#275f8d;}}
 .footer-btn:hover{{background:#13649a;color:#ffffff !important;}}
@@ -32189,119 +32294,7 @@ body{{padding-bottom:4px;min-height:0;}}
 <div class="ads-grid">{cards_joined}</div>
 
 <script>
-function openModal(mediaSrc, snapUrl, isVideo) {{
-    var doc = window.parent.document;
-    var old = doc.getElementById('ads_modal_overlay');
-    if (old) old.remove();
-
-    var overlay = doc.createElement('div');
-    overlay.id = 'ads_modal_overlay';
-    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.88);z-index:999999;display:flex;align-items:center;justify-content:center;padding:20px;';
-    overlay.onclick = function(e) {{ if (e.target === overlay) closeModal(); }};
-
-    var box = doc.createElement('div');
-    box.style.cssText = 'background:#111;border-radius:16px;overflow:hidden;position:relative;display:inline-flex;flex-direction:column;align-items:center;max-width:min(88vw,860px);max-height:90vh;';
-
-    var closeBtn = doc.createElement('button');
-    closeBtn.textContent = '✕';
-    closeBtn.style.cssText = 'position:absolute;top:10px;right:12px;background:#0e1e35;border:1px solid #1e395e;border-radius:50%;width:34px;height:34px;font-size:17px;color:#22c45e;cursor:pointer;z-index:10;display:flex;align-items:center;justify-content:center;';
-    closeBtn.onclick = closeModal;
-
-    var content = doc.createElement('div');
-    content.id = 'ads_modal_content';
-
-    box.appendChild(closeBtn);
-    box.appendChild(content);
-    overlay.appendChild(box);
-    doc.body.appendChild(overlay);
-
-    window.parent.__adsModalEscFn = function(e) {{ if (e.key === 'Escape') closeModal(); }};
-    doc.addEventListener('keydown', window.parent.__adsModalEscFn);
-
-    if (isVideo) {{
-        var isDirectVideo = mediaSrc && (mediaSrc.indexOf('.mp4') !== -1 || mediaSrc.indexOf('fbcdn') !== -1);
-        if (isDirectVideo) {{
-            var vid = doc.createElement('video');
-            vid.id = 'ads_modal_video';
-            vid.src = mediaSrc;
-            vid.controls = true;
-            vid.autoplay = true;
-            vid.playsInline = true;
-            vid.style.cssText = 'display:block;max-width:min(84vw,820px);max-height:min(82vh,700px);width:auto;height:auto;border-radius:10px;background:#000;outline:none;';
-            vid.onerror = function() {{
-                content.innerHTML = '';
-                if (snapUrl) {{
-                    var wrap = doc.createElement('div');
-                    wrap.style.cssText = 'display:flex;flex-direction:column;align-items:center;gap:16px;padding:48px 40px;min-width:280px;font-family:DM Sans,sans-serif;';
-                    var btn = doc.createElement('a');
-                    btn.href = snapUrl; btn.target = '_blank';
-                    btn.style.cssText = 'display:inline-flex;align-items:center;gap:8px;background:#1877F2;color:#fff;padding:14px 28px;border-radius:10px;font-size:15px;font-weight:700;text-decoration:none;';
-                    btn.textContent = '↗ Abrir no Ad Library';
-                    wrap.appendChild(btn);
-                    content.appendChild(wrap);
-                }}
-            }};
-            content.appendChild(vid);
-        }} else {{
-            var wrap = doc.createElement('div');
-            wrap.style.cssText = 'display:flex;flex-direction:column;align-items:center;gap:16px;padding:48px 40px;min-width:280px;font-family:DM Sans,sans-serif;';
-            if (snapUrl) {{
-                var btn = doc.createElement('a');
-                btn.href = snapUrl; btn.target = '_blank';
-                btn.style.cssText = 'display:inline-flex;align-items:center;gap:8px;background:#1877F2;color:#fff;padding:14px 28px;border-radius:10px;font-size:15px;font-weight:700;text-decoration:none;';
-                btn.textContent = '↗ Abrir vídeo no Ad Library';
-                wrap.appendChild(btn);
-            }}
-            content.appendChild(wrap);
-        }}
-    }} else {{
-        if (!mediaSrc && snapUrl) {{ window.parent.open(snapUrl, '_blank'); closeModal(); return; }}
-        if (!mediaSrc) {{ closeModal(); return; }}
-
-        var loading = doc.createElement('div');
-        loading.style.cssText = 'padding:40px;color:rgba(255,255,255,0.6);font-size:14px;text-align:center;font-family:DM Sans,sans-serif;';
-        loading.textContent = 'Carregando…';
-        content.appendChild(loading);
-
-        var tmp = new window.parent.Image();
-        tmp.onload = function() {{
-            content.innerHTML = '';
-            var img = doc.createElement('img');
-            img.style.cssText = 'display:block;max-width:min(84vw,820px);max-height:min(82vh,820px);width:auto;height:auto;object-fit:contain;border-radius:10px;';
-            img.src = mediaSrc;
-            content.appendChild(img);
-        }};
-        tmp.onerror = function() {{
-            content.innerHTML = '';
-            if (snapUrl) {{ window.parent.open(snapUrl, '_blank'); closeModal(); }}
-            else {{
-                var msg = doc.createElement('div');
-                msg.style.cssText = 'color:#aaa;font-size:14px;padding:32px;text-align:center;font-family:DM Sans,sans-serif;';
-                msg.textContent = 'Imagem não disponível.';
-                content.appendChild(msg);
-            }}
-        }};
-        tmp.src = mediaSrc;
-    }}
-}}
-
-{_js_modal_hq}
-
-function closeModal() {{
-    var doc = window.parent.document;
-    var vid = doc.getElementById('ads_modal_video');
-    if (vid) {{ vid.pause(); vid.src = ''; }}
-    var overlay = doc.getElementById('ads_modal_overlay');
-    if (overlay) overlay.remove();
-    if (window.parent.__adsModalEscFn) {{
-        doc.removeEventListener('keydown', window.parent.__adsModalEscFn);
-        window.parent.__adsModalEscFn = null;
-    }}
-    if (window.parent.__adsModalKbFn) {{
-        doc.removeEventListener('keydown', window.parent.__adsModalKbFn);
-        window.parent.__adsModalKbFn = null;
-    }}
-}}
+{_meta_creative_viewer_js}
 
 document.addEventListener('keydown', function(e) {{ if (e.key === 'Escape') closeModal(); }});
 function toggleDebug(uid) {{
@@ -32884,6 +32877,10 @@ setTimeout(syncHeightTabs, 800);
                         )
                     if hdr_txt_clean:
                         icon_svg, icon_bg = (ICON_SVG_ADS['image'], '#e5eff9') if evidence else _get_icon_for_title_ads(hdr_txt_clean)
+                        if (analise or {}).get('tipo') == 'anuncio_ind':
+                            heading_icon = {'diagnóstico': 'diagnostic', 'exemplo para testar': 'rocket'}.get(hdr_txt_clean.casefold())
+                            if heading_icon:
+                                icon_svg = ICON_SVG_ADS[heading_icon]
                         title_color = _get_title_color_ads(hdr_txt_clean)
                         caixa = (
                             f'<div class="sec-card{" meta-report-section" if compact else ""}">'
@@ -32929,13 +32926,17 @@ setTimeout(syncHeightTabs, 800);
                     previa = f'<video controls preload="none" src="{escape(video)}"></video>'
                 else:
                     previa = '<p>Criativo indisponível.</p>'
+                galeria = [src for src in _meta_gallery_images(anuncio)
+                           if isinstance(src, str) and src.startswith(('https://', 'http://', 'data:image/'))]
+                videos = [src for src in (anuncio.get('videos') or []) if link_http(src)]
+                video_sd = next((src for src in videos if any(x in src.lower() for x in ("sd", "360", "480", "_sd"))), "")
+                video_modal = next((src for src in videos if src != video_sd), video_sd)
+                imgs_modal = escape(json.dumps(galeria or ([url] if url else [])))
                 ampliar = (
-                    '<button type="button" class="meta-creative-view" aria-haspopup="dialog">'
-                    f'{ICON_SVG_ADS["search"]} Ver criativo</button>'
-                    if url or video else (
-                        f'<a class="meta-creative-view" href="{escape(snapshot)}" target="_blank" '
-                        'rel="noopener noreferrer">Abrir anúncio</a>' if snapshot else ''
-                    )
+                    f'<button type="button" class="meta-creative-view" aria-haspopup="dialog" '
+                    f'data-images="{imgs_modal}" data-video="{escape(video_modal)}" data-snapshot="{escape(snapshot)}">'
+                    f'{ICON_SVG_ADS["search"]} {"Ver criativos" if not video_modal and "Carrossel" in (anuncio.get("formato") or "") else "Ver criativo"}</button>'
+                    if url or galeria or video_modal or snapshot else ''
                 )
                 nome = str(anuncio.get('page_name') or registro.get('empresa') or 'Anunciante')
                 foto = link_http(anuncio.get('page_profile_picture'))
@@ -33028,12 +33029,8 @@ setTimeout(syncHeightTabs, 800);
                 '.meta-individual-results { min-width:0; }\n'
                 '@media (max-width:700px) { .meta-individual-layout { grid-template-columns:1fr; } }\n'
                 '.meta-creative-view { border:0; cursor:pointer; }\n'
-                '.meta-creative-dialog { width:min(94vw,740px); max-height:92vh; padding:0; border:1px solid #dce6ef; border-radius:12px; color:#173653; background:#fff; }\n'
-                '.meta-creative-dialog::backdrop { background:#0e2a47b8; } .meta-creative-dialog form { display:flex; justify-content:space-between; align-items:center; padding:10px 16px; background:#f4f8fc; }\n'
-                '.meta-creative-dialog button { border:1px solid #cbd5e1; border-radius:6px; background:#fff; cursor:pointer; padding:5px 9px; }\n'
-                '.meta-creative-dialog > :is(img,video) { display:block; width:auto; max-width:100%; max-height:78vh; margin:auto; object-fit:contain; }\n'
                 '.meta-individual-results .sec-card { margin:0 0 16px; padding:0; border:0; border-radius:0; background:transparent; overflow:visible; }\n'
-                '.meta-individual-results .sec-icon-wrap { display:none; } .meta-individual-results .sec-title { min-height:0; margin:0; padding:0 0 8px; background:transparent; border:0; border-bottom:1px solid #dce6ef; border-radius:0; font-size:14px; color:#173653 !important; }\n'
+                '.meta-individual-results .sec-icon-wrap { position:absolute; inset:0 auto auto 0; width:28px; height:28px; display:grid; place-items:center; border-radius:8px; background:#e5eff9 !important; color:#245b91 !important; } .meta-individual-results .sec-icon-wrap svg { width:16px; height:16px; } .meta-individual-results .sec-title { display:flex; align-items:center; box-sizing:content-box; min-height:28px; margin:0; padding:0 0 8px 38px; background:transparent; border:0; border-bottom:1px solid #dce6ef; border-radius:0; font-size:14px; text-transform:uppercase; color:#173653 !important; }\n'
                 '.meta-individual-results .sec-content { padding:10px 0 0; } .meta-individual-results .meta-illustrated-finding { display:block; } .meta-individual-results .meta-illustrated-finding > span:first-child { display:none !important; }\n'
                 '</style>\n'
             )
@@ -33801,29 +33798,17 @@ function syncH() {{
     }}
 }}
  
+{_meta_creative_viewer_js}
+
 function bindMetaAdPreviews(root) {{
     var doc = root.ownerDocument;
     var win = doc.defaultView;
     root.querySelectorAll('button.meta-creative-view').forEach(function(button) {{
         button.addEventListener('click', function() {{
-            var original = button.parentElement.querySelector('img,video');
-            if (!original) return;
-            var dialog = doc.createElement('dialog');
-            dialog.className = 'meta-creative-dialog';
-            dialog.setAttribute('aria-label', 'Criativo do anúncio');
-            var header = doc.createElement('form');
-            header.method = 'dialog';
-            var title = doc.createElement('strong');
-            title.textContent = 'Criativo do anúncio';
-            var closeButton = doc.createElement('button');
-            closeButton.textContent = 'Fechar';
-            header.append(title, closeButton);
-            var media = original.cloneNode(true);
-            media.removeAttribute('loading');
-            dialog.append(header, media);
-            dialog.addEventListener('close', function() {{ dialog.remove(); }});
-            root.appendChild(dialog);
-            dialog.showModal();
+            var images = JSON.parse(button.dataset.images);
+            if (button.dataset.video) openModal(button.dataset.video, button.dataset.snapshot, true);
+            else if (images.length) openModalHQ(images, images, button.dataset.snapshot);
+            else openModal('', button.dataset.snapshot, false);
         }});
     }});
     var preview = doc.createElement('div');

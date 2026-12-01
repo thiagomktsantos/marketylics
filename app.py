@@ -32916,10 +32916,12 @@ setTimeout(syncHeightTabs, 800);
                     f'<a href="{escape(destino)}" target="_blank" rel="noopener noreferrer">Abrir anúncio</a>'
                     if isinstance(destino, str) and destino.startswith(('https://', 'http://')) else ''
                 )
+                copy = str(anuncio.get('body') or '').strip()
+                copy_html = f'<h5>Copy do anúncio</h5><p class="meta-individual-copy">{escape(copy)}</p>' if copy else ''
                 criativo_individual = (
                     '<section class="meta-individual-creative">'
-                    f'<h4>Criativo analisado <span>ID {escape(aid)}</span></h4>'
-                    f'<div>{previa}{link}</div></section>'
+                    '<h4>Criativo analisado</h4>'
+                    f'<div>{previa}{copy_html}{link}</div></section>'
                 )
             styles = (
                 '<style>\n'
@@ -32976,14 +32978,26 @@ setTimeout(syncHeightTabs, 800);
                 '.meta-individual-creative > div { padding:12px 16px; }\n'
                 '.meta-individual-creative img { display:block; width:auto; max-width:100%; max-height:340px; border-radius:8px; }\n'
                 '.meta-individual-creative a { display:inline-block; margin-top:8px; color:#245b91; }\n'
+                '.meta-individual-layout { display:grid; grid-template-columns:minmax(0,300px) minmax(0,1fr); gap:16px; align-items:start; }\n'
+                '.meta-individual-results { min-width:0; }\n'
+                '.meta-individual-creative h5 { margin:12px 0 4px; font-size:13px; color:#173653; }\n'
+                '.meta-individual-creative .meta-individual-copy { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; }\n'
+                '@media (max-width:700px) { .meta-individual-layout { grid-template-columns:1fr; } }\n'
                 '</style>\n'
             )
             # Localiza somente o texto visível, sem alterar URLs, atributos ou a identificação do criativo.
-            fragments = _re.split(r'(<[^>]+>)', html + scope_footer)
+            fragments = _re.split(r'(<[^>]+>)', html)
             for i in range(0, len(fragments), 2):
                 fragments[i] = _localizar_ctas_meta(fragments[i])
-            return (styles if criativo_individual or scope_footer or 'meta-report-section' in html or 'meta-ad-citation' in html else '') + criativo_individual + ''.join(fragments)
- 
+            conteudo = ''.join(fragments)
+            if criativo_individual:
+                conteudo = (
+                    f'<div class="meta-individual-layout">{criativo_individual}'
+                    f'<div class="meta-individual-results">{conteudo}</div></div>'
+                )
+            return (styles if criativo_individual or scope_footer or 'meta-report-section' in html
+                    or 'meta-ad-citation' in html else '') + conteudo + scope_footer
+
         relatorios_ads      = {str(i): _md_to_html_ads(a.get("relatorio",""), a, st.session_state.get("ads_cache")) for i, a in enumerate(analises_ads)}
         relatorios_ads_json = _json_analises.dumps(relatorios_ads, ensure_ascii=False)
         relatorios_raw_ads  = {str(i): a.get("relatorio","") for i, a in enumerate(analises_ads)}
@@ -33002,6 +33016,8 @@ setTimeout(syncHeightTabs, 800);
                 if a.get("tipo") == "estrategia":
                     titulo_principal_a = _re_titulo_ads.sub(r"^Estratégia\b", "Análise Estratégica", titulo_principal_a, flags=_re_titulo_ads.IGNORECASE)
                 data_analise_a = (_meta_titulo_a.group(2) if _meta_titulo_a else "").strip()
+                if a.get("tipo") == "anuncio_ind" and (a.get("amostra_ad_ids") or [None])[0]:
+                    titulo_principal_a = f'Anúncio {a["amostra_ad_ids"][0]} — {a.get("empresa") or ""}'.rstrip(" —")
                 titulo_a = titulo_principal_a.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;")
                 data_a = data_analise_a.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;")
                 nome_arq = titulo_a.replace(" ","_").replace("/","_").replace("(","").replace(")","").replace(".","")

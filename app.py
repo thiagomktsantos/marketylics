@@ -32973,6 +32973,7 @@ setTimeout(syncHeightTabs, 800);
             if registro.get('tipo') in ('anuncio_completo', 'estrategia') and amostra:
                 repetidos = registro.get('amostra_midias_repetidas') or {}
                 por_tipo = {"Imagens": [], "Vídeos": [], "Carrosséis": [], "Outros formatos": []}
+                contagem_total_por_tipo = {tipo: 0 for tipo in por_tipo}
                 def id_amostra(aid):
                     aid = str(aid)
                     anuncio = por_id.get(aid)
@@ -32981,7 +32982,7 @@ setTimeout(syncHeightTabs, 800);
                 for ad_id in filter(None, amostra):
                     ids = repetidos.get(ad_id) or []
                     relacionados = (
-                        '<small class="meta-sample-duplicates"><strong>Duplicados agrupados (fora da contagem):</strong> '
+                        '<small class="meta-sample-duplicates"><strong>Mídia repetida (não reanalisada):</strong> '
                         + ', '.join(id_amostra(aid) for aid in ids) + '</small>'
                         if ids else ''
                     )
@@ -32999,26 +33000,28 @@ setTimeout(syncHeightTabs, 800);
                     else:
                         tipo = 'Outros formatos'
                     por_tipo[tipo].append(
-                        f'<li><span class="meta-sample-role">Criativo único incluído na análise</span>'
-                        f'<strong>{id_amostra(ad_id)}</strong>{relacionados}</li>'
+                        f'<li><strong>{id_amostra(ad_id)}</strong>{relacionados}</li>'
                     )
+                    contagem_total_por_tipo[tipo] += 1 + len(ids)
                 grupos_html = ''.join(
-                    f'<section class="meta-sample-group"><h5>{tipo} <span>{len(itens)}</span></h5>'
+                    f'<section class="meta-sample-group"><h5>{tipo} <span>{contagem_total_por_tipo[tipo]}</span></h5>'
                     + '<ul>' + ''.join(itens) + '</ul></section>'
                     for tipo, itens in por_tipo.items() if itens
                 )
-                total_amostra = sum(map(len, por_tipo.values()))
+                total_unicos = sum(map(len, por_tipo.values()))
+                total_repetidos = sum(len(ids) for ids in repetidos.values())
+                total_anuncios_amostra = total_unicos + total_repetidos
                 if grupos_html:
-                    total_repetidos = sum(len(ids) for ids in repetidos.values())
                     lista_amostra = (
-                        f'<details class="meta-sample-list" data-count="{total_amostra}">'
-                        f'<summary>Criativos únicos incluídos na análise: {total_amostra}</summary>'
+                        f'<details class="meta-sample-list" data-count="{total_anuncios_amostra}" '
+                        f'data-unique="{total_unicos}" data-images="{contagem_total_por_tipo["Imagens"]}" '
+                        f'data-videos="{contagem_total_por_tipo["Vídeos"]}" data-carousels="{contagem_total_por_tipo["Carrosséis"]}">'
+                        f'<summary>{total_anuncios_amostra} anúncios na amostra: {total_unicos} criativos analisados + {total_repetidos} repetidos agrupados</summary>'
                         + (
                             '<div class="meta-sample-explainer">'
-                            f'<strong>{total_repetidos} anúncios adicionais com mídia repetida</strong> foram agrupados abaixo '
-                            'e não entram na contagem de criativos únicos.'
+                            f'<strong>{total_repetidos} anúncios com mídia repetida</strong> entram na contagem total, mas a mídia é analisada apenas uma vez.'
                             '</div>' if repetidos else
-                            '<div class="meta-sample-explainer">Não foram identificados anúncios com mídia repetida nesta amostra.</div>'
+                            '<div class="meta-sample-explainer">Todos os anúncios desta amostra têm mídias distintas.</div>'
                         )
                         + '<div class="meta-sample-groups">' + grupos_html + '</div></details>'
                     )
@@ -33153,7 +33156,6 @@ setTimeout(syncHeightTabs, 800);
                 '.meta-sample-list summary { cursor:pointer; font-weight:700; } .meta-sample-list ul { margin:8px 0 0; padding-left:20px; }\n'
                 '.meta-sample-list li { padding:8px 10px; overflow-wrap:anywhere; } .meta-sample-list small { display:block; color:#475569; }\n'
                 '.meta-sample-explainer { margin-top:10px; padding:10px 12px; border-left:4px solid #3b82f6; border-radius:6px; background:#eaf3ff; color:#1e3a5f; line-height:1.5; }\n'
-                '.meta-sample-role { display:block; margin-bottom:4px; color:#526b84; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.03em; }\n'
                 '.meta-sample-duplicates { margin-top:7px; padding:7px 9px; border-radius:6px; background:#fff4e5; color:#754c12 !important; line-height:1.5; }\n'
                 '.meta-sample-list li + li { border-top:1px solid #dce6ef; }\n'
                 '.meta-sample-list.is-linked { margin-top:0; } .meta-sample-list.is-linked > summary { display:none; } .meta-sample-list.is-linked:not([open]) { display:none; }\n'
@@ -33708,9 +33710,9 @@ function renderMetaAnalysisCounts(root) {{
         var total = sampleList ? Number(sampleList.dataset.count) : (sample ? Number(sample[1]) : null);
         var metrics = [
             ['megaphone', total, 'Anúncios', true],
-            ['image', imageMatch ? Number(imageMatch[1]) : null, 'Imagens'],
-            ['play', videoMatch ? Number(videoMatch[1]) : null, 'Vídeos'],
-            ['layers', carouselMatch ? Number(carouselMatch[1]) : null, 'Carrosséis']
+            ['image', sampleList ? Number(sampleList.dataset.images || 0) : (imageMatch ? Number(imageMatch[1]) : null), 'Imagens'],
+            ['play', sampleList ? Number(sampleList.dataset.videos || 0) : (videoMatch ? Number(videoMatch[1]) : null), 'Vídeos'],
+            ['layers', sampleList ? Number(sampleList.dataset.carousels || 0) : (carouselMatch ? Number(carouselMatch[1]) : null), 'Carrosséis']
         ];
         var kpis = root.ownerDocument.createElement('div');
         kpis.className = 'analysis-kpis';

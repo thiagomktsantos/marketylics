@@ -32731,7 +32731,7 @@ setTimeout(syncHeightTabs, 800);
                 def add_field_icon(match):
                     label = match.group(2).strip().lower()
                     key = next((icon for field, icon in field_icons.items() if label.startswith(field)), None)
-                    return match.group(1) + (content_icon(key) if key else '') + match.group(2)
+                    return match.group(1) + (content_icon(key).replace('<span ', '<span class="meta-field-icon" ', 1) if key else '') + match.group(2)
 
                 def render_test(title, content):
                     content = _r2.sub(r'(<(?:p|li)><strong>)([^<]+)', add_field_icon, content)
@@ -32809,6 +32809,10 @@ setTimeout(syncHeightTabs, 800);
                 '.meta-report-section .meta-test-fields { padding:6px 14px; line-height:1.55; }\n'
                 '.meta-report-section .meta-test-fields :is(ul,ol) { display:block; list-style:none; margin:0; padding:0; }\n'
                 '.meta-report-section .meta-test-fields :is(li,p) { display:block; margin:0; padding:8px 0; background:none; border:0; border-radius:0; }\n'
+                '.meta-report-section .meta-test-fields :is(li,p):has(> strong > .meta-field-icon) { padding:12px 0; }\n'
+                '.meta-report-section .meta-test-fields :is(li,p) > strong:has(> .meta-field-icon) { display:block; margin-bottom:4px; color:#173653; }\n'
+                '.meta-report-section .meta-test-fields .meta-field-icon { display:grid !important; place-items:center; width:40px !important; height:40px !important; margin:0 0 8px !important; background:#eef5fc; border-radius:9px; }\n'
+                '.meta-report-section .meta-test-fields .meta-field-icon svg { width:26px; height:26px; }\n'
                 '.meta-report-section .meta-test-fields li + li { border-top:1px solid #edf2f7; }\n'
                 '.meta-report-section .meta-test-fields li::before { content:none; }\n'
                 '.meta-report-section .meta-test-fields > ul:not(:first-child) { padding-left:14px; border-left:2px solid #dbeafe; }\n'

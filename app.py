@@ -31140,7 +31140,7 @@ Plataformas: {', '.join(ad_ind.get('plataformas') or [])}
 Data início: {ad_ind.get('data_inicio','')}
 Impressões: {ad_ind.get('impressoes','')}
 Body: {ad_ind.get('body','') or '—'}
-Título: {ad_ind.get('title','') or '—'}
+Título do campo da Meta: {ad_ind.get('title') or 'Não coletado'}
 CTA: {_localizar_ctas_meta(ad_ind.get('cta') or '—')}
 Transcrição do áudio do vídeo (quando o anúncio é em vídeo): {_truncar(_transcricao_ind, 800) if _transcricao_ind else '—'}
 
@@ -32566,6 +32566,17 @@ setTimeout(syncHeightTabs, 800);
                 r"\A\s*(?:ol[áa][,!]?\s+|excelente[!,.]?\s+)?(?:\*\*)?como especialista[^\n]*(?:\n|$)",
                 "", txt, flags=_re.IGNORECASE,
             )
+            if (analise or {}).get('tipo') == 'anuncio_ind':
+                txt = _re.sub(
+                    r'O anúncio apresenta ["“]Título:\s*—["”],\s*indicando a ausência de um título\.',
+                    'O título do campo da Meta não foi coletado. O criativo pode ter uma chamada própria na imagem.',
+                    txt, flags=_re.IGNORECASE,
+                )
+                txt = _re.sub(
+                    r'a ausência do título desperdiça o espaço mais visível para comunicar valor imediato',
+                    'o campo de título da Meta não foi coletado e vale testar uma chamada que comunique o benefício imediato',
+                    txt, flags=_re.IGNORECASE,
+                )
             scope = _re.search(
                 r"^\s*[_*]*(?:📊\s*)?\s*[_*]*Base da análise\s*:\s*[_*]*(.*)$",
                 txt, flags=_re.IGNORECASE | _re.MULTILINE,
@@ -32918,10 +32929,13 @@ setTimeout(syncHeightTabs, 800);
                     previa = f'<video controls preload="none" src="{escape(video)}"></video>'
                 else:
                     previa = '<p>Criativo indisponível.</p>'
-                destino_criativo = link_http(url) or video or snapshot
                 ampliar = (
-                    f'<a class="meta-creative-view" href="{escape(destino_criativo)}" target="_blank" rel="noopener noreferrer">'
-                    f'{ICON_SVG_ADS["search"]} Ver criativo</a>' if destino_criativo else ''
+                    '<button type="button" class="meta-creative-view" aria-haspopup="dialog">'
+                    f'{ICON_SVG_ADS["search"]} Ver criativo</button>'
+                    if url or video else (
+                        f'<a class="meta-creative-view" href="{escape(snapshot)}" target="_blank" '
+                        'rel="noopener noreferrer">Abrir anúncio</a>' if snapshot else ''
+                    )
                 )
                 nome = str(anuncio.get('page_name') or registro.get('empresa') or 'Anunciante')
                 foto = link_http(anuncio.get('page_profile_picture'))
@@ -33013,6 +33027,14 @@ setTimeout(syncHeightTabs, 800);
                 '.meta-individual-layout { display:grid; grid-template-columns:minmax(0,300px) minmax(0,1fr); gap:16px; align-items:start; }\n'
                 '.meta-individual-results { min-width:0; }\n'
                 '@media (max-width:700px) { .meta-individual-layout { grid-template-columns:1fr; } }\n'
+                '.meta-creative-view { border:0; cursor:pointer; }\n'
+                '.meta-creative-dialog { width:min(94vw,740px); max-height:92vh; padding:0; border:1px solid #dce6ef; border-radius:12px; color:#173653; background:#fff; }\n'
+                '.meta-creative-dialog::backdrop { background:#0e2a47b8; } .meta-creative-dialog form { display:flex; justify-content:space-between; align-items:center; padding:10px 16px; background:#f4f8fc; }\n'
+                '.meta-creative-dialog button { border:1px solid #cbd5e1; border-radius:6px; background:#fff; cursor:pointer; padding:5px 9px; }\n'
+                '.meta-creative-dialog > :is(img,video) { display:block; width:auto; max-width:100%; max-height:78vh; margin:auto; object-fit:contain; }\n'
+                '.meta-individual-results .sec-card { margin:0 0 16px; padding:0; border:0; border-radius:0; background:transparent; overflow:visible; }\n'
+                '.meta-individual-results .sec-icon-wrap { display:none; } .meta-individual-results .sec-title { min-height:0; margin:0; padding:0 0 8px; background:transparent; border:0; border-bottom:1px solid #dce6ef; border-radius:0; font-size:14px; color:#173653 !important; }\n'
+                '.meta-individual-results .sec-content { padding:10px 0 0; } .meta-individual-results .meta-illustrated-finding { display:block; } .meta-individual-results .meta-illustrated-finding > span:first-child { display:none !important; }\n'
                 '</style>\n'
             )
             # Localiza somente o texto visível, sem alterar URLs, atributos ou a identificação do criativo.
@@ -33047,7 +33069,9 @@ setTimeout(syncHeightTabs, 800);
                     titulo_principal_a = _re_titulo_ads.sub(r"^Estratégia\b", "Análise Estratégica", titulo_principal_a, flags=_re_titulo_ads.IGNORECASE)
                 data_analise_a = (_meta_titulo_a.group(2) if _meta_titulo_a else "").strip()
                 if a.get("tipo") == "anuncio_ind" and (a.get("amostra_ad_ids") or [None])[0]:
-                    titulo_principal_a = f'Anúncio {a["amostra_ad_ids"][0]} — {a.get("empresa") or ""}'.rstrip(" —")
+                    titulo_principal_a = f'Análise do anúncio {a["amostra_ad_ids"][0]} — {a.get("empresa") or ""}'.rstrip(" —")
+                elif a.get("tipo") == "anuncio_ind" and not titulo_principal_a.startswith("Análise"):
+                    titulo_principal_a = f"Análise do {titulo_principal_a[:1].lower()}{titulo_principal_a[1:]}"
                 titulo_a = titulo_principal_a.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;")
                 data_a = data_analise_a.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;")
                 nome_arq = titulo_a.replace(" ","_").replace("/","_").replace("(","").replace(")","").replace(".","")
@@ -33780,6 +33804,28 @@ function syncH() {{
 function bindMetaAdPreviews(root) {{
     var doc = root.ownerDocument;
     var win = doc.defaultView;
+    root.querySelectorAll('button.meta-creative-view').forEach(function(button) {{
+        button.addEventListener('click', function() {{
+            var original = button.parentElement.querySelector('img,video');
+            if (!original) return;
+            var dialog = doc.createElement('dialog');
+            dialog.className = 'meta-creative-dialog';
+            dialog.setAttribute('aria-label', 'Criativo do anúncio');
+            var header = doc.createElement('form');
+            header.method = 'dialog';
+            var title = doc.createElement('strong');
+            title.textContent = 'Criativo do anúncio';
+            var closeButton = doc.createElement('button');
+            closeButton.textContent = 'Fechar';
+            header.append(title, closeButton);
+            var media = original.cloneNode(true);
+            media.removeAttribute('loading');
+            dialog.append(header, media);
+            dialog.addEventListener('close', function() {{ dialog.remove(); }});
+            root.appendChild(dialog);
+            dialog.showModal();
+        }});
+    }});
     var preview = doc.createElement('div');
     if (!preview.showPopover) return;
     var active = null;

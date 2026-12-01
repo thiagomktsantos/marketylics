@@ -32986,10 +32986,13 @@ setTimeout(syncHeightTabs, 800);
                     )
                     anuncio = por_id.get(str(ad_id)) or {}
                     formato = str(anuncio.get('formato') or '').casefold()
-                    if 'carrossel' in formato or anuncio.get('carousel_images'):
-                        tipo = 'Carrosséis'
-                    elif 'vídeo' in formato or 'video' in formato or anuncio.get('videos'):
+                    # O formato normalizado é a fonte da verdade para carrossel.
+                    # A lista carousel_images pode conter miniaturas/recursos auxiliares
+                    # também em anúncios de imagem simples, então não deve decidir o tipo.
+                    if 'vídeo' in formato or 'video' in formato or anuncio.get('videos'):
                         tipo = 'Vídeos'
+                    elif 'carrossel' in formato:
+                        tipo = 'Carrosséis'
                     elif 'imagem' in formato or anuncio.get('images') or anuncio.get('images_b64'):
                         tipo = 'Imagens'
                     else:
@@ -33138,8 +33141,8 @@ setTimeout(syncHeightTabs, 800);
                 '.meta-sample-list summary { cursor:pointer; font-weight:700; } .meta-sample-list ul { margin:8px 0 0; padding-left:20px; }\n'
                 '.meta-sample-list li { padding:3px 0; overflow-wrap:anywhere; } .meta-sample-list small { display:block; color:#475569; }\n'
                 '.meta-sample-list li + li { border-top:1px solid #dce6ef; }\n'
-                '.meta-sample-list.is-linked { margin-top:-8px; } .meta-sample-list.is-linked > summary { display:none; }\n'
-                '.meta-analysis-total button { margin-left:auto; padding:6px; display:grid; place-items:center; border:0; border-radius:6px; background:#fff; color:#245b91; cursor:pointer; }\n'
+                '.meta-sample-list.is-linked { margin-top:0; } .meta-sample-list.is-linked > summary { display:none; } .meta-sample-list.is-linked:not([open]) { display:none; }\n'
+                '.meta-analysis-total button { flex:0 0 30px; width:30px; height:30px; margin-left:auto; padding:6px; display:grid; place-items:center; border:1px solid #dce6ef; border-radius:7px; background:#fff; color:#245b91; cursor:pointer; }\n'
                 '.meta-analysis-total button svg { width:14px; height:14px; transition:transform .15s; } .meta-analysis-total button[aria-expanded="true"] svg { transform:rotate(180deg); }\n'
                 '.meta-analysis-total button:hover { background:#eff6ff; }\n'
                 '#smb_ads .analysis-kpis { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); border:1px solid #dce6ef; border-radius:10px; overflow:hidden; margin-bottom:14px; } #smb_ads .analysis-kpi { display:flex; align-items:center; gap:8px; padding:10px; border-right:1px solid #dce6ef; } #smb_ads .meta-analysis-total { background:#e0edf9; } #smb_ads .analysis-kpi-icon svg { display:block; width:18px; height:18px; } @media(max-width:650px) { #smb_ads .analysis-kpis { grid-template-columns:repeat(2,minmax(0,1fr)); } }\n'

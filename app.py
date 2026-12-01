@@ -32444,6 +32444,7 @@ Use apenas os dados fornecidos para sustentar o diagnóstico. Não deduza desemp
             "megaphone": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l19-9-9 19-2-8-8-2z"/></svg>',
             "image":     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9" r="1.5"/><path d="m21 15-5-5L5 20"/></svg>',
             "diagnostic": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5H6a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3"/><rect x="9" y="2" width="6" height="5" rx="1.5"/><path d="M8 17v-3m4 3v-6m4 6v-4"/></svg>',
+            "cta": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m9 9 12 5-5 2-2 5-5-12Z"/><path d="M9 2v3M2 9h3M4 4l2 2m7 0 2-2M4 15l2-2"/></svg>',
             "search":    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>',
             "chart":     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></svg>',
             "trophy":    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>',
@@ -32862,7 +32863,11 @@ setTimeout(syncHeightTabs, 800);
                             icons = iter(('image',))
                         conteudo = _r2.sub(
                             r'<p>(.*?)</p>',
-                            lambda match: '<p class="meta-finding meta-illustrated-finding">' + content_icon(next(icons, 'clipboard'))
+                            lambda match: '<p class="meta-finding meta-illustrated-finding">' + content_icon(
+                                'cta' if hdr_txt_clean.casefold() == 'mensagem, formatos e cta'
+                                and _r2.match(r'^(?:as?\s+|os?\s+)?(?:ctas?\b|chamadas?\s+para\s+a[çc][ãa]o)', _r2.sub(r'<[^>]+>', '', match.group(1)).strip(), _r2.I)
+                                else next(icons, 'clipboard')
+                            )
                             + '<span>' + match.group(1) + '</span></p>',
                             conteudo, flags=_r2.DOTALL,
                         )
@@ -32930,10 +32935,10 @@ setTimeout(syncHeightTabs, 800);
                 '.meta-analysis-scope > span { display:flex; flex:0 0 16px; color:#526b84; }\n'
                 '.meta-analysis-scope svg { width:16px; height:16px; }\n'
                 '.meta-analysis-scope p { margin:5px 0 0; }\n'
-                '.meta-ad-citation { display:inline-flex; align-items:center; gap:4px; padding:0 4px; border:0; border-radius:4px; background:#e7f1fb; color:#245b91; font:inherit; font-weight:700; white-space:nowrap; cursor:pointer; }\n'
+                '.meta-ad-citation { display:inline-flex; vertical-align:middle; align-items:center; gap:2px; padding:0 4px; border:0; border-radius:4px; background:#e7f1fb; color:#245b91; font:inherit; font-weight:700; white-space:nowrap; cursor:pointer; }\n'
                 '.meta-ad-citation-icon { display:inline-flex; width:1em; height:1em; }\n'
-                '.meta-ad-citation-icon svg { width:100%; height:100%; }\n'
-                '.meta-ad-citation-id { font-size:.8em; }\n'
+                '.meta-ad-citation-icon svg { display:block; width:100%; height:100%; }\n'
+                '.meta-ad-citation-id { font-size:.8em; line-height:1; }\n'
                 '.meta-ad-preview-id { margin:-10px -10px 8px; padding:7px 10px; border-radius:9px 9px 0 0; background:#e9edf1; color:#334155; font-weight:700; }\n'
                 '.meta-ad-citation:hover,.meta-ad-citation:focus-visible { text-decoration:underline; }\n'
                 '.meta-ad-preview { position:fixed; inset:auto; margin:0; width:min(260px,calc(100vw - 16px)); box-sizing:border-box; padding:10px; border:1px solid #ccdeee; border-radius:10px; background:white; color:#173653; box-shadow:0 8px 24px #17365330; font:13px/1.4 DM Sans,sans-serif; pointer-events:none; }\n'

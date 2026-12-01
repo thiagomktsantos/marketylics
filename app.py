@@ -32810,7 +32810,7 @@ setTimeout(syncHeightTabs, 800);
                             descricao = str(ad.get('title') or ad.get('body') or '')[:160]
                             rotulos.append(
                                 f'<button type="button" class="meta-ad-citation" data-ad-id="{escape(aid)}" '
-                                f'data-creative="{escape(url)}" data-caption="{escape(descricao)}">{label}</button>'
+                                f'data-creative="{escape(url)}" data-caption="{escape(descricao)}">{escape(aid)}</button>'
                             )
                         return ', '.join(rotulos[:-1]) + (' e ' if len(rotulos) > 1 else '') + rotulos[-1]
 

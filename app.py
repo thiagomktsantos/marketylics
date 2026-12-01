@@ -32432,6 +32432,7 @@ Use apenas os dados fornecidos para sustentar o diagnóstico. Não deduza desemp
         ICON_SVG_ADS = {
             "megaphone": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l19-9-9 19-2-8-8-2z"/></svg>',
             "image":     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9" r="1.5"/><path d="m21 15-5-5L5 20"/></svg>',
+            "diagnostic": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5H6a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3"/><rect x="9" y="2" width="6" height="5" rx="1.5"/><path d="M8 17v-3m4 3v-6m4 6v-4"/></svg>',
             "search":    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>',
             "chart":     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></svg>',
             "trophy":    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>',
@@ -32768,10 +32769,11 @@ setTimeout(syncHeightTabs, 800);
                         if not conteudo.strip():
                             continue
                     elif hdr_txt_clean.casefold() in ('diagnóstico', 'mensagem, formatos e cta'):
-                        icons = iter(('megaphone', 'image', 'target') if hdr_txt_clean.casefold() != 'diagnóstico' else ('search',))
+                        icons = iter(('megaphone', 'image', 'target') if hdr_txt_clean.casefold() != 'diagnóstico' else ('diagnostic',))
                         conteudo = _r2.sub(
                             r'<p>(.*?)</p>',
-                            lambda match: '<p class="meta-finding">' + content_icon(next(icons, 'clipboard'))
+                            lambda match: ('<p class="meta-finding meta-diagnostic">' if hdr_txt_clean.casefold() == 'diagnóstico'
+                                           else '<p class="meta-finding">') + content_icon(next(icons, 'clipboard'))
                             + '<span>' + match.group(1) + '</span></p>',
                             conteudo, flags=_r2.DOTALL,
                         )
@@ -32809,18 +32811,21 @@ setTimeout(syncHeightTabs, 800);
                 '.meta-report-section .meta-finding { display:grid; grid-template-columns:17px minmax(0,1fr); gap:10px; max-width:105ch; margin:0; }\n'
                 '.meta-report-section .meta-finding + .meta-finding { margin-top:12px; padding-top:12px; border-top:1px solid #eaf0f6; }\n'
                 '.meta-report-section .meta-finding > span:first-child { margin:3px 0 0 !important; }\n'
+                '.meta-report-section .meta-diagnostic { grid-template-columns:30px minmax(0,1fr); }\n'
+                '.meta-report-section .meta-diagnostic > span:first-child { width:30px !important; height:30px !important; }\n'
+                '.meta-report-section .meta-diagnostic svg { width:30px; height:30px; }\n'
                 '.meta-report-section .meta-test { overflow:hidden; margin:0; border:1px solid #d9e5f2; border-radius:10px; background:#fff; }\n'
                 '.meta-report-section .meta-test + .meta-test { margin-top:12px; }\n'
                 '.meta-report-section .meta-test h4 { display:flex; align-items:center; margin:0; padding:10px 14px; background:#eef5fc; border-bottom:1px solid #dce8f4; color:#173653; font-size:14px; }\n'
                 '.meta-report-section .meta-test-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr)); gap:10px; padding:12px; line-height:1.55; align-items:stretch; }\n'
                 '.meta-report-section .meta-test-fields :is(ul,ol) { display:contents; }\n'
-                '.meta-report-section .meta-test-fields :is(li,p) { display:block; min-width:0; margin:0; padding:14px; background:#f7faff; border:1px solid #dbe7f3; border-radius:10px; overflow-wrap:anywhere; }\n'
+                '.meta-report-section .meta-test-fields :is(li,p) { display:block; min-width:0; margin:0; padding:14px; background:#f7faff; border:1px solid #dbe7f3; border-radius:10px; overflow-wrap:anywhere; text-align:center; }\n'
                 '.meta-report-section .meta-test-fields :is(li,p) > strong:has(> .meta-field-icon) { display:block; margin-bottom:5px; color:#173653; }\n'
-                '.meta-report-section .meta-test-fields .meta-field-icon { display:grid !important; place-items:center; width:40px !important; height:40px !important; margin:0 0 8px !important; background:#e8f2fc; border-radius:9px; }\n'
-                '.meta-report-section .meta-test-fields .meta-field-icon svg { width:26px; height:26px; }\n'
+                '.meta-report-section .meta-test-fields .meta-field-icon { display:grid !important; place-items:center; width:46px !important; height:46px !important; margin:0 auto 8px !important; background:#e8f2fc; border-radius:9px; }\n'
+                '.meta-report-section .meta-test-fields .meta-field-icon svg { width:30px; height:30px; }\n'
                 '.meta-report-section .meta-test-fields li::before { content:none; }\n'
                 '.meta-report-section .meta-test-fields .meta-field-group { grid-column:1/-1; padding:6px 0 0; background:none; border:0; }\n'
-                '.meta-report-section .meta-test-fields .meta-field-group > strong:has(> .meta-field-icon) { display:flex; align-items:center; margin:0; }\n'
+                '.meta-report-section .meta-test-fields .meta-field-group > strong:has(> .meta-field-icon) { display:flex; align-items:center; justify-content:center; margin:0; }\n'
                 '.meta-report-section .meta-test-fields .meta-field-group .meta-field-icon { margin:0 8px 0 0 !important; width:28px !important; height:28px !important; }\n'
                 '.meta-report-section .meta-test-fields .meta-field-group .meta-field-icon svg { width:16px; height:16px; }\n'
                 '</style>\n'

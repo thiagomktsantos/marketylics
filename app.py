@@ -32736,10 +32736,9 @@ setTimeout(syncHeightTabs, 800);
                 def render_test(title, content):
                     content = _r2.sub(r'(<(?:p|li)><strong>)([^<]+)', add_field_icon, content)
                     return (
-                        '<article style="margin:12px 0;padding:14px 16px;border:1px solid #d7e4f2;'
-                        'border-radius:10px;background:#f8fafc;">'
-                        f'<h4 style="margin:0 0 10px;color:#173653;">{content_icon("target")}{title}</h4>'
-                        f'<div style="line-height:1.6;">{content}</div></article>'
+                        '<article class="meta-test">'
+                        f'<h4>{content_icon("target")}{title}</h4>'
+                        f'<div class="meta-test-fields">{content}</div></article>'
                     )
 
                 test_heading = _r2.compile(r'^(?:\d+[.)]\s*)?teste\s*(?:\d+\s*)?(?:[:.\-–—]|$)', _r2.I)
@@ -32748,6 +32747,7 @@ setTimeout(syncHeightTabs, 800);
                     hdr_txt_clean, conteudo = sections[i2]
                     i2 += 1
                     priority = hdr_txt_clean.casefold() == 'prioridades de teste'
+                    compact = priority or hdr_txt_clean.casefold() in ('diagnóstico', 'mensagem, formatos e cta')
                     if priority:
                         while i2 < len(sections) and test_heading.match(sections[i2][0]):
                             test_title, test_content = sections[i2]
@@ -32763,12 +32763,17 @@ setTimeout(syncHeightTabs, 800);
                             continue
                     elif hdr_txt_clean.casefold() in ('diagnóstico', 'mensagem, formatos e cta'):
                         icons = iter(('megaphone', 'image', 'target') if hdr_txt_clean.casefold() != 'diagnóstico' else ('search',))
-                        conteudo = _r2.sub(r'<p>', lambda _: '<p>' + content_icon(next(icons, 'clipboard')), conteudo)
+                        conteudo = _r2.sub(
+                            r'<p>(.*?)</p>',
+                            lambda match: '<p class="meta-finding">' + content_icon(next(icons, 'clipboard'))
+                            + '<span>' + match.group(1) + '</span></p>',
+                            conteudo, flags=_r2.DOTALL,
+                        )
                     if hdr_txt_clean:
                         icon_svg, icon_bg = _get_icon_for_title_ads(hdr_txt_clean)
                         title_color = _get_title_color_ads(hdr_txt_clean)
                         caixa = (
-                            f'<div class="sec-card">'
+                            f'<div class="sec-card{" meta-report-section" if compact else ""}">'
                             f'  <div class="sec-icon-wrap" style="background:{icon_bg};color:{title_color};">{icon_svg}</div>'
                             f'  <div class="sec-body">'
                             f'    <div class="sec-title" style="color:{title_color};">{hdr_txt_clean.upper()}</div>'
@@ -32787,7 +32792,29 @@ setTimeout(syncHeightTabs, 800);
                 html
             )
             html = _wrap_section_ads(html)
-            return html
+            styles = (
+                '<style>\n'
+                '.meta-report-section.sec-card { position:relative; overflow:hidden; margin:0 0 14px; padding:0; background:#fff; border:1px solid #dce6ef; border-radius:12px; }\n'
+                '.meta-report-section .sec-icon-wrap { position:absolute; top:12px; left:16px; width:28px; height:28px; display:grid; place-items:center; border-radius:7px; background:#e5eff9 !important; color:#245b91 !important; }\n'
+                '.meta-report-section .sec-icon-wrap svg { width:16px; height:16px; }\n'
+                '.meta-report-section .sec-title { display:flex; align-items:center; min-height:52px; margin:0; padding:10px 16px 10px 55px; background:#f4f8fc; border:0; border-bottom:1px solid #e3ecf4; border-radius:0; font-size:13px; font-weight:800; letter-spacing:.035em; color:#173653 !important; }\n'
+                '.meta-report-section .sec-divider { display:none; }\n'
+                '.meta-report-section .sec-content { padding:14px 16px; line-height:1.6; }\n'
+                '.meta-report-section .meta-finding { display:grid; grid-template-columns:17px minmax(0,1fr); gap:10px; max-width:105ch; margin:0; }\n'
+                '.meta-report-section .meta-finding + .meta-finding { margin-top:12px; padding-top:12px; border-top:1px solid #eaf0f6; }\n'
+                '.meta-report-section .meta-finding > span:first-child { margin:3px 0 0 !important; }\n'
+                '.meta-report-section .meta-test { overflow:hidden; margin:0; border:1px solid #d9e5f2; border-radius:10px; background:#fff; }\n'
+                '.meta-report-section .meta-test + .meta-test { margin-top:12px; }\n'
+                '.meta-report-section .meta-test h4 { display:flex; align-items:center; margin:0; padding:10px 14px; background:#eef5fc; border-bottom:1px solid #dce8f4; color:#173653; font-size:14px; }\n'
+                '.meta-report-section .meta-test-fields { padding:6px 14px; line-height:1.55; }\n'
+                '.meta-report-section .meta-test-fields :is(ul,ol) { display:block; list-style:none; margin:0; padding:0; }\n'
+                '.meta-report-section .meta-test-fields :is(li,p) { display:block; margin:0; padding:8px 0; background:none; border:0; border-radius:0; }\n'
+                '.meta-report-section .meta-test-fields li + li { border-top:1px solid #edf2f7; }\n'
+                '.meta-report-section .meta-test-fields li::before { content:none; }\n'
+                '.meta-report-section .meta-test-fields > ul:not(:first-child) { padding-left:14px; border-left:2px solid #dbeafe; }\n'
+                '</style>\n'
+            )
+            return styles + html if 'meta-report-section' in html else html
  
         relatorios_ads      = {str(i): _md_to_html_ads(a.get("relatorio","")) for i, a in enumerate(analises_ads)}
         relatorios_ads_json = _json_analises.dumps(relatorios_ads, ensure_ascii=False)

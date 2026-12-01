@@ -32817,14 +32817,14 @@ setTimeout(syncHeightTabs, 800);
                     return '<div class="meta-evidence-media">' + ''.join(imagens[:3]) + '</div>' if imagens else ''
 
                 def render_test(title, content):
-                    content = _r2.sub(r'(<(?:p|li)>)<em>(Exemplo:?)</em>', r'\1<strong>\2</strong>', content, flags=_r2.I)
+                    content = _r2.sub(r'<(p|li)><em>(Exemplo:?)</em>', r'<\1 class="meta-test-example"><strong>\2</strong>', content, flags=_r2.I)
                     content = _r2.sub(r'(<(?:p|li)><strong>[^<]+?)\s*:?</strong>\s*:?\s*', r'\1</strong>', content)
                     content = _r2.sub(
                         r'<(p|li)><strong>(Variação[^<]*)</strong></\1>',
                         r'<\1 class="meta-field-group"><strong>\2</strong></\1>',
                         content, flags=_r2.IGNORECASE,
                     )
-                    content = _r2.sub(r'(<(?:p|li)(?: class="meta-field-group")?><strong>)([^<]+)', add_field_icon, content)
+                    content = _r2.sub(r'(<(?:p|li)(?: class="meta-(?:field-group|test-example)")?><strong>)([^<]+)', add_field_icon, content)
                     return (
                         '<article class="meta-test">'
                         f'<h4>{content_icon("target")}{title}</h4>'
@@ -32925,6 +32925,10 @@ setTimeout(syncHeightTabs, 800);
                 '.meta-report-section .meta-evidence-preview figcaption { margin-top:6px; color:#475569; font-size:12px; overflow-wrap:anywhere; }\n'
                 '.meta-test-fields > :is(ul,ol):only-child > :is(li,p):only-child { grid-column:1/-1; text-align:left; }\n'
                 '.meta-test-fields > :is(ul,ol):only-child > :is(li,p):only-child > strong:has(> .meta-field-icon) { text-align:center; }\n'
+                '.meta-report-section .meta-test-fields :is(li,p).meta-test-example { grid-column:1/-1; padding:10px 12px; text-align:left; background:#f4f8fc; border:0; border-left:3px solid #bad3eb; border-radius:6px; }\n'
+                '.meta-report-section .meta-test-fields :is(li,p).meta-test-example > strong:has(> .meta-field-icon) { display:flex; align-items:center; gap:6px; padding:0; margin:0 0 4px; background:none; }\n'
+                '.meta-report-section .meta-test-fields .meta-test-example > strong > .meta-field-icon { width:18px !important; height:18px !important; margin:0 !important; background:none; }\n'
+                '.meta-report-section .meta-test-fields .meta-test-example .meta-field-icon svg { width:16px; height:16px; }\n'
                 '.meta-analysis-scope { display:flex; align-items:flex-start; gap:9px; padding:10px 2px; color:#475569; font-size:12px; line-height:1.5; }\n'
                 '.meta-analysis-scope > span { display:flex; flex:0 0 16px; color:#526b84; }\n'
                 '.meta-analysis-scope svg { width:16px; height:16px; }\n'

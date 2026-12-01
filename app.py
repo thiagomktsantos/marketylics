@@ -30773,6 +30773,7 @@ Use a amostra como evidência. Não invente elementos visuais, métricas, preço
                             "relatorio": texto_relatorio,
                             "tipo": "anuncio_completo",
                             "empresa": nome,
+                            "amostra_ad_ids": [str(ad.get("id") or "") for ad in ads_list[:15]],
                         })
                         _render_modal_redes_ia("concluido", f"Anúncios — {nome}", 100, _ph_ads)
                         salvar_ads_analises()
@@ -30829,6 +30830,7 @@ Use a amostra como evidência. Não invente elementos visuais, métricas, preço
                             "relatorio": resp.text,
                             "tipo": "estrategia",
                             "empresa": nome,
+                            "amostra_ad_ids": [str(ad.get("id") or "") for ad in ads_list[:15]],
                         })
                         _render_modal_redes_ia("concluido", f"Estratégia — {nome}", 100, _ph_ads)
                         salvar_ads_analises()
@@ -31155,6 +31157,7 @@ Use somente os dados fornecidos como evidência. Não invente métricas ou detal
                                 "relatorio": texto_relatorio_ind,
                                 "tipo": "anuncio_ind",
                                 "empresa": nome,
+                                "amostra_ad_ids": [str(ad_ind.get("id") or "")],
                                 "ad_idx": j,
                             })
                             _render_modal_redes_ia("concluido", f"Anúncio {j+1} — {nome}", 100, _ph_ind)
@@ -32545,13 +32548,43 @@ setTimeout(syncHeightTabs, 800);
         icon_ativo_ads  = icons_ads_map.get(subtab_ads_ativa, ICON_SVG_ADS["clipboard"])
         label_ativo_ads = labels_ads_map.get(subtab_ads_ativa, "")
  
-        def _md_to_html_ads(txt):
+        def _md_to_html_ads(txt, analise=None, ads_cache=None):
             if not txt: return ""
             import re as _re
+            import html as html_module
  
             txt = _re.sub(
                 r"\A\s*(?:ol[áa][,!]?\s+|excelente[!,.]?\s+)?(?:\*\*)?como especialista[^\n]*(?:\n|$)",
                 "", txt, flags=_re.IGNORECASE,
+            )
+            scope = _re.search(
+                r"^\s*[_*]*(?:📊\s*)?\s*[_*]*Base da análise\s*:\s*[_*]*(.*)$",
+                txt, flags=_re.IGNORECASE | _re.MULTILINE,
+            )
+            scope_footer = ''
+            if scope:
+                scope_note = html_module.escape(scope.group(1).strip().rstrip('_*'))
+                scope_detail = html_module.escape(txt[scope.end():].strip().strip('_'))
+                scope_footer = (
+                    '<footer class="meta-analysis-scope">'
+                    f'<span aria-hidden="true">{ICON_SVG_ADS["chart"]}</span>'
+                    f'<div><strong>Base da análise:</strong> {scope_note}'
+                    + (f'<p>{scope_detail.lstrip("⚠️⏳ ").rstrip("_")}</p>' if scope_detail else '')
+                    + '</div></footer>'
+                )
+                txt = _re.sub(r'\n---[ \t]*$', '', txt[:scope.start()].rstrip())
+
+            def formatar_prioridades(match):
+                body = _re.sub(
+                    r'^([0-9]+)\.\s+(?!Teste\b)(.+)$',
+                    r'#### \1. Teste: \2', match.group(2), flags=_re.MULTILINE | _re.IGNORECASE,
+                )
+                return match.group(1) + body
+
+            txt = _re.sub(
+                r'^(#{2,3}\s+\*{0,2}Prioridades de teste\*{0,2}[^\S\n]*\n)'
+                r'([\s\S]*?)(?=^#{1,3}\s|\Z)',
+                formatar_prioridades, txt, flags=_re.MULTILINE | _re.IGNORECASE,
             )
             txt = txt.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
             txt = _re.sub(r'\*\*(.+?)\*\*', r'<strong>\1</strong>', txt)
@@ -32719,7 +32752,7 @@ setTimeout(syncHeightTabs, 800);
                 field_icons = {
                     'motivação': 'search', 'hipótese': 'lightbulb', 'métrica': 'chart',
                     'criativo': 'image', 'cta': 'target', 'copy': 'megaphone',
-                    'título': 'clipboard', 'variação': 'rocket',
+                    'título': 'clipboard', 'variação': 'rocket', 'exemplo': 'lightbulb',
                 }
 
                 def content_icon(key):
@@ -32734,7 +32767,57 @@ setTimeout(syncHeightTabs, 800);
                     key = next((icon for field, icon in field_icons.items() if label.startswith(field)), None)
                     return match.group(1) + (content_icon(key).replace('<span ', '<span class="meta-field-icon" ', 1) if key else '') + match.group(2)
 
+                def imagens_evidencia(content):
+                    registro = analise or {}
+                    cache = ads_cache or {}
+                    empresa = registro.get('empresa')
+                    empresas = [empresa] if empresa else registro.get('empresas') or []
+                    ads = [ad for nome in empresas
+                           for ad in (cache.get(nome) or {}).get('data', [])]
+                    por_id = {str(ad['id']): ad for ad in ads if ad.get('id')}
+                    amostra = registro.get('amostra_ad_ids') or []
+                    texto = html_module.unescape(_r2.sub(r'<[^>]+>', ' ', content))
+                    citados = _r2.findall(r'\ban[úu]ncio\s*(?:n[º°.]?\s*)?#?\s*(\d+)|#(\d+)\b', texto, _r2.I)
+                    numeros = list(dict.fromkeys(int(a or b) for a, b in citados))
+                    if registro.get('tipo') == 'anuncio_ind' and amostra:
+                        ids = amostra[:1]
+                    else:
+                        ids = [amostra[n - 1] for n in numeros if 1 <= n <= len(amostra)]
+                    if not amostra:
+                        # A posição em uma coleta nova pode apontar para outro anúncio.
+                        def normalizar(valor):
+                            return ' '.join(str(valor or '').casefold().split())
+
+                        for trecho in _r2.findall(r'["“]([^"”]{20,})["”]', texto):
+                            trecho = normalizar(trecho).rstrip('…. ')
+                            if len(trecho) < 20:
+                                continue
+                            matches = [
+                                aid for aid, ad in por_id.items()
+                                if any(trecho in normalizar(ad.get(campo))
+                                       for campo in ('body', 'title', 'description'))
+                            ]
+                            if len(matches) == 1:
+                                ids.extend(matches)
+
+                    imagens = []
+                    for aid in dict.fromkeys(ids):
+                        ad = por_id.get(aid, {})
+                        urls = [*(ad.get('images_b64') or []), *(ad.get('images') or [])]
+                        urls = [url for url in urls if isinstance(url, str) and
+                                url.startswith(('https://', 'http://', 'data:image/'))]
+                        url = next((url for url in urls if R2_PUBLIC_BASE and
+                                    url.startswith(R2_PUBLIC_BASE.rstrip('/') + '/')), urls[0] if urls else '')
+                        if url:
+                            imagens.append(
+                                f'<figure class="meta-evidence-preview"><img loading="lazy" '
+                                f'src="{html_module.escape(url, quote=True)}" alt="Criativo do anúncio {html_module.escape(aid)}">'
+                                f'<figcaption>ID {html_module.escape(aid)}</figcaption></figure>'
+                            )
+                    return '<div class="meta-evidence-media">' + ''.join(imagens[:3]) + '</div>' if imagens else ''
+
                 def render_test(title, content):
+                    content = _r2.sub(r'(<(?:p|li)>)<em>(Exemplo:?)</em>', r'\1<strong>\2</strong>', content, flags=_r2.I)
                     content = _r2.sub(r'(<(?:p|li)><strong>[^<]+?)\s*:?</strong>\s*:?\s*', r'\1</strong>', content)
                     content = _r2.sub(
                         r'<(p|li)><strong>(Variação[^<]*)</strong></\1>',
@@ -32754,7 +32837,8 @@ setTimeout(syncHeightTabs, 800);
                     hdr_txt_clean, conteudo = sections[i2]
                     i2 += 1
                     priority = hdr_txt_clean.casefold() == 'prioridades de teste'
-                    compact = priority or hdr_txt_clean.casefold() in ('diagnóstico', 'mensagem, formatos e cta')
+                    evidence = hdr_txt_clean.casefold() in ('evidência', 'evidências')
+                    compact = priority or evidence or hdr_txt_clean.casefold() in ('diagnóstico', 'mensagem, formatos e cta')
                     if priority:
                         while i2 < len(sections) and test_heading.match(sections[i2][0]):
                             test_title, test_content = sections[i2]
@@ -32768,16 +32852,21 @@ setTimeout(syncHeightTabs, 800);
                             conteudo += render_test(test_title, test_content)
                         if not conteudo.strip():
                             continue
-                    elif hdr_txt_clean.casefold() in ('diagnóstico', 'mensagem, formatos e cta'):
+                    elif compact:
                         icons = iter(('megaphone', 'image', 'target') if hdr_txt_clean.casefold() != 'diagnóstico' else ('diagnostic',))
+                        if evidence:
+                            icons = iter(('image',))
+                            previews = imagens_evidencia(conteudo)
                         conteudo = _r2.sub(
                             r'<p>(.*?)</p>',
                             lambda match: '<p class="meta-finding meta-illustrated-finding">' + content_icon(next(icons, 'clipboard'))
                             + '<span>' + match.group(1) + '</span></p>',
                             conteudo, flags=_r2.DOTALL,
                         )
+                        if evidence:
+                            conteudo += previews
                     if hdr_txt_clean:
-                        icon_svg, icon_bg = _get_icon_for_title_ads(hdr_txt_clean)
+                        icon_svg, icon_bg = (ICON_SVG_ADS['image'], '#e5eff9') if evidence else _get_icon_for_title_ads(hdr_txt_clean)
                         title_color = _get_title_color_ads(hdr_txt_clean)
                         caixa = (
                             f'<div class="sec-card{" meta-report-section" if compact else ""}">'
@@ -32830,11 +32919,21 @@ setTimeout(syncHeightTabs, 800);
                 '.meta-report-section .meta-test-fields .meta-field-group > strong:has(> .meta-field-icon) { display:flex; align-items:center; justify-content:flex-start; margin:0; }\n'
                 '.meta-report-section .meta-test-fields .meta-field-group .meta-field-icon { margin:0 8px 0 0 !important; width:28px !important; height:28px !important; }\n'
                 '.meta-report-section .meta-test-fields .meta-field-group .meta-field-icon svg { width:16px; height:16px; }\n'
+                '.meta-report-section .meta-evidence-media { display:flex; flex-wrap:wrap; gap:12px; margin:14px 0 0; }\n'
+                '.meta-report-section .meta-evidence-preview { width:min(100%,220px); margin:0; padding:8px; border:1px solid #dbe7f3; border-radius:10px; background:#f4f8fc; }\n'
+                '.meta-report-section .meta-evidence-preview img { display:block; width:100%; max-height:190px; object-fit:contain; border-radius:6px; }\n'
+                '.meta-report-section .meta-evidence-preview figcaption { margin-top:6px; color:#475569; font-size:12px; overflow-wrap:anywhere; }\n'
+                '.meta-test-fields > :is(ul,ol):only-child > :is(li,p):only-child { grid-column:1/-1; text-align:left; }\n'
+                '.meta-test-fields > :is(ul,ol):only-child > :is(li,p):only-child > strong:has(> .meta-field-icon) { text-align:center; }\n'
+                '.meta-analysis-scope { display:flex; align-items:flex-start; gap:9px; padding:10px 2px; color:#475569; font-size:12px; line-height:1.5; }\n'
+                '.meta-analysis-scope > span { display:flex; flex:0 0 16px; color:#526b84; }\n'
+                '.meta-analysis-scope svg { width:16px; height:16px; }\n'
+                '.meta-analysis-scope p { margin:5px 0 0; }\n'
                 '</style>\n'
             )
-            return styles + html if 'meta-report-section' in html else html
+            return (styles if scope_footer or 'meta-report-section' in html else '') + html + scope_footer
  
-        relatorios_ads      = {str(i): _md_to_html_ads(a.get("relatorio","")) for i, a in enumerate(analises_ads)}
+        relatorios_ads      = {str(i): _md_to_html_ads(a.get("relatorio",""), a, st.session_state.get("ads_cache")) for i, a in enumerate(analises_ads)}
         relatorios_ads_json = _json_analises.dumps(relatorios_ads, ensure_ascii=False)
         relatorios_raw_ads  = {str(i): a.get("relatorio","") for i, a in enumerate(analises_ads)}
         relatorios_raw_json = _json_analises.dumps(relatorios_raw_ads, ensure_ascii=False)

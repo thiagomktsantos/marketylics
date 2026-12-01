@@ -2214,7 +2214,7 @@ def obter_transcricao_video(url_video: str, user_id: str = None) -> str:
         return ""
 
     cache = st.session_state.setdefault("_cache_transcricoes_video", {})
-    if url_video in cache:
+    if cache.get(url_video):
         return cache[url_video]
 
     texto = ""
@@ -2233,7 +2233,8 @@ def obter_transcricao_video(url_video: str, user_id: str = None) -> str:
         except Exception:
             texto = ""
 
-    cache[url_video] = texto
+    if texto:
+        cache[url_video] = texto
     return texto
 
 def _extrair_thumbnail_video(conteudo: bytes):
@@ -3919,7 +3920,11 @@ def persistir_midias_de_ads(dados: dict, user_id: str, atividade_id: str = None,
 
 import threading
 
-_lock_transcricao_pendente = threading.Lock()
+@st.cache_resource
+def _get_lock_transcricao_pendente():
+    return threading.Lock()
+
+_lock_transcricao_pendente = _get_lock_transcricao_pendente()
 
 @st.cache_resource
 def _get_transcricoes_empresa_ativas_agora() -> set:
@@ -3927,44 +3932,64 @@ def _get_transcricoes_empresa_ativas_agora() -> set:
 
 _transcricoes_empresa_ativas_agora = _get_transcricoes_empresa_ativas_agora()  # elementos: (user_id, empresa) — evita 2 filas rodando pra mesma empresa ao mesmo tempo
 
-def _contar_transcricoes_pendentes(user_id: str, empresa: str) -> int:
+def _filtrar_transcricoes_pendentes(query, tentar_sem_texto: bool):
+    if tentar_sem_texto:
+        return query.or_("transcricao.is.null,transcricao.eq.")
+    return query.is_("transcricao", "null")
+
+
+def _contar_transcricoes_pendentes(user_id: str, empresa: str, *, tentar_sem_texto: bool = False) -> int:
     """Quantos vídeos dessa empresa já foram migrados (estão em `midias`)
     mas ainda não têm transcrição salva (`transcricao` NULL)."""
     try:
-        res = (
+        query = (
             supabase.table("midias")
             .select("id", count="exact")
             .eq("user_id", user_id)
             .eq("empresa", empresa)
             .eq("tipo", "video")
-            .is_("transcricao", "null")
-            .execute()
         )
-        return res.count or 0
+        return _filtrar_transcricoes_pendentes(query, tentar_sem_texto).execute().count or 0
     except Exception:
         return 0
 
-def _empresas_com_transcricao_pendente(user_id: str) -> list:
-    """Lista as empresas distintas do usuário que ainda têm vídeo migrado
-    sem transcrição — usada pelo auto-retry da sidebar (periodicamente) pra
-    saber quais filas de transcrição precisam ser (re)ligadas, do mesmo
-    jeito que retentar_migracoes_travadas_automaticamente faz pra
-    migração."""
-    try:
-        res = (
-            supabase.table("midias")
-            .select("empresa")
-            .eq("user_id", user_id)
-            .eq("tipo", "video")
-            .is_("transcricao", "null")
-            .limit(2000)
-            .execute()
-        )
-        return sorted({r["empresa"] for r in (res.data or []) if r.get("empresa")})
-    except Exception:
-        return []
+def verificar_transcricoes_pendentes_automaticamente(user_id: str):
+    """Alimenta a fila com mídias novas e reprocessa tentativas vazias com intervalo."""
+    from datetime import datetime, timedelta, timezone
 
-def _transcrever_pendentes_background(user_id: str, empresa: str, atividade_id: str = None):
+    limite = (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat()
+    try:
+        atividades = (
+            supabase.table("atividades").select("detalhes")
+            .eq("user_id", user_id).eq("tipo", "transcricao_video")
+            .gte("criado_em", limite).execute()
+        )
+        midias = _filtrar_transcricoes_pendentes(
+            supabase.table("midias").select("empresa, transcricao")
+            .eq("user_id", user_id).eq("tipo", "video"),
+            tentar_sem_texto=True,
+        ).order("id").limit(2000).execute()
+    except Exception:
+        return
+
+    empresas_recentes = {
+        (atividade.get("detalhes") or {}).get("empresa")
+        for atividade in atividades.data or []
+    }
+    empresas = {}
+    for midia in midias.data or []:
+        empresa = midia.get("empresa")
+        if empresa:
+            empresas[empresa] = empresas.get(empresa, False) or midia.get("transcricao") is None
+    for empresa, tem_video_novo in empresas.items():
+        tentar_sem_texto = empresa not in empresas_recentes
+        if tem_video_novo or tentar_sem_texto:
+            iniciar_transcricao_pendente_background(
+                user_id, empresa, tentar_sem_texto=tentar_sem_texto,
+            )
+
+
+def _transcrever_pendentes_background(user_id: str, empresa: str, atividade_id: str = None, tentar_sem_texto: bool = False):
     """Processa a fila de transcrição de UMA empresa até esvaziar, indo
     atualizando `atividade_id` a cada vídeo terminado — é essa atualização
     ao vivo (via o mesmo st.fragment de 2s que já anima a migração) que
@@ -3989,31 +4014,28 @@ def _transcrever_pendentes_background(user_id: str, empresa: str, atividade_id: 
     'aviso' explicando quantas falharam) em vez de desaparecerem."""
     _chave_ativa = (user_id, empresa)
     transcritas = 0
-    total = _contar_transcricoes_pendentes(user_id, empresa)
+    total = _contar_transcricoes_pendentes(user_id, empresa, tentar_sem_texto=tentar_sem_texto)
     _ids_tentados_neste_run = set()
     _ids_falharam = []
-    _erros_detalhados = []
+    sem_transcricao = 0
     _erros_update_amostra = []  # guarda a mensagem real de até 3 falhas, pra diagnosticar a causa (RLS, coluna estourada, etc.) sem precisar de acesso a log de servidor
     try:
         while True:
-            try:
-                _query = (
-                    supabase.table("midias")
-                    .select("id, url_cdn")
-                    .eq("user_id", user_id)
-                    .eq("empresa", empresa)
-                    .eq("tipo", "video")
-                    .is_("transcricao", "null")
-                )
-                if _ids_tentados_neste_run:
-                    _query = _query.not_.in_("id", list(_ids_tentados_neste_run))
-                res = _query.limit(5).execute()
-            except Exception:
-                break
+            _query = (
+                supabase.table("midias")
+                .select("id, url_cdn")
+                .eq("user_id", user_id)
+                .eq("empresa", empresa)
+                .eq("tipo", "video")
+            )
+            _query = _filtrar_transcricoes_pendentes(_query, tentar_sem_texto)
+            if _ids_tentados_neste_run:
+                _query = _query.not_.in_("id", list(_ids_tentados_neste_run))
+            res = _query.limit(5).execute()
             pendentes = res.data or []
             if not pendentes:
                 break
-            total_real = transcritas + _contar_transcricoes_pendentes(user_id, empresa)
+            total_real = total if tentar_sem_texto else transcritas + _contar_transcricoes_pendentes(user_id, empresa)
             if total_real > total:
                 total = total_real
                 if atividade_id:
@@ -4038,6 +4060,8 @@ def _transcrever_pendentes_background(user_id: str, empresa: str, atividade_id: 
                     _ids_falharam.append(str(midia["id"]))
                     if len(_erros_update_amostra) < 3:
                         _erros_update_amostra.append(f"{midia['id']}: {_e_update}")
+                else:
+                    sem_transcricao += int(not texto)
                 transcritas += 1
                 if atividade_id:
                     atualizar_atividade(atividade_id, "em_andamento", {
@@ -4067,6 +4091,8 @@ def _transcrever_pendentes_background(user_id: str, empresa: str, atividade_id: 
                     "empresa": empresa,
                     "transcritas": transcritas,
                     "total": max(total, transcritas),
+                    **({"aviso": f"{sem_transcricao} de {transcritas} vídeos terminaram sem transcrição disponível."}
+                       if sem_transcricao else {}),
                 })
     except Exception as e:
         if atividade_id:
@@ -4080,7 +4106,7 @@ def _transcrever_pendentes_background(user_id: str, empresa: str, atividade_id: 
         with _lock_transcricao_pendente:
             _transcricoes_empresa_ativas_agora.discard(_chave_ativa)
 
-def _transcrever_pendentes_na_fila_global(user_id: str, empresa: str, atividade_id: str = None):
+def _transcrever_pendentes_na_fila_global(user_id: str, empresa: str, atividade_id: str = None, tentar_sem_texto: bool = False):
     """Executa a fila de transcrição sob a MESMA exclusividade do OCR/migração."""
     _ticket = None
     try:
@@ -4089,7 +4115,7 @@ def _transcrever_pendentes_na_fila_global(user_id: str, empresa: str, atividade_
             atualizar_atividade(atividade_id, "em_andamento", {
                 "empresa": empresa,
                 "transcritas": 0,
-                "total": _contar_transcricoes_pendentes(user_id, empresa),
+                "total": _contar_transcricoes_pendentes(user_id, empresa, tentar_sem_texto=tentar_sem_texto),
                 "ultimo_heartbeat_em": _agora_iso(),
                 "aviso": "Transcrição em processamento.",
             })
@@ -4104,13 +4130,13 @@ def _transcrever_pendentes_na_fila_global(user_id: str, empresa: str, atividade_
                 _transcricoes_empresa_ativas_agora.discard((user_id, empresa))
             return
 
-        _transcrever_pendentes_background(user_id, empresa, atividade_id)
+        _transcrever_pendentes_background(user_id, empresa, atividade_id, tentar_sem_texto)
     finally:
         if _ticket is not None:
             _sair_fila_acao_pesada(_ticket)
 
 
-def iniciar_transcricao_pendente_background(user_id: str, empresa: str):
+def iniciar_transcricao_pendente_background(user_id: str, empresa: str, *, tentar_sem_texto: bool = False) -> bool:
     """Dispara (se ainda não tiver uma rodando pra essa empresa) o
     processamento, em segundo plano, dos vídeos dessa empresa que já
     foram migrados pro R2 mas ainda não têm transcrição salva. Cria/
@@ -4119,16 +4145,16 @@ def iniciar_transcricao_pendente_background(user_id: str, empresa: str):
     `migracao_midia`. Retorna na hora — nunca bloqueia quem chamou
     (migração, retry automático, etc.)."""
     if not user_id or not empresa:
-        return
+        return False
     with _lock_transcricao_pendente:
         if (user_id, empresa) in _transcricoes_empresa_ativas_agora:
-            return
+            return True
         _transcricoes_empresa_ativas_agora.add((user_id, empresa))
-    total = _contar_transcricoes_pendentes(user_id, empresa)
+    total = _contar_transcricoes_pendentes(user_id, empresa, tentar_sem_texto=tentar_sem_texto)
     if not total:
         with _lock_transcricao_pendente:
             _transcricoes_empresa_ativas_agora.discard((user_id, empresa))
-        return
+        return False
     atividade_id = _atividade_transcricao_mais_recente_id(user_id, empresa)
     if atividade_id:
         atualizar_atividade(atividade_id, "na_fila", {
@@ -4146,12 +4172,17 @@ def iniciar_transcricao_pendente_background(user_id: str, empresa: str):
             },
             status="na_fila",
         )
+    if tentar_sem_texto and not atividade_id:
+        with _lock_transcricao_pendente:
+            _transcricoes_empresa_ativas_agora.discard((user_id, empresa))
+        return False
     threading.Thread(
         target=_transcrever_pendentes_na_fila_global,
-        args=(user_id, empresa, atividade_id),
+        args=(user_id, empresa, atividade_id, tentar_sem_texto),
         daemon=True,
         name=f"transcricao-global-{empresa}",
     ).start()
+    return True
 
 
 
@@ -11754,19 +11785,20 @@ def migracao_midia_em_andamento(user_id: str, empresa: str) -> bool:
     até a migração terminar)."""
     return _atividade_migracao_aberta_id(user_id, empresa) is not None
 
-def _atividade_transcricao_aberta_id(user_id: str, empresa: str):
+def _atividade_transcricao_aberta_id(user_id: str, empresa: str, *, somente_em_andamento: bool = False):
     """Igual a _atividade_migracao_aberta_id, mas pra atividades
     `transcricao_video`: acha o id de uma atividade ainda aberta
     (pendente/em_andamento) dessa empresa, se existir."""
     if not user_id:
         return None
+    status = ["em_andamento"] if somente_em_andamento else ["pendente", "na_fila", "em_andamento"]
     try:
         res = (
             supabase.table("atividades")
             .select("id, detalhes")
             .eq("user_id", user_id)
             .eq("tipo", "transcricao_video")
-            .in_("status", ["pendente", "na_fila", "em_andamento"])
+            .in_("status", status)
             .order("criado_em", desc=True)
             .execute()
         )
@@ -11836,6 +11868,14 @@ def transcricao_video_em_andamento(user_id: str, empresa: str) -> bool:
     background pra essa empresa específica — mesmo uso de
     migracao_midia_em_andamento, mas pro Whisper."""
     return _atividade_transcricao_aberta_id(user_id, empresa) is not None
+
+def _transcricao_video_ativa_para_cards(user_id: str, empresa: str) -> bool:
+    with _lock_transcricao_pendente:
+        trabalhador_ativo = (user_id, empresa) in _transcricoes_empresa_ativas_agora
+    return trabalhador_ativo and _atividade_transcricao_aberta_id(
+        user_id, empresa, somente_em_andamento=True,
+    ) is not None
+
 
 def _agora_iso() -> str:
     """ISO 8601 em UTC — usado pra carimbar quando uma atividade foi
@@ -12166,6 +12206,29 @@ def _formatar_detalhes_atividade(atividade: dict):
                 f"Análise de {_empresa_analise} concluída, considerando "
                 f"{_periodo_texto}. O relatório foi salvo na página Oportunidades."
             )
+        return _svg_icone(path, "currentColor", 14), texto
+
+    if tipo == "analise_ia":
+        path, _cor, _ = _TIPO_ATIVIDADE_LABELS["analise_ia"]
+        partes = []
+        if d.get("empresa"):
+            partes.append(str(d["empresa"]))
+        if d.get("empresas"):
+            partes.append(", ".join(str(nome) for nome in d["empresas"] if nome))
+        if d.get("item"):
+            partes.append(f"Referência {d['item']}")
+        if d.get("quantidade") is not None and d.get("unidade"):
+            unidade = d["unidade"]
+            if d["quantidade"] == 1:
+                unidade = unidade.rstrip("s")
+            partes.append(f"{d['quantidade']} {unidade}")
+        if d.get("imagens") is not None:
+            imagens = d["imagens"]
+            rotulo = "imagem avaliada" if imagens == 1 else "imagens avaliadas"
+            partes.append(f"{imagens} {rotulo}")
+        if d.get("videos_amostra"):
+            partes.append(f"{d['videos_transcritos']} de {d['videos_amostra']} vídeos com transcrição")
+        texto = " · ".join(partes) if partes else "Detalhes não registrados nesta atividade."
         return _svg_icone(path, "currentColor", 14), texto
 
     if tipo in _TIPO_ATIVIDADE_LABELS:
@@ -14719,7 +14782,14 @@ Seja direto, objetivo e use dados do conteúdo real dos sites.
 """
 
     try:
-        resposta = gerar_com_ia(prompt, user_id=user_id)
+        resposta = gerar_com_ia(prompt, user_id=user_id,
+            titulo_atividade='Comparativo de sites · Sites',
+            detalhes_atividade={
+                'plataforma': 'Sites',
+                'quantidade': len(secoes),
+                'unidade': 'sites',
+            },
+        )
         return resposta.text
     except Exception as e:
         return f"Erro ao gerar relatório: {e}"
@@ -18992,6 +19062,20 @@ with st.sidebar:
     _resumo_sino = resumo_sino_atividades(st.session_state.user.id) if st.session_state.user else {"total": 0, "erro": 0, "andamento": 0}
 
     @st.fragment(run_every="120s")
+    def _verificar_transcricoes_automaticamente():
+        usuario = st.session_state.get("user")
+        if not usuario:
+            return
+        agora = time.monotonic()
+        chave = f"_ultima_verificacao_transcricoes_{usuario.id}"
+        ultima = st.session_state.get(chave)
+        if ultima is None or agora - ultima >= 115:
+            st.session_state[chave] = agora
+            verificar_transcricoes_pendentes_automaticamente(usuario.id)
+
+    _verificar_transcricoes_automaticamente()
+
+    @st.fragment(run_every="120s")
     def _auto_retry_migracoes_travadas():
         if st.session_state.user:
             _agora_retry_v241 = time.monotonic()
@@ -19006,8 +19090,6 @@ with st.sidebar:
             st.session_state["_ultimo_retry_sidebar_v241"] = _agora_retry_v241
 
             retentar_migracoes_travadas_automaticamente(st.session_state.user.id)
-            for _empresa_pendente in _empresas_com_transcricao_pendente(st.session_state.user.id):
-                iniciar_transcricao_pendente_background(st.session_state.user.id, _empresa_pendente)
             retentar_transcricoes_com_erro_automaticamente(st.session_state.user.id)
 
 
@@ -26005,7 +26087,13 @@ Liste os principais serviços ou produtos apresentados no site.
 Seja direto e objetivo, baseando-se apenas no conteúdo real do site.
 """
                     _render_modal_site("gerando", s["nome"], 80)
-                    resp = gerar_com_ia(prompt_individual)
+                    resp = gerar_com_ia(prompt_individual,
+                        titulo_atividade='Análise de site · Sites',
+                        detalhes_atividade={
+                            'plataforma': 'Sites',
+                            'empresa': s["nome"],
+                        },
+                    )
                     st.session_state[f"sites_analise_{idx_s}"] = resp.text
 
                     st.session_state.analises_salvas = [
@@ -28591,6 +28679,38 @@ elif st.session_state.pagina == "ads":
                 duplicados[aid] = []
         return amostra, {aid: ids for aid, ids in duplicados.items() if ids}
 
+    def _meta_verificar_transcricoes(amostra, user_id, empresa):
+        videos = {
+            i: [url.strip() for url in (ad.get("videos") or [])
+                if isinstance(url, str) and url.strip()]
+            for i, ad in enumerate(amostra)
+            if ad.get("videos") or "vídeo" in str(ad.get("formato") or "").casefold()
+            or "video" in str(ad.get("formato") or "").casefold()
+        }
+        urls = list(dict.fromkeys(url for fontes in videos.values() for url in fontes))
+        textos = {}
+        if user_id:
+            for inicio in range(0, len(urls), 30):
+                lote = urls[inicio:inicio + 30]
+                for campo in ("url_cdn", "url_origem"):
+                    resultado = (
+                        supabase.table("midias").select("url_cdn, url_origem, transcricao")
+                        .eq("user_id", user_id).eq("empresa", empresa).eq("tipo", "video")
+                        .in_(campo, lote).execute()
+                    )
+                    for midia in resultado.data or []:
+                        texto = str(midia.get("transcricao") or "").strip()
+                        if texto:
+                            for alias in ("url_cdn", "url_origem"):
+                                if midia.get(alias):
+                                    textos[midia[alias]] = texto
+        prontas = {}
+        for i, fontes in videos.items():
+            texto = next((textos[url] for url in fontes if url in textos), "")
+            if texto:
+                prontas[i] = texto
+        return len(videos), prontas
+
     def _meta_gallery_images(ad):
         images = ad.get("images") or []
         images_b64 = ad.get("images_b64") or []
@@ -29562,7 +29682,13 @@ Até dois exemplos observados, citando a empresa e um trecho do anúncio ou seu 
 ### Próximos testes
 Até duas ações em ordem de prioridade. Para cada uma, inclua um exemplo proposto de título, CTA ou criativo, pronto para testar.
 Use apenas os dados fornecidos para sustentar o diagnóstico. Não deduza desempenho, investimento ou conversões.
-""")
+""",
+                            titulo_atividade='Comparativo de anúncios · Meta Ads',
+                            detalhes_atividade={
+                                'plataforma': 'Meta Ads',
+                                'empresas': list(st.session_state.ads_cache),
+                            },
+                        )
                     st.session_state.ads_analises_salvas = st.session_state.get("ads_analises_salvas", [])
                     st.session_state.ads_analises_salvas.append({
                         "titulo": f"Comparativo Geral — {_agora_usuario().strftime('%d/%m/%Y %H:%M')}",
@@ -31058,50 +31184,88 @@ window.addEventListener('load', syncHeight);
                 """)
             st.markdown(f"<style>{''.join(ia_analise_ghost_css)}</style>", unsafe_allow_html=True)
 
-            if st.button(f"ia_anuncios_{sk}", key=f"btn_ia_anuncios_{sk}"):
+            _chave_espera_meta = f"_meta_analise_aguarda_e_{sk}"
+            _user_meta = st.session_state.get("user")
+            _uid_meta = _user_meta.id if _user_meta else None
+            _clicou_analise_meta = st.button(f"ia_anuncios_{sk}", key=f"btn_ia_anuncios_{sk}")
+            _retomar_analise_meta = st.session_state.get(_chave_espera_meta) == "retomar"
+            _analise_meta_liberada = False
+            if _clicou_analise_meta or _retomar_analise_meta:
+                st.session_state.pop(_chave_espera_meta, None)
                 if gemini_model is None:
                     st.session_state[chave_ia_criativos] = "Configure GEMINI_API_KEY nos secrets."
                 else:
                     amostra_ads, midias_repetidas = _meta_amostra_sem_midias_repetidas(ads_list)
-                    _migracao_em_andamento = migracao_midia_em_andamento(
-                        st.session_state.user.id if st.session_state.get("user") else None, nome
-                    )
-                    if _migracao_em_andamento:
-                        st.toast(
-                            "Os vídeos dessa coleta ainda estão sendo processados em segundo "
-                            "plano (compressão/transcrição). A análise vai rodar mesmo assim, mas "
-                            "alguns vídeos podem ficar de fora ou ser transcritos mais devagar. "
-                            "Acompanhe no sino de notificações e, se puder, espere terminar pra "
-                            "uma análise mais completa.",
-                            icon="⏳",
-                        )
-                    n_vid = sum(1 for a in ads_list if "Vídeo" in a["formato"])
-                    n_img = sum(1 for a in ads_list if "Imagem" in a["formato"])
-                    n_car = sum(1 for a in ads_list if "Carrossel" in a["formato"])
-                    _ph_ads = st.empty()
-                    _render_modal_redes_ia("gerando", f"Anúncios — {nome}", 40, _ph_ads)
                     try:
-                        import google.generativeai as genai
-                        import requests as _req
-                        import base64 as _b64
+                        _total_videos_meta, _transcricoes_meta = _meta_verificar_transcricoes(
+                            amostra_ads, _uid_meta, nome,
+                        )
+                    except Exception:
+                        st.error("Não foi possível verificar as transcrições. Tente analisar novamente.")
+                    else:
+                        _faltam_meta = _total_videos_meta - len(_transcricoes_meta)
+                        if not _faltam_meta:
+                            _analise_meta_liberada = True
+                        else:
+                            _em_migracao_meta = migracao_midia_em_andamento(_uid_meta, nome)
+                            _fila_meta = not _retomar_analise_meta and iniciar_transcricao_pendente_background(
+                                _uid_meta, nome, tentar_sem_texto=True,
+                            )
+                            if _fila_meta or (_em_migracao_meta and not _retomar_analise_meta):
+                                st.session_state[_chave_espera_meta] = "transcricao" if _fila_meta else "migracao"
+                            else:
+                                st.warning(
+                                    f"Análise aguardando transcrição de {_faltam_meta} de {_total_videos_meta} vídeos. "
+                                    "Confira a atividade da empresa e tente novamente após resolver as pendências."
+                                )
 
-                        parts = []
+            if st.session_state.get(_chave_espera_meta) in ("transcricao", "migracao"):
+                @st.fragment(run_every="5s")
+                def _acompanhar_transcricoes_meta():
+                    etapa = st.session_state.get(_chave_espera_meta)
+                    with _lock_transcricao_pendente:
+                        em_execucao = (_uid_meta, nome) in _transcricoes_empresa_ativas_agora
+                    if etapa == "migracao" and not migracao_midia_em_andamento(_uid_meta, nome):
+                        if iniciar_transcricao_pendente_background(_uid_meta, nome, tentar_sem_texto=True):
+                            st.session_state[_chave_espera_meta] = "transcricao"
+                            em_execucao = True
+                        else:
+                            etapa = "transcricao"
+                    if etapa == "transcricao" and not em_execucao:
+                        st.session_state[_chave_espera_meta] = "retomar"
+                        st.rerun(scope="app")
+                    st.info("Verificando transcrições. A análise começa quando todos os vídeos da amostra estiverem prontos.")
 
-                        resumo_completo = "\n".join([
-                            f"- Anúncio {i+1}: Formato={a.get('formato','—')} | "
-                            f"Plataformas={', '.join(a.get('plataformas') or [])} | "
-                            f"Body={_truncar(a.get('body','') or '—', 120)} | "
-                            f"CTA={_localizar_ctas_meta(a.get('cta') or '—')} | "
-                            f"Dias ativo={_dias_ativo(a.get('data_raw','')) if a.get('data_raw') else (a.get('data_inicio','') or '—')} | "
-                            f"Impressões={a.get('impressoes','') or '—'}"
-                            for i, a in enumerate(amostra_ads)
-                        ])
-                        resumo_repeticoes = "\n".join(
-                            f"- Anúncio principal {principal}: mídia repetida nos anúncios {', '.join(ids)}."
-                            for principal, ids in midias_repetidas.items()
-                        ) or "Nenhuma mídia repetida identificada na amostra."
+                _acompanhar_transcricoes_meta()
 
-                        parts.append(f"""Você é especialista em mídia paga, copywriting e design de anúncios digitais.
+            if _analise_meta_liberada:
+                n_vid = sum(1 for a in ads_list if "Vídeo" in a["formato"])
+                n_img = sum(1 for a in ads_list if "Imagem" in a["formato"])
+                n_car = sum(1 for a in ads_list if "Carrossel" in a["formato"])
+                _ph_ads = st.empty()
+                _render_modal_redes_ia("gerando", f"Anúncios — {nome}", 40, _ph_ads)
+                try:
+                    import google.generativeai as genai
+                    import requests as _req
+                    import base64 as _b64
+
+                    parts = []
+
+                    resumo_completo = "\n".join([
+                        f"- Anúncio {i+1}: Formato={a.get('formato','—')} | "
+                        f"Plataformas={', '.join(a.get('plataformas') or [])} | "
+                        f"Body={_truncar(a.get('body','') or '—', 120)} | "
+                        f"CTA={_localizar_ctas_meta(a.get('cta') or '—')} | "
+                        f"Dias ativo={_dias_ativo(a.get('data_raw','')) if a.get('data_raw') else (a.get('data_inicio','') or '—')} | "
+                        f"Impressões={a.get('impressoes','') or '—'}"
+                        for i, a in enumerate(amostra_ads)
+                    ])
+                    resumo_repeticoes = "\n".join(
+                        f"- Anúncio principal {principal}: mídia repetida nos anúncios {', '.join(ids)}."
+                        for principal, ids in midias_repetidas.items()
+                    ) or "Nenhuma mídia repetida identificada na amostra."
+
+                    parts.append(f"""Você é especialista em mídia paga, copywriting e design de anúncios digitais.
 Analise os anúncios de "{nome}" em português com base nos dados, imagens reais e transcrições de vídeo abaixo.
 
 Empresa: {nome} | Total: {len(ads_list)} | {n_img} imagens | {n_vid} vídeos | {n_car} carrosseis
@@ -31116,76 +31280,69 @@ Regra de análise: trate versões do mesmo criativo em Feed, Stories ou outras p
 
 Abaixo estão as imagens reais dos criativos únicos e as transcrições dos vídeos (quando disponíveis):""")
 
-                        imgs_enviadas = 0
-                        imagens_indisponiveis = 0
-                        prefixo_r2 = R2_PUBLIC_BASE.rstrip("/") + "/" if R2_PUBLIC_BASE else ""
-                        headers = {
-                            "User-Agent": "Mozilla/5.0",
-                            "Referer": "https://www.facebook.com/",
-                        }
-                        for i, a in enumerate(amostra_ads):
-                            fontes = dict.fromkeys(
-                                src.strip()
-                                for campo in ("images_b64", "carousel_images", "images")
-                                for src in (a.get(campo) or [])
-                                if isinstance(src, str) and src.strip()
-                            )
-                            candidatas = sorted(
-                                fontes,
-                                key=lambda src: not (
-                                    src.startswith("data:image/")
-                                    or (prefixo_r2 and src.startswith(prefixo_r2))
-                                ),
-                            )
-                            for src in candidatas:
-                                try:
-                                    if src.startswith("data:image/"):
-                                        mime, _, payload = src.partition(",")
-                                        if not mime.endswith(";base64"):
+                    imgs_enviadas = 0
+                    imagens_indisponiveis = 0
+                    prefixo_r2 = R2_PUBLIC_BASE.rstrip("/") + "/" if R2_PUBLIC_BASE else ""
+                    headers = {
+                        "User-Agent": "Mozilla/5.0",
+                        "Referer": "https://www.facebook.com/",
+                    }
+                    for i, a in enumerate(amostra_ads):
+                        formato = str(a.get("formato") or "").casefold()
+                        if a.get("videos") or "vídeo" in formato or "video" in formato:
+                            continue
+                        fontes = dict.fromkeys(
+                            src.strip()
+                            for campo in ("images_b64", "carousel_images", "images")
+                            for src in (a.get(campo) or [])
+                            if isinstance(src, str) and src.strip()
+                        )
+                        candidatas = sorted(
+                            fontes,
+                            key=lambda src: not (
+                                src.startswith("data:image/")
+                                or (prefixo_r2 and src.startswith(prefixo_r2))
+                            ),
+                        )
+                        for src in candidatas:
+                            try:
+                                if src.startswith("data:image/"):
+                                    mime, _, payload = src.partition(",")
+                                    if not mime.endswith(";base64"):
+                                        continue
+                                    ct = mime[5:].split(";")[0]
+                                    conteudo = _b64.b64decode(payload, validate=True)
+                                elif src.startswith(("https://", "http://")):
+                                    with _req.get(src, headers=headers, timeout=8) as resposta:
+                                        ct = resposta.headers.get("Content-Type", "").split(";")[0].strip()
+                                        if resposta.status_code != 200 or not ct.startswith("image/"):
                                             continue
-                                        ct = mime[5:].split(";")[0]
-                                        conteudo = _b64.b64decode(payload, validate=True)
-                                    elif src.startswith(("https://", "http://")):
-                                        with _req.get(src, headers=headers, timeout=8) as resposta:
-                                            ct = resposta.headers.get("Content-Type", "").split(";")[0].strip()
-                                            if resposta.status_code != 200 or not ct.startswith("image/"):
-                                                continue
-                                            conteudo = resposta.content
-                                    else:
-                                        continue
-                                    if not conteudo:
-                                        continue
-                                    img_data = _b64.b64encode(conteudo).decode("ascii")
-                                except (ValueError, _req.RequestException):
+                                        conteudo = resposta.content
+                                else:
                                     continue
-                                parts.extend([
-                                    f"\nAnúncio {i+1} ({a.get('formato','')}):",
-                                    {"inline_data": {"mime_type": ct, "data": img_data}},
-                                ])
-                                imgs_enviadas += 1
-                                break
-                            else:
-                                formato = str(a.get("formato") or "").casefold()
-                                if "imagem" in formato or "carrossel" in formato:
-                                    imagens_indisponiveis += 1
-
-                        vids_transcritos = 0
-                        _user_id_transcricao = st.session_state.user.id if st.session_state.get("user") else None
-                        for i, a in enumerate(amostra_ads):
-                            vids = a.get("videos") or []
-                            if not vids:
+                                if not conteudo:
+                                    continue
+                                img_data = _b64.b64encode(conteudo).decode("ascii")
+                            except (ValueError, _req.RequestException):
                                 continue
-                            transcricao_vid = ""
-                            if not transcricao_vid:
-                                transcricao_vid = obter_transcricao_video(vids[0], _user_id_transcricao)
-                            if transcricao_vid:
-                                parts.append(
-                                    f"\nTranscrição do áudio do vídeo do Anúncio {i+1}: "
-                                    f"{_truncar(transcricao_vid, 600)}"
-                                )
-                                vids_transcritos += 1
+                            parts.extend([
+                                f"\nAnúncio {i+1} ({a.get('formato','')}):",
+                                {"inline_data": {"mime_type": ct, "data": img_data}},
+                            ])
+                            imgs_enviadas += 1
+                            break
+                        else:
+                            if "imagem" in formato or "carrossel" in formato:
+                                imagens_indisponiveis += 1
 
-                        parts.append("""
+                    vids_transcritos = len(_transcricoes_meta)
+                    for i, transcricao in _transcricoes_meta.items():
+                        parts.append(
+                            f"\nTranscrição do áudio do vídeo do Anúncio {i + 1}: "
+                            f"{_truncar(transcricao, 600)}"
+                        )
+
+                    parts.append("""
 ---
 Produza uma análise estratégica de cerca de 300 a 400 palavras, em Markdown, com parágrafos curtos. Comece em ### Diagnóstico, sem apresentação nem preâmbulo.
 
@@ -31200,63 +31357,70 @@ Liste até três testes em ordem de prioridade. Use um subtítulo Markdown por t
 
 Use todos os criativos distintos fornecidos como evidência. Não invente elementos visuais, métricas, preços, garantias, investimento ou resultados. Se os dados forem insuficientes, responda em menos palavras.""")
 
-                        gemini_parts = []
-                        for p in parts:
-                            if isinstance(p, str):
-                                gemini_parts.append(p)
-                            elif isinstance(p, dict) and "inline_data" in p:
-                                gemini_parts.append(p)
+                    gemini_parts = []
+                    for p in parts:
+                        if isinstance(p, str):
+                            gemini_parts.append(p)
+                        elif isinstance(p, dict) and "inline_data" in p:
+                            gemini_parts.append(p)
 
-                        resp = gerar_com_ia(gemini_parts)
+                    resp = gerar_com_ia(gemini_parts,
+                        titulo_atividade='Análise de anúncios · Meta Ads',
+                        detalhes_atividade={
+                            'plataforma': 'Meta Ads',
+                            'empresa': nome,
+                            'quantidade': len(amostra_ads),
+                            'unidade': 'anúncios',
+                            'imagens': imgs_enviadas,
+                            'videos_transcritos': vids_transcritos,
+                            'videos_amostra': _total_videos_meta,
+                        },
+                    )
 
-                        _total_ads_considerados = len(amostra_ads)
-                        _rotulo_ads = "anúncio analisado" if _total_ads_considerados == 1 else "anúncios analisados"
-                        _rotulo_imgs = "imagem" if imgs_enviadas == 1 else "imagens"
-                        _rotulo_vids = "vídeo" if vids_transcritos == 1 else "vídeos"
-                        _nota_escopo = (
-                            f"\n\n---\n📊 Base da análise: {_total_ads_considerados} {_rotulo_ads} "
-                            f"de um total de {len(ads_list)}."
-                        )
-                        if midias_repetidas:
-                            _nota_escopo += " Cada mídia repetida foi considerada uma única vez."
+                    _total_ads_considerados = len(amostra_ads)
+                    _rotulo_ads = "anúncio analisado" if _total_ads_considerados == 1 else "anúncios analisados"
+                    _rotulo_imgs = "imagem" if imgs_enviadas == 1 else "imagens"
+                    _nota_escopo = (
+                        f"\n\n---\n📊 Base da análise: {_total_ads_considerados} {_rotulo_ads} "
+                        f"de um total de {len(ads_list)}."
+                    )
+                    if midias_repetidas:
+                        _nota_escopo += " Cada mídia repetida foi considerada uma única vez."
+                    _nota_escopo += (
+                        f" A IA recebeu {imgs_enviadas} {_rotulo_imgs} para avaliação visual."
+                    )
+                    if _total_videos_meta:
                         _nota_escopo += (
-                            f" Além dos dados dos anúncios, a IA recebeu {imgs_enviadas} {_rotulo_imgs} para avaliação visual "
-                            f"e o áudio transcrito de {vids_transcritos} {_rotulo_vids}."
+                            f" Transcrição de áudio disponível para {vids_transcritos} de "
+                            f"{_total_videos_meta} anúncios de vídeo da amostra."
                         )
-                        if imagens_indisponiveis:
-                            _nota_escopo += (
-                                f" Falhas ao carregar imagem para avaliação visual: {imagens_indisponiveis}."
-                            )
-                        if _migracao_em_andamento:
-                            _nota_escopo += (
-                                "\n_⏳ Atenção: a migração de mídia dessa empresa ainda estava em "
-                                "andamento quando essa análise rodou — alguns vídeos podem não ter "
-                                "entrado ou ter uma transcrição parcial. Recomendamos gerar de novo "
-                                "depois que a migração terminar (veja o sino de notificações)._"
-                            )
-                        texto_relatorio = resp.text + _nota_escopo
+                    if imagens_indisponiveis:
+                        _nota_escopo += (
+                            f" Falhas ao carregar imagem para avaliação visual: {imagens_indisponiveis}."
+                        )
+                    texto_relatorio = resp.text + _nota_escopo
 
-                        st.session_state[chave_ia_criativos] = texto_relatorio
-                        import datetime as _dt_ads
-                        st.session_state.ads_analises_salvas.append({
-                            "titulo": f"Anúncios — {nome} — {_agora_usuario().strftime('%d/%m/%Y %H:%M')}",
-                            "data": _agora_usuario().strftime("%d/%m/%Y %H:%M"),
-                            "relatorio": texto_relatorio,
-                            "tipo": "anuncio_completo",
-                            "empresa": nome,
-                            "amostra_ad_ids": [str(ad.get("id") or "") for ad in amostra_ads],
-                            "amostra_midias_repetidas": midias_repetidas,
-                        })
-                        _render_modal_redes_ia("concluido", f"Anúncios — {nome}", 100, _ph_ads)
-                        salvar_ads_analises()
-                        st.session_state.ads_main_tab = "analise"
-                        import time as _t_ads; _t_ads.sleep(1.2)
-                        _ph_ads.empty()
-                        st.rerun()
-                    except Exception as ex:
-                        _ph_ads.empty()
-                        st.session_state[chave_ia_criativos] = f"Erro: {ex}"
-                        st.rerun()
+                    st.session_state[chave_ia_criativos] = texto_relatorio
+                    import datetime as _dt_ads
+                    st.session_state.ads_analises_salvas.append({
+                        "titulo": f"Anúncios — {nome} — {_agora_usuario().strftime('%d/%m/%Y %H:%M')}",
+                        "data": _agora_usuario().strftime("%d/%m/%Y %H:%M"),
+                        "relatorio": texto_relatorio,
+                        "tipo": "anuncio_completo",
+                        "empresa": nome,
+                        "amostra_ad_ids": [str(ad.get("id") or "") for ad in amostra_ads],
+                        "amostra_midias_repetidas": midias_repetidas,
+                    })
+                    _render_modal_redes_ia("concluido", f"Anúncios — {nome}", 100, _ph_ads)
+                    salvar_ads_analises()
+                    st.session_state.ads_main_tab = "analise"
+                    import time as _t_ads; _t_ads.sleep(1.2)
+                    _ph_ads.empty()
+                    st.rerun()
+                except Exception as ex:
+                    _ph_ads.empty()
+                    st.session_state[chave_ia_criativos] = f"Erro: {ex}"
+                    st.rerun()
 
             if st.button(f"ia_geral_{sk}", key=f"btn_ia_geral_{sk}"):
                 if gemini_model is None:
@@ -31294,7 +31458,15 @@ Analise a proposta de valor, os argumentos da copy, os formatos e as chamadas pa
 ### Prioridades de teste
 Liste até três testes em ordem de prioridade. Use um subtítulo Markdown por teste no formato #### 1. Teste: Nome, com campos em lista e rótulos em negrito (Motivação, Hipótese, Variação proposta e Métrica). Para cada teste, indique o anúncio ou padrão que motivou a ação, a hipótese, uma variação inédita de copy, título, CTA ou criativo pronta para testar e a métrica para avaliar o resultado. Identifique a variação como proposta. Quando possível, mantenha as demais variáveis constantes.
 
-Use a amostra como evidência. Não invente elementos visuais, métricas, preços, garantias, investimento ou resultados. Se os dados forem insuficientes, responda em menos palavras.""")
+Use a amostra como evidência. Não invente elementos visuais, métricas, preços, garantias, investimento ou resultados. Se os dados forem insuficientes, responda em menos palavras.""",
+                            titulo_atividade='Análise estratégica · Meta Ads',
+                            detalhes_atividade={
+                                'plataforma': 'Meta Ads',
+                                'empresa': nome,
+                                'quantidade': len(amostra_ads),
+                                'unidade': 'anúncios',
+                            },
+                        )
                         st.session_state[chave_ia_geral] = resp.text
                         import datetime as _dt_ads
                         st.session_state.ads_analises_salvas.append({
@@ -31607,7 +31779,14 @@ Indique o objetivo provável, o principal ponto forte e o gargalo prioritário. 
 Cite um ou dois trechos reais da copy, título, CTA ou transcrição e relacione cada trecho ao diagnóstico. Quando um campo estiver vazio, indique que ele não foi coletado. Não conclua que o anúncio original não o possui.
 ### Exemplo para testar
 Proponha um teste A/B que mude uma variável por vez. Mostre o controle disponível, a variante pronta para uso e a métrica de avaliação. Explique a hipótese em uma frase.
-Use apenas os dados fornecidos. Não invente detalhes visuais, garantias, métricas ou resultados. Se houver pouco material, seja mais breve.""")
+Use apenas os dados fornecidos. Não invente detalhes visuais, garantias, métricas ou resultados. Se houver pouco material, seja mais breve.""",
+                                titulo_atividade='Análise de anúncio · Meta Ads',
+                                detalhes_atividade={
+                                    'plataforma': 'Meta Ads',
+                                    'empresa': nome,
+                                    'item': str(ad_ind.get("id") or j + 1),
+                                },
+                            )
                             texto_relatorio_ind = resp_ind.text
                             if _vids_ind and not _transcricao_ind:
                                 if _migracao_em_andamento_ind:
@@ -31924,8 +32103,12 @@ Use apenas os dados fornecidos. Não invente detalhes visuais, garantias, métri
                                 continue
                             if _val_transc:
                                 _mapa_transcricoes[_url_alias_transc] = _val_transc
-                            else:
+                            elif _row.get("transcricao") is None:
                                 _urls_transcricao_pendente.add(_url_alias_transc)
+                    if _urls_transcricao_pendente:
+                        _usuario_transc = st.session_state.get("user")
+                        if not _usuario_transc or not _transcricao_video_ativa_para_cards(_usuario_transc.id, nome):
+                            _urls_transcricao_pendente.clear()
 
                 def _escapar_tooltip(s: str) -> str:
                     return (
@@ -32058,7 +32241,7 @@ Use apenas os dados fornecidos. Não invente detalhes visuais, garantias, métri
                         )
                         _transcricao_esta_pendente = (
                             not _transcricao_txt
-                            and (vid_thumb in _urls_transcricao_pendente or vid_modal in _urls_transcricao_pendente)
+                            and any(url in _urls_transcricao_pendente for url in videos)
                         )
                         if _transcricao_txt:
                             _transcricao_tt = _escapar_tooltip(_transcricao_txt[:1200])
@@ -32077,7 +32260,7 @@ Use apenas os dados fornecidos. Não invente detalhes visuais, garantias, métri
     </div>"""
                         elif _transcricao_esta_pendente:
                             transcricao_badge_html = f"""
-    <div title="Vídeo já salvo — a transcrição ainda está sendo processada e aparece em breve"
+    <div title="Vídeo pendente na atividade de transcrição em andamento para esta empresa"
          onclick="event.stopPropagation()"
          style="position:absolute;top:7px;right:7px;background:rgba(0,0,0,0.55);color:#fbbf24;
                 font-size:9px;font-weight:700;padding:3px 8px;border-radius:20px;z-index:3;
@@ -32483,7 +32666,13 @@ Até dois exemplos observados, citando a empresa e um trecho do anúncio ou seu 
 ### Próximos testes
 Até duas ações em ordem de prioridade. Para cada uma, inclua um exemplo proposto de título, CTA ou criativo, pronto para testar.
 Use apenas os dados fornecidos para sustentar o diagnóstico. Não deduza desempenho, investimento ou conversões.
-""")
+""",
+                        titulo_atividade='Comparativo de anúncios · Meta Ads',
+                        detalhes_atividade={
+                            'plataforma': 'Meta Ads',
+                            'empresas': list(st.session_state.ads_cache),
+                        },
+                    )
                     import datetime as _dt_ads2
                     st.session_state.ads_analises_salvas = st.session_state.get("ads_analises_salvas", [])
                     st.session_state.ads_analises_salvas.append({
@@ -36820,7 +37009,13 @@ Para cada empresa, 1-2 pontos fortes nos anúncios.
 3 ações concretas para melhorar a performance geral dos anúncios.
 
 Seja direto, objetivo e baseado nos dados fornecidos.
-""")
+""",
+                            titulo_atividade='Comparativo de anúncios · Google Ads',
+                            detalhes_atividade={
+                                'plataforma': 'Google Ads',
+                                'empresas': list(st.session_state.gads_cache),
+                            },
+                        )
                     st.session_state.gads_analises_salvas = st.session_state.get("gads_analises_salvas", [])
                     st.session_state.gads_analises_salvas.append({
                         "titulo": f"Comparativo Geral — {_agora_usuario().strftime('%d/%m/%Y %H:%M')}",
@@ -38452,7 +38647,13 @@ Abaixo estão as imagens reais dos criativos e as transcrições dos vídeos (qu
                             elif isinstance(p, dict) and "inline_data" in p:
                                 gemini_parts.append(p)
 
-                        resp = gerar_com_ia(gemini_parts)
+                        resp = gerar_com_ia(gemini_parts,
+                            titulo_atividade='Análise de anúncios · Google Ads',
+                            detalhes_atividade={
+                                'plataforma': 'Google Ads',
+                                'empresa': nome,
+                            },
+                        )
 
                         _total_gads_considerados = len(gads_list[:15])
                         _rotulo_gads = "anúncio analisado" if _total_gads_considerados == 1 else "anúncios analisados"
@@ -38525,7 +38726,13 @@ Amostra dos anúncios:
 ### 🎨 Análise de Formatos
 ### 📊 Estimativa de Investimento e Alcance
 ### ⚠️ Pontos de Atenção
-### 💡 Oportunidades Competitivas (3 ações concretas)""")
+### 💡 Oportunidades Competitivas (3 ações concretas)""",
+                            titulo_atividade='Análise estratégica · Google Ads',
+                            detalhes_atividade={
+                                'plataforma': 'Google Ads',
+                                'empresa': nome,
+                            },
+                        )
                         st.session_state[chave_ia_geral] = resp.text
                         import datetime as _dt_ads
                         st.session_state.gads_analises_salvas = [
@@ -38849,7 +39056,14 @@ Transcrição do áudio do vídeo (quando o anúncio é em vídeo): {_truncar(_t
 ### ✍️ Análise do Copy
 ### 🎨 Análise do Criativo
 ### 📊 Desempenho Estimado
-### 💡 Sugestões de Melhoria (2 ações concretas)""")
+### 💡 Sugestões de Melhoria (2 ações concretas)""",
+                                titulo_atividade='Análise de anúncio · Google Ads',
+                                detalhes_atividade={
+                                    'plataforma': 'Google Ads',
+                                    'empresa': nome,
+                                    'item': str(ad_ind.get("id") or j + 1),
+                                },
+                            )
                             texto_relatorio_ind = resp_ind.text
                             if _vids_ind and not _transcricao_ind:
                                 if _migracao_em_andamento_ind:
@@ -39429,8 +39643,12 @@ Transcrição do áudio do vídeo (quando o anúncio é em vídeo): {_truncar(_t
                                 continue
                             if _val_transc:
                                 _mapa_transcricoes[_url_alias_transc] = _val_transc
-                            else:
+                            elif _row.get("transcricao") is None:
                                 _urls_transcricao_pendente.add(_url_alias_transc)
+                    if _urls_transcricao_pendente:
+                        _usuario_transc = st.session_state.get("user")
+                        if not _usuario_transc or not _transcricao_video_ativa_para_cards(_usuario_transc.id, nome):
+                            _urls_transcricao_pendente.clear()
 
                 def _url_imagem_ocr_card_v271(_ad):
                     """URL permanente da imagem realmente exibida no card."""
@@ -39750,7 +39968,7 @@ Transcrição do áudio do vídeo (quando o anúncio é em vídeo): {_truncar(_t
                         )
                         _transcricao_esta_pendente = (
                             not _transcricao_txt
-                            and (vid_thumb in _urls_transcricao_pendente or vid_modal in _urls_transcricao_pendente)
+                            and any(url in _urls_transcricao_pendente for url in videos)
                         )
                         if _transcricao_txt:
                             _transcricao_tt = _escapar_tooltip(_transcricao_txt[:1200])
@@ -39769,7 +39987,7 @@ Transcrição do áudio do vídeo (quando o anúncio é em vídeo): {_truncar(_t
     </div>"""
                         elif _transcricao_esta_pendente:
                             transcricao_badge_html = f"""
-    <div title="Vídeo já salvo — a transcrição ainda está sendo processada e aparece em breve"
+    <div title="Vídeo pendente na atividade de transcrição em andamento para esta empresa"
          onclick="event.stopPropagation()"
          style="position:absolute;top:7px;right:7px;background:rgba(0,0,0,0.55);color:#fbbf24;
                 font-size:9px;font-weight:700;padding:3px 8px;border-radius:20px;z-index:3;
@@ -40885,7 +41103,13 @@ Para cada empresa, 1-2 pontos fortes nos anúncios.
 3 ações concretas para melhorar a performance geral dos anúncios.
  
 Seja direto, objetivo e baseado nos dados fornecidos.
-""")
+""",
+                        titulo_atividade='Comparativo de anúncios · Google Ads',
+                        detalhes_atividade={
+                            'plataforma': 'Google Ads',
+                            'empresas': list(st.session_state.gads_cache),
+                        },
+                    )
                     import datetime as _dt_ads2
                     st.session_state.gads_analises_salvas = st.session_state.get("gads_analises_salvas", [])
                     st.session_state.gads_analises_salvas.append({
@@ -44919,7 +45143,13 @@ Qual é o posicionamento transmitido pela bio?
 ### Bio sugerida
 Escreva uma versão melhorada da bio (máx. 150 caracteres).
 """
-                    resp = gerar_com_ia(prompt_bio)
+                    resp = gerar_com_ia(prompt_bio,
+                        titulo_atividade='Análise de bio · Instagram',
+                        detalhes_atividade={
+                            'plataforma': 'Instagram',
+                            'empresa': r["nome"],
+                        },
+                    )
                     st.session_state[chave_bio_ia] = resp.text
 
                     import datetime as _dt_redes
@@ -45048,7 +45278,14 @@ Como interpretar as métricas desta postagem?
  
 ### 💡 Sugestões de Melhoria
 2 ações concretas para aumentar o engajamento.
-""")
+""",
+                                    titulo_atividade='Análise de postagem · Instagram',
+                                    detalhes_atividade={
+                                        'plataforma': 'Instagram',
+                                        'empresa': r["nome"],
+                                        'item': str(jp + 1),
+                                    },
+                                )
                                 st.session_state[chave_post_ia] = resp_post.text
                                 import datetime as _dt_redes
                                 st.session_state.redes_analises_salvas = [
@@ -46192,7 +46429,15 @@ Abaixo estão as imagens reais dos posts e as transcrições dos Reels (quando d
                         elif isinstance(p_part, dict) and "inline_data" in p_part:
                             gemini_parts.append(p_part)
 
-                    resp_post = gerar_com_ia(gemini_parts)
+                    resp_post = gerar_com_ia(gemini_parts,
+                        titulo_atividade='Análise de postagens · Instagram',
+                        detalhes_atividade={
+                            'plataforma': 'Instagram',
+                            'empresa': r["nome"],
+                            'quantidade': len(posts_list[:12]),
+                            'unidade': 'postagens',
+                        },
+                    )
 
                     _nota_escopo_post = (
                         f"\n\n---\n_📊 Base da análise: {len(posts_list[:12])} posts recentes · "
@@ -46240,7 +46485,13 @@ Responda em português com:
 ### Pontos de Atenção (2 pontos)
 ### Recomendações Estratégicas (3 ações concretas)
 Seja direto e objetivo.
-""")
+""",
+                        titulo_atividade='Análise estratégica · Instagram',
+                        detalhes_atividade={
+                            'plataforma': 'Instagram',
+                            'empresa': r["nome"],
+                        },
+                    )
                     st.session_state[chave_geral] = resp.text
                     import datetime as _dt_redes
                     st.session_state.redes_analises_salvas.append({
@@ -46317,7 +46568,13 @@ Para cada perfil, 1-2 pontos fortes.
 3 ações concretas para melhorar a presença geral no Instagram.
  
 Seja direto, objetivo e baseado nos dados fornecidos.
-""")
+""",
+                        titulo_atividade='Comparativo de perfis · Instagram',
+                        detalhes_atividade={
+                            'plataforma': 'Instagram',
+                            'empresas': [rr.get("handle") or rr.get("nome") for rr in ok],
+                        },
+                    )
                     st.session_state.redes_analises_salvas.append({
                         "titulo": f"Comparativo Geral — {_agora_usuario().strftime('%d/%m/%Y %H:%M')}",
                         "data": _agora_usuario().strftime("%d/%m/%Y %H:%M"),
@@ -49613,7 +49870,9 @@ html, body { background: transparent; overflow: hidden; }
         if _termo_busca:
             def _atividade_bate_busca(a):
                 _empresa_a = (a.get("detalhes") or {}).get("empresa") or ""
-                _alvo = f"{a.get('titulo') or ''} {_empresa_a}"
+                _detalhes_a = a.get("detalhes") or {}
+                _empresas_a = " ".join(str(nome) for nome in (_detalhes_a.get("empresas") or []) if nome)
+                _alvo = f"{a.get('titulo') or ''} {_empresa_a} {_empresas_a} {_detalhes_a.get('item') or ''}"
                 return _termo_busca in remover_acentos(_alvo.lower())
             _todas_atividades = [a for a in _todas_atividades if _atividade_bate_busca(a)]
 

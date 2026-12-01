@@ -31095,6 +31095,10 @@ window.addEventListener('load', syncHeight);
                             f"Impressões={a.get('impressoes','') or '—'}"
                             for i, a in enumerate(amostra_ads)
                         ])
+                        resumo_repeticoes = "\n".join(
+                            f"- Anúncio principal {principal}: mídia repetida nos anúncios {', '.join(ids)}."
+                            for principal, ids in midias_repetidas.items()
+                        ) or "Nenhuma mídia repetida identificada na amostra."
 
                         parts.append(f"""Você é especialista em mídia paga, copywriting e design de anúncios digitais.
 Analise os anúncios de "{nome}" em português com base nos dados, imagens reais e transcrições de vídeo abaixo.
@@ -31104,7 +31108,12 @@ Empresa: {nome} | Total: {len(ads_list)} | {n_img} imagens | {n_vid} vídeos | {
 Dados dos anúncios:
 {resumo_completo}
 
-Abaixo estão as imagens reais dos criativos e as transcrições dos vídeos (quando disponíveis):""")
+Mídias repetidas identificadas:
+{resumo_repeticoes}
+
+Regra de análise: trate versões do mesmo criativo em Feed, Stories ou outras posições como uma única peça quando a mídia for a mesma. Não conte republicações/duplicatas como criativos diferentes; mencione-as apenas como distribuição/posicionamento. Para vídeos, baseie a análise do conteúdo audiovisual na transcrição disponível; não invente cenas nem falas. Se não houver transcrição, sinalize a limitação.
+
+Abaixo estão as imagens reais dos criativos únicos e as transcrições dos vídeos (quando disponíveis):""")
 
                         imgs_enviadas = 0
                         for i, a in enumerate(amostra_ads):
@@ -31191,6 +31200,11 @@ Use a amostra como evidência. Não invente elementos visuais, métricas, preço
                                 "andamento quando essa análise rodou — alguns vídeos podem não ter "
                                 "entrado ou ter uma transcrição parcial. Recomendamos gerar de novo "
                                 "depois que a migração terminar (veja o sino de notificações)._"
+                            )
+                        if midias_repetidas:
+                            _nota_escopo += (
+                                f" Foram identificados {sum(len(ids) for ids in midias_repetidas.values())} "
+                                "anúncios com mídia repetida; eles não foram tratados como criativos distintos."
                             )
                         texto_relatorio = resp.text + _nota_escopo
 
@@ -31850,29 +31864,40 @@ Use apenas os dados fornecidos. Não invente detalhes visuais, garantias, métri
                 cta_labels = _META_CTA_LABELS
 
                 _urls_video_cards = list({
-                    u for ad in ads_f for u in (ad.get("videos") or [])[:1] if u
+                    u for ad in ads_f for u in (ad.get("videos") or []) if u
                 })
-                _mapa_transcricoes = {}          # url -> texto pronto (não vazio)
-                _urls_transcricao_pendente = set()  # url -> já migrado, transcrição ainda NULL
+                _mapa_transcricoes = {}          # URL CDN e URL de origem -> texto
+                _urls_transcricao_pendente = set()
                 if _urls_video_cards:
-                    try:
-                        _res_transc = (
-                            supabase.table("midias")
-                            .select("url_cdn, transcricao")
-                            .in_("url_cdn", _urls_video_cards)
-                            .execute()
-                        )
-                        for _row in (_res_transc.data or []):
-                            _url_row = _row.get("url_cdn")
-                            _val_transc = _row.get("transcricao")
-                            if _val_transc is None:
-                                _urls_transcricao_pendente.add(_url_row)
+                    # A Meta pode entregar o mesmo vídeo com URLs diferentes por anúncio.
+                    # A mídia persistida guarda tanto a URL CDN quanto a URL de origem;
+                    # consultar as duas evita que um anúncio fique sem badge/transcrição
+                    # só porque seu link corresponde ao outro campo.
+                    _linhas_transc = {}
+                    for _campo_url_transc in ("url_cdn", "url_origem"):
+                        try:
+                            _res_transc = (
+                                supabase.table("midias")
+                                .select("url_cdn, url_origem, transcricao")
+                                .in_(_campo_url_transc, _urls_video_cards)
+                                .execute()
+                            )
+                            for _row in (_res_transc.data or []):
+                                _id_linha_transc = str(_row.get("url_cdn") or _row.get("url_origem") or "")
+                                if _id_linha_transc:
+                                    _linhas_transc[_id_linha_transc] = _row
+                        except Exception:
+                            pass
+                    for _row in _linhas_transc.values():
+                        _val_transc = str(_row.get("transcricao") or "").strip()
+                        for _campo_alias_transc in ("url_cdn", "url_origem"):
+                            _url_alias_transc = str(_row.get(_campo_alias_transc) or "").strip()
+                            if not _url_alias_transc:
+                                continue
+                            if _val_transc:
+                                _mapa_transcricoes[_url_alias_transc] = _val_transc
                             else:
-                                _txt_transc = _val_transc.strip()
-                                if _txt_transc:
-                                    _mapa_transcricoes[_url_row] = _txt_transc
-                    except Exception:
-                        pass  # sem transcrição em lote não pode travar a tela — badge só some
+                                _urls_transcricao_pendente.add(_url_alias_transc)
 
                 def _escapar_tooltip(s: str) -> str:
                     return (
@@ -32971,7 +32996,7 @@ setTimeout(syncHeightTabs, 800);
                         tipo = 'Outros formatos'
                     por_tipo[tipo].append(f'<li><strong>{id_amostra(ad_id)}</strong>{relacionados}</li>')
                 grupos_html = ''.join(
-                    f'<section class="meta-sample-group" data-format="{tipo}"><h5>{tipo} <span>{len(itens)}</span></h5>'
+                    f'<section class="meta-sample-group"><h5>{tipo} <span>{len(itens)}</span></h5>'
                     + '<ul>' + ''.join(itens) + '</ul></section>'
                     for tipo, itens in por_tipo.items() if itens
                 )
@@ -33083,8 +33108,8 @@ setTimeout(syncHeightTabs, 800);
                 '.meta-analysis-scope > span { display:flex; flex:0 0 16px; color:#526b84; }\n'
                 '.meta-analysis-scope svg { width:16px; height:16px; }\n'
                 '.meta-analysis-scope p { margin:5px 0 0; }\n'
-                '.meta-ad-citation { display:inline-flex; vertical-align:middle; align-items:center; gap:2px; padding:0; border:0; background:transparent; color:#245b91; font:inherit; font-weight:700; white-space:nowrap; cursor:pointer; }\n'
-                '.meta-ad-citation .meta-ad-citation-icon { display:grid; place-items:center; flex:0 0 14px; width:14px; height:14px; margin:0; background:transparent; border:0; padding:0; }\n'
+                '.meta-ad-citation { display:inline-flex; vertical-align:middle; align-items:center; gap:2px; padding:1px 4px; border:0; border-radius:4px; background:#e7f1fb; color:#245b91; font:inherit; font-weight:700; white-space:nowrap; cursor:pointer; }\n'
+                '.meta-ad-citation .meta-ad-citation-icon { display:grid; place-items:center; flex:0 0 14px; width:14px; height:14px; margin:0; }\n'
                 '.meta-ad-citation > .meta-ad-citation-icon > svg { display:block; width:14px; height:14px; margin:0; color:inherit; }\n'
                 '.meta-ad-citation-id { font-size:.8em; line-height:1; }\n'
                 '.meta-ad-preview-id { margin:-10px -10px 8px; padding:7px 10px; border-radius:9px 9px 0 0; background:#e9edf1; color:#334155; font-weight:700; }\n'
@@ -33113,12 +33138,10 @@ setTimeout(syncHeightTabs, 800);
                 '.meta-sample-list summary { cursor:pointer; font-weight:700; } .meta-sample-list ul { margin:8px 0 0; padding-left:20px; }\n'
                 '.meta-sample-list li { padding:3px 0; overflow-wrap:anywhere; } .meta-sample-list small { display:block; color:#475569; }\n'
                 '.meta-sample-list li + li { border-top:1px solid #dce6ef; }\n'
-                '.meta-sample-list.is-linked { margin-top:-8px; } .meta-sample-list.is-linked:not([open]), .meta-sample-list.is-linked > summary, .meta-sample-list [hidden] { display:none !important; }\n'
-                'button.analysis-kpi { width:100%; border:0; background:#fff; font:inherit; text-align:left; cursor:pointer; }\n'
-                'button.analysis-kpi:hover, button.analysis-kpi[aria-expanded="true"], #smb_ads button.analysis-kpi:hover, #smb_ads button.analysis-kpi[aria-expanded="true"] { background:#edf5fc; }\n'
-                'button.analysis-kpi:focus-visible { outline:2px solid #245b91; outline-offset:-2px; }\n'
-                '.analysis-kpi-arrow { display:grid; place-items:center; flex:0 0 auto; margin-left:auto; padding:4px; color:#245b91; }\n'
-                '.analysis-kpi-arrow svg { width:14px; height:14px; transition:transform .15s; } .analysis-kpi[aria-expanded="true"] .analysis-kpi-arrow svg { transform:rotate(180deg); }\n'
+                '.meta-sample-list.is-linked { margin-top:-8px; } .meta-sample-list.is-linked > summary { display:none; }\n'
+                '.meta-analysis-total button { margin-left:auto; padding:6px; display:grid; place-items:center; border:0; border-radius:6px; background:#fff; color:#245b91; cursor:pointer; }\n'
+                '.meta-analysis-total button svg { width:14px; height:14px; transition:transform .15s; } .meta-analysis-total button[aria-expanded="true"] svg { transform:rotate(180deg); }\n'
+                '.meta-analysis-total button:hover { background:#eff6ff; }\n'
                 '#smb_ads .analysis-kpis { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); border:1px solid #dce6ef; border-radius:10px; overflow:hidden; margin-bottom:14px; } #smb_ads .analysis-kpi { display:flex; align-items:center; gap:8px; padding:10px; border-right:1px solid #dce6ef; } #smb_ads .meta-analysis-total { background:#e0edf9; } #smb_ads .analysis-kpi-icon svg { display:block; width:18px; height:18px; } @media(max-width:650px) { #smb_ads .analysis-kpis { grid-template-columns:repeat(2,minmax(0,1fr)); } }\n'
                 '.meta-sample-groups { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr)); gap:12px; margin-top:8px; }\n'
                 '.meta-sample-group { border:1px solid #dce6ef; border-radius:8px; background:#fff; min-width:0; }\n'
@@ -33663,67 +33686,40 @@ function renderMetaAnalysisCounts(root) {{
     var imageMatch = formatsText.match(/\\b(\d+)\s+ima(?:gem|gens)\\b/i);
     var videoMatch = formatsText.match(/\\b(\d+)\s+v[íi]deos?\\b/i);
     var carouselMatch = formatsText.match(/\\b(\d+)\s+carross[ée](?:l|is)\\b/i);
-    if (!sampleList && !sample && !(imageMatch && videoMatch)) return;
-    var doc = root.ownerDocument;
-    var total = sampleList ? Number(sampleList.dataset.count) : (sample ? Number(sample[1]) : null);
-    var metrics = [
-        ['megaphone', total, 'Anúncios'],
-        ['image', imageMatch ? Number(imageMatch[1]) : null, 'Imagens'],
-        ['play', videoMatch ? Number(videoMatch[1]) : null, 'Vídeos'],
-        ['layers', carouselMatch ? Number(carouselMatch[1]) : null, 'Carrosséis']
-    ];
-    var kpis = doc.createElement('div');
-    kpis.className = 'analysis-kpis';
-    root.insertBefore(kpis, root.firstChild);
-
-    if (!sampleList) {{
-        sampleList = doc.createElement('details');
-        sampleList.className = 'meta-sample-list';
-        sampleList.appendChild(doc.createElement('summary'));
+    if (sampleList || sample || (imageMatch && videoMatch)) {{
+        var total = sampleList ? Number(sampleList.dataset.count) : (sample ? Number(sample[1]) : null);
+        var metrics = [
+            ['megaphone', total, 'Anúncios', true],
+            ['image', imageMatch ? Number(imageMatch[1]) : null, 'Imagens'],
+            ['play', videoMatch ? Number(videoMatch[1]) : null, 'Vídeos'],
+            ['layers', carouselMatch ? Number(carouselMatch[1]) : null, 'Carrosséis']
+        ];
+        var kpis = root.ownerDocument.createElement('div');
+        kpis.className = 'analysis-kpis';
+        kpis.innerHTML = metrics.map(function(m) {{
+            return '<div class="analysis-kpi' + (m[3] ? ' meta-analysis-total' : '') + '">'
+                + '<div class="analysis-kpi-icon">' + reportIcon(m[0]) + '</div>'
+                + '<div><div class="analysis-kpi-value">' + (m[1] === null ? '—' : m[1])
+                + '</div><div class="analysis-kpi-label">' + m[2] + '</div></div></div>';
+        }}).join('');
+        root.insertBefore(kpis, root.firstChild);
+        if (sampleList) {{
+            kpis.after(sampleList);
+            sampleList.classList.add('is-linked');
+            var toggle = root.ownerDocument.createElement('button');
+            toggle.type = 'button';
+            toggle.setAttribute('aria-expanded', 'false');
+            toggle.setAttribute('aria-label', 'Mostrar anúncios analisados');
+            toggle.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
+            kpis.querySelector('.meta-analysis-total').appendChild(toggle);
+            toggle.addEventListener('click', function() {{
+                sampleList.open = !sampleList.open;
+                toggle.setAttribute('aria-expanded', String(sampleList.open));
+                toggle.setAttribute('aria-label', (sampleList.open ? 'Ocultar' : 'Mostrar') + ' anúncios analisados');
+                if (root.ownerDocument === document) setTimeout(syncH, 0);
+            }});
+        }}
     }}
-    kpis.after(sampleList);
-    sampleList.classList.add('is-linked');
-    sampleList.open = false;
-    var groups = Array.from(sampleList.querySelectorAll('.meta-sample-group'));
-    var repeatedNote = sampleList.querySelector(':scope > small');
-    var emptyMessage = doc.createElement('div');
-    emptyMessage.textContent = 'Nenhum ID disponível para esta contagem.';
-    emptyMessage.hidden = true;
-    sampleList.appendChild(emptyMessage);
-
-    var activeButton = null;
-    metrics.forEach(function(metric, index) {{
-        var totalMetric = index === 0;
-        var hasCount = metric[1] !== null;
-        var tile = doc.createElement(hasCount ? 'button' : 'div');
-        tile.className = 'analysis-kpi' + (totalMetric ? ' meta-analysis-total' : '');
-        tile.innerHTML = '<div class="analysis-kpi-icon">' + reportIcon(metric[0]) + '</div>'
-            + '<div><div class="analysis-kpi-value">' + (hasCount ? metric[1] : '—')
-            + '</div><div class="analysis-kpi-label">' + metric[2] + '</div></div>';
-        kpis.appendChild(tile);
-        if (!hasCount) return;
-
-        tile.type = 'button';
-        tile.setAttribute('aria-expanded', 'false');
-        tile.insertAdjacentHTML('beforeend', '<span class="analysis-kpi-arrow" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg></span>');
-        tile.addEventListener('click', function() {{
-            var opening = activeButton !== tile;
-            if (activeButton) activeButton.setAttribute('aria-expanded', 'false');
-            activeButton = opening ? tile : null;
-            if (opening) {{
-                var matchingGroups = groups.filter(function(group) {{
-                    group.hidden = !totalMetric && group.dataset.format !== metric[2];
-                    return !group.hidden;
-                }});
-                if (repeatedNote) repeatedNote.hidden = !totalMetric;
-                emptyMessage.hidden = matchingGroups.length > 0;
-                tile.setAttribute('aria-expanded', 'true');
-            }}
-            sampleList.open = opening;
-            if (doc === document) setTimeout(syncH, 0);
-        }});
-    }});
-
 }}
 
 function enhanceAdsReport(root) {{
@@ -39331,29 +39327,40 @@ Transcrição do áudio do vídeo (quando o anúncio é em vídeo): {_truncar(_t
                 }
 
                 _urls_video_cards = list({
-                    u for ad in gads_visiveis_v239 for u in (ad.get("videos") or [])[:1] if u
+                    u for ad in gads_visiveis_v239 for u in (ad.get("videos") or []) if u
                 })
-                _mapa_transcricoes = {}          # url -> texto pronto (não vazio)
-                _urls_transcricao_pendente = set()  # url -> já migrado, transcrição ainda NULL
+                _mapa_transcricoes = {}          # URL CDN e URL de origem -> texto
+                _urls_transcricao_pendente = set()
                 if _urls_video_cards:
-                    try:
-                        _res_transc = (
-                            supabase.table("midias")
-                            .select("url_cdn, transcricao")
-                            .in_("url_cdn", _urls_video_cards)
-                            .execute()
-                        )
-                        for _row in (_res_transc.data or []):
-                            _url_row = _row.get("url_cdn")
-                            _val_transc = _row.get("transcricao")
-                            if _val_transc is None:
-                                _urls_transcricao_pendente.add(_url_row)
+                    # A Meta pode entregar o mesmo vídeo com URLs diferentes por anúncio.
+                    # A mídia persistida guarda tanto a URL CDN quanto a URL de origem;
+                    # consultar as duas evita que um anúncio fique sem badge/transcrição
+                    # só porque seu link corresponde ao outro campo.
+                    _linhas_transc = {}
+                    for _campo_url_transc in ("url_cdn", "url_origem"):
+                        try:
+                            _res_transc = (
+                                supabase.table("midias")
+                                .select("url_cdn, url_origem, transcricao")
+                                .in_(_campo_url_transc, _urls_video_cards)
+                                .execute()
+                            )
+                            for _row in (_res_transc.data or []):
+                                _id_linha_transc = str(_row.get("url_cdn") or _row.get("url_origem") or "")
+                                if _id_linha_transc:
+                                    _linhas_transc[_id_linha_transc] = _row
+                        except Exception:
+                            pass
+                    for _row in _linhas_transc.values():
+                        _val_transc = str(_row.get("transcricao") or "").strip()
+                        for _campo_alias_transc in ("url_cdn", "url_origem"):
+                            _url_alias_transc = str(_row.get(_campo_alias_transc) or "").strip()
+                            if not _url_alias_transc:
+                                continue
+                            if _val_transc:
+                                _mapa_transcricoes[_url_alias_transc] = _val_transc
                             else:
-                                _txt_transc = _val_transc.strip()
-                                if _txt_transc:
-                                    _mapa_transcricoes[_url_row] = _txt_transc
-                    except Exception:
-                        pass  # sem transcrição em lote não pode travar a tela — badge só some
+                                _urls_transcricao_pendente.add(_url_alias_transc)
 
                 def _url_imagem_ocr_card_v271(_ad):
                     """URL permanente da imagem realmente exibida no card."""

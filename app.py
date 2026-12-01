@@ -32810,7 +32810,8 @@ setTimeout(syncHeightTabs, 800);
                             descricao = str(ad.get('title') or ad.get('body') or '')[:160]
                             rotulos.append(
                                 f'<button type="button" class="meta-ad-citation" data-ad-id="{escape(aid)}" '
-                                f'data-creative="{escape(url)}" data-caption="{escape(descricao)}">{escape(aid)}</button>'
+                                f'data-creative="{escape(url)}" data-caption="{escape(descricao)}"><span class="meta-ad-citation-icon" aria-hidden="true">{ICON_SVG_ADS["search"]}</span>'
+                                f'<span class="meta-ad-citation-id">{escape(aid)}</span></button>'
                             )
                         return ', '.join(rotulos[:-1]) + (' e ' if len(rotulos) > 1 else '') + rotulos[-1]
 
@@ -32929,7 +32930,11 @@ setTimeout(syncHeightTabs, 800);
                 '.meta-analysis-scope > span { display:flex; flex:0 0 16px; color:#526b84; }\n'
                 '.meta-analysis-scope svg { width:16px; height:16px; }\n'
                 '.meta-analysis-scope p { margin:5px 0 0; }\n'
-                '.meta-ad-citation { display:inline; padding:0 3px; border:0; border-radius:4px; background:#e7f1fb; color:#245b91; font:inherit; font-weight:700; white-space:nowrap; cursor:pointer; }\n'
+                '.meta-ad-citation { display:inline-flex; align-items:center; gap:4px; padding:0 4px; border:0; border-radius:4px; background:#e7f1fb; color:#245b91; font:inherit; font-weight:700; white-space:nowrap; cursor:pointer; }\n'
+                '.meta-ad-citation-icon { display:inline-flex; width:1em; height:1em; }\n'
+                '.meta-ad-citation-icon svg { width:100%; height:100%; }\n'
+                '.meta-ad-citation-id { font-size:.8em; }\n'
+                '.meta-ad-preview-id { margin:-10px -10px 8px; padding:7px 10px; border-radius:9px 9px 0 0; background:#e9edf1; color:#334155; font-weight:700; }\n'
                 '.meta-ad-citation:hover,.meta-ad-citation:focus-visible { text-decoration:underline; }\n'
                 '.meta-ad-preview { position:fixed; inset:auto; margin:0; width:min(260px,calc(100vw - 16px)); box-sizing:border-box; padding:10px; border:1px solid #ccdeee; border-radius:10px; background:white; color:#173653; box-shadow:0 8px 24px #17365330; font:13px/1.4 DM Sans,sans-serif; pointer-events:none; }\n'
                 '.meta-ad-preview img { display:block; width:100%; max-height:230px; object-fit:contain; margin-bottom:7px; }\n'
@@ -33705,6 +33710,10 @@ function bindMetaAdPreviews(root) {{
     function show(trigger) {{
         if (!preview.isConnected) root.appendChild(preview);
         preview.replaceChildren();
+        var heading = doc.createElement('div');
+        heading.className = 'meta-ad-preview-id';
+        heading.textContent = 'ID ' + trigger.dataset.adId;
+        preview.appendChild(heading);
         if (trigger.dataset.creative) {{
             var img = doc.createElement('img');
             img.alt = 'Criativo do anúncio';
@@ -33713,8 +33722,8 @@ function bindMetaAdPreviews(root) {{
             preview.appendChild(img);
         }}
         var caption = doc.createElement('div');
-        caption.textContent = 'ID ' + trigger.dataset.adId + (trigger.dataset.caption ? ' · ' + trigger.dataset.caption : '');
-        preview.appendChild(caption);
+        caption.textContent = trigger.dataset.caption || '';
+        if (caption.textContent) preview.appendChild(caption);
         if (!preview.matches(':popover-open')) preview.showPopover();
         active = trigger;
         var rect = trigger.getBoundingClientRect();

@@ -28559,6 +28559,37 @@ elif st.session_state.pagina == "ads":
         st.session_state.ads_main_tab = "configuracao" if _nenhuma_empresa_configurada_init else "empresas"
     if "ads_config_empresa_selecionada" not in st.session_state:
         st.session_state.ads_config_empresa_selecionada = None
+    def _meta_amostra_sem_midias_repetidas(anuncios, limite=15):
+        amostra = []
+        grupos = {}
+        duplicados = {}
+        for anuncio in anuncios:
+            formato = anuncio.get("formato") or ""
+            videos = anuncio.get("videos") or []
+            imagens = (anuncio.get("carousel_images") or anuncio.get("images")
+                       or anuncio.get("images_b64") or [])
+            fontes = videos or imagens
+            chave = (
+                "video" if videos else "carrossel" if "Carrossel" in formato else "imagem",
+                tuple(dict.fromkeys(
+                    hashlib.sha256(url.encode()).hexdigest() if url.startswith("data:") else url
+                    for url in fontes if isinstance(url, str) and url
+                )),
+            )
+            aid = str(anuncio.get("id") or "")
+            if chave[1] and chave in grupos:
+                principal = grupos[chave]
+                if aid and aid != principal and aid not in duplicados[principal]:
+                    duplicados[principal].append(aid)
+                continue
+            if len(amostra) >= limite:
+                continue
+            amostra.append(anuncio)
+            if chave[1] and aid:
+                grupos[chave] = aid
+                duplicados[aid] = []
+        return amostra, {aid: ids for aid, ids in duplicados.items() if ids}
+
     def _meta_gallery_images(ad):
         images = ad.get("images") or []
         images_b64 = ad.get("images_b64") or []
@@ -31030,6 +31061,7 @@ window.addEventListener('load', syncHeight);
                 if gemini_model is None:
                     st.session_state[chave_ia_criativos] = "Configure GEMINI_API_KEY nos secrets."
                 else:
+                    amostra_ads, midias_repetidas = _meta_amostra_sem_midias_repetidas(ads_list)
                     _migracao_em_andamento = migracao_midia_em_andamento(
                         st.session_state.user.id if st.session_state.get("user") else None, nome
                     )
@@ -31061,7 +31093,7 @@ window.addEventListener('load', syncHeight);
                             f"CTA={_localizar_ctas_meta(a.get('cta') or '—')} | "
                             f"Dias ativo={_dias_ativo(a.get('data_raw','')) if a.get('data_raw') else (a.get('data_inicio','') or '—')} | "
                             f"Impressões={a.get('impressoes','') or '—'}"
-                            for i, a in enumerate(ads_list[:15])
+                            for i, a in enumerate(amostra_ads)
                         ])
 
                         parts.append(f"""Você é especialista em mídia paga, copywriting e design de anúncios digitais.
@@ -31075,7 +31107,7 @@ Dados dos anúncios:
 Abaixo estão as imagens reais dos criativos e as transcrições dos vídeos (quando disponíveis):""")
 
                         imgs_enviadas = 0
-                        for i, a in enumerate(ads_list[:15]):
+                        for i, a in enumerate(amostra_ads):
                             if imgs_enviadas >= 6:
                                 break
                             imgs = a.get("images") or []
@@ -31106,7 +31138,7 @@ Abaixo estão as imagens reais dos criativos e as transcrições dos vídeos (qu
 
                         vids_transcritos = 0
                         _user_id_transcricao = st.session_state.user.id if st.session_state.get("user") else None
-                        for i, a in enumerate(ads_list[:15]):
+                        for i, a in enumerate(amostra_ads):
                             vids = a.get("videos") or []
                             if not vids:
                                 continue
@@ -31144,7 +31176,7 @@ Use a amostra como evidência. Não invente elementos visuais, métricas, preço
 
                         resp = gerar_com_ia(gemini_parts)
 
-                        _total_ads_considerados = len(ads_list[:15])
+                        _total_ads_considerados = len(amostra_ads)
                         _rotulo_ads = "anúncio analisado" if _total_ads_considerados == 1 else "anúncios analisados"
                         _rotulo_imgs = "imagem" if imgs_enviadas == 1 else "imagens"
                         _rotulo_vids = "vídeo" if vids_transcritos == 1 else "vídeos"
@@ -31170,7 +31202,8 @@ Use a amostra como evidência. Não invente elementos visuais, métricas, preço
                             "relatorio": texto_relatorio,
                             "tipo": "anuncio_completo",
                             "empresa": nome,
-                            "amostra_ad_ids": [str(ad.get("id") or "") for ad in ads_list[:15]],
+                            "amostra_ad_ids": [str(ad.get("id") or "") for ad in amostra_ads],
+                            "amostra_midias_repetidas": midias_repetidas,
                         })
                         _render_modal_redes_ia("concluido", f"Anúncios — {nome}", 100, _ph_ads)
                         salvar_ads_analises()
@@ -31187,9 +31220,10 @@ Use a amostra como evidência. Não invente elementos visuais, métricas, preço
                 if gemini_model is None:
                     st.session_state[chave_ia_geral] = "Configure GEMINI_API_KEY nos secrets."
                 else:
+                    amostra_ads, midias_repetidas = _meta_amostra_sem_midias_repetidas(ads_list)
                     resumo = "\n".join([
                         f"- Anúncio {i} [{a['formato']}] Título: {_truncar(a.get('title',''),60) or '—'} | Copy: {_truncar(a.get('body',''),100) or '—'}"
-                        for i, a in enumerate(ads_list[:15], 1)
+                        for i, a in enumerate(amostra_ads, 1)
                     ])
                     n_vid = sum(1 for a in ads_list if "Vídeo" in a["formato"])
                     n_img = sum(1 for a in ads_list if "Imagem" in a["formato"])
@@ -31203,7 +31237,7 @@ Analise os anúncios de "{nome}" e gere um diagnóstico estratégico conciso em 
 
 Empresa: {nome} | Total: {len(ads_list)} | {n_img} imagens | {n_vid} vídeos | {n_car} carrosseis | {n_dyn} dinâmicos
 
-Amostra dos anúncios:
+Amostra dos anúncios com mídias distintas:
 {resumo}
 
 ---
@@ -31227,7 +31261,8 @@ Use a amostra como evidência. Não invente elementos visuais, métricas, preço
                             "relatorio": resp.text,
                             "tipo": "estrategia",
                             "empresa": nome,
-                            "amostra_ad_ids": [str(ad.get("id") or "") for ad in ads_list[:15]],
+                            "amostra_ad_ids": [str(ad.get("id") or "") for ad in amostra_ads],
+                            "amostra_midias_repetidas": midias_repetidas,
                         })
                         _render_modal_redes_ia("concluido", f"Estratégia — {nome}", 100, _ph_ads)
                         salvar_ads_analises()
@@ -32905,6 +32940,23 @@ setTimeout(syncHeightTabs, 800);
             criativo_individual = ''
             registro = analise or {}
             amostra = registro.get('amostra_ad_ids') or []
+            lista_amostra = ''
+            if registro.get('tipo') in ('anuncio_completo', 'estrategia') and amostra:
+                repetidos = registro.get('amostra_midias_repetidas') or {}
+                itens = []
+                for ad_id in filter(None, amostra):
+                    ids = repetidos.get(ad_id) or []
+                    relacionados = (
+                        '<small>Mesma mídia: ' + ', '.join(html_module.escape(str(aid)) for aid in ids) + '</small>'
+                        if ids else ''
+                    )
+                    itens.append(f'<li><strong>{html_module.escape(str(ad_id))}</strong>{relacionados}</li>')
+                if itens:
+                    lista_amostra = (
+                        f'<details class="meta-sample-list"><summary>Anúncios analisados ({len(itens)})</summary>'
+                        + (f'<small>{sum(map(len, repetidos.values()))} anúncios com mídia repetida, agrupados fora do limite.</small>' if repetidos else '')
+                        + '<ul>' + ''.join(itens) + '</ul></details>'
+                    )
             if registro.get('tipo') == 'anuncio_ind' and amostra and amostra[0]:
                 aid = str(amostra[0])
                 cache_empresa = (ads_cache or {}).get(registro.get('empresa')) or {}
@@ -33032,6 +33084,9 @@ setTimeout(syncHeightTabs, 800);
                 '.meta-individual-results .sec-card { margin:0 0 16px; padding:0; border:0; border-radius:0; background:transparent; overflow:visible; }\n'
                 '.meta-individual-results .sec-icon-wrap { position:absolute; inset:0 auto auto 0; width:28px; height:28px; display:grid; place-items:center; border-radius:8px; background:#e5eff9 !important; color:#245b91 !important; } .meta-individual-results .sec-icon-wrap svg { width:16px; height:16px; } .meta-individual-results .sec-title { display:flex; align-items:center; box-sizing:content-box; min-height:28px; margin:0; padding:0 0 8px 38px; background:transparent; border:0; border-bottom:1px solid #dce6ef; border-radius:0; font-size:14px; text-transform:uppercase; color:#173653 !important; }\n'
                 '.meta-individual-results .sec-content { padding:10px 0 0; } .meta-individual-results .meta-illustrated-finding { display:block; } .meta-individual-results .meta-illustrated-finding > span:first-child { display:none !important; }\n'
+                '.meta-sample-list { margin:12px 0; padding:10px 14px; border:1px solid #dce6ef; border-radius:10px; background:#f8fafc; color:#173653; }\n'
+                '.meta-sample-list summary { cursor:pointer; font-weight:700; } .meta-sample-list ul { margin:8px 0 0; padding-left:20px; }\n'
+                '.meta-sample-list li { padding:3px 0; overflow-wrap:anywhere; } .meta-sample-list small { display:block; color:#475569; }\n'
                 '</style>\n'
             )
             # Localiza somente o texto visível, sem alterar URLs, atributos ou a identificação do criativo.
@@ -33044,8 +33099,8 @@ setTimeout(syncHeightTabs, 800);
                     f'<div class="meta-individual-layout">{criativo_individual}'
                     f'<div class="meta-individual-results">{conteudo}</div></div>'
                 )
-            return (styles if criativo_individual or scope_footer or 'meta-report-section' in html
-                    or 'meta-ad-citation' in html else '') + conteudo + scope_footer
+            return (styles if lista_amostra or criativo_individual or scope_footer or 'meta-report-section' in html
+                    or 'meta-ad-citation' in html else '') + conteudo + lista_amostra + scope_footer
 
         relatorios_ads      = {str(i): _md_to_html_ads(a.get("relatorio",""), a, st.session_state.get("ads_cache")) for i, a in enumerate(analises_ads)}
         relatorios_ads_json = _json_analises.dumps(relatorios_ads, ensure_ascii=False)
@@ -33423,16 +33478,7 @@ body { padding-bottom:8px; }
 .analysis-kpi-icon svg { width:22px; height:22px; }
 .analysis-kpi-value { font-size:clamp(20px,1vw,26px); }
 .analysis-kpi-label { font-size:clamp(10px,.48vw,12px); margin-top:1px; }
-.meta-analysis-counts { display:flex; flex-wrap:wrap; gap:12px; margin-bottom:14px; }
-.meta-analysis-total { display:flex; align-items:center; gap:12px; padding:13px 16px; border-radius:10px; background:#0e2a47; color:#fff; }
-.meta-analysis-total strong { display:block; font-size:25px; line-height:1.1; }
-.meta-analysis-total span,.meta-analysis-format span { display:block; font-size:12px; }
-.meta-analysis-total svg,.meta-analysis-format svg { width:20px; height:20px; flex-shrink:0; }
-.meta-analysis-breakdown { flex:1 1 360px; padding:9px 13px; border:1px solid #e2e8f0; border-radius:10px; background:#f8fafc; color:#173653; }
-.meta-analysis-breakdown > strong { font-size:12px; }
-.meta-analysis-formats { display:flex; flex-wrap:wrap; gap:10px 22px; margin-top:5px; }
-.meta-analysis-format { display:flex; align-items:center; gap:8px; }
-.meta-analysis-format svg { color:#245b91; }
+.analysis-kpi.meta-analysis-total { background:#e0edf9; }
 @media (max-width:800px) {
     .analysis-kpis { grid-template-columns:repeat(2,minmax(0,1fr)); }
     .analysis-kpi:nth-child(2) { border-right:0; }
@@ -33623,22 +33669,19 @@ function enhanceAdsReport(root) {{
     if (sample || (imageMatch && videoMatch)) {{
         var total = sample ? Number(sample[1]) : null;
         var metrics = [
-            ['image', imageMatch, sample ? 'Imagens avaliadas' : 'Imagens'],
-            ['play', videoMatch, sample ? 'Vídeos transcritos' : 'Vídeos'],
-            ['layers', carouselMatch, 'Carrosséis']
+            ['megaphone', total, 'Anúncios', true],
+            ['image', imageMatch ? Number(imageMatch[1]) : null, 'Imagens'],
+            ['play', videoMatch ? Number(videoMatch[1]) : null, 'Vídeos'],
+            ['layers', carouselMatch ? Number(carouselMatch[1]) : null, 'Carrosséis']
         ];
         var kpis = document.createElement('div');
-        kpis.className = 'meta-analysis-counts';
-        var summary = total !== null
-            ? '<div class="meta-analysis-total">' + reportIcon('megaphone') + '<div><strong>' + total
-                + '</strong><span>' + (total === 1 ? 'Anúncio analisado' : 'Anúncios analisados') + '</span></div></div>'
-            : '';
-        kpis.innerHTML = summary + '<div class="meta-analysis-breakdown"><strong>'
-            + (sample ? 'Mídias avaliadas na amostra' : 'Por formato · contagem citada no relatório')
-            + '</strong><div class="meta-analysis-formats">' + metrics.map(function(m) {{
-                return '<div class="meta-analysis-format">' + reportIcon(m[0]) + '<div><strong>'
-                    + (m[1] ? Number(m[1][1]) : 'Sem informação') + '</strong><span>' + m[2] + '</span></div></div>';
-            }}).join('') + '</div></div>';
+        kpis.className = 'analysis-kpis';
+        kpis.innerHTML = metrics.map(function(m) {{
+            return '<div class="analysis-kpi' + (m[3] ? ' meta-analysis-total' : '') + '">'
+                + '<div class="analysis-kpi-icon">' + reportIcon(m[0]) + '</div>'
+                + '<div><div class="analysis-kpi-value">' + (m[1] === null ? '—' : m[1])
+                + '</div><div class="analysis-kpi-label">' + m[2] + '</div></div></div>';
+        }}).join('');
         root.insertBefore(kpis, root.firstChild);
     }}
     var firstParagraph = Array.from(root.children).find(function(el) {{ return el.tagName === 'P'; }});

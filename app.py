@@ -32734,7 +32734,13 @@ setTimeout(syncHeightTabs, 800);
                     return match.group(1) + (content_icon(key).replace('<span ', '<span class="meta-field-icon" ', 1) if key else '') + match.group(2)
 
                 def render_test(title, content):
-                    content = _r2.sub(r'(<(?:p|li)><strong>)([^<]+)', add_field_icon, content)
+                    content = _r2.sub(r'(<(?:p|li)><strong>[^<]+?)\s*:?</strong>\s*:?\s*', r'\1</strong>', content)
+                    content = _r2.sub(
+                        r'<(p|li)><strong>(Variação[^<]*)</strong></\1>',
+                        r'<\1 class="meta-field-group"><strong>\2</strong></\1>',
+                        content, flags=_r2.IGNORECASE,
+                    )
+                    content = _r2.sub(r'(<(?:p|li)(?: class="meta-field-group")?><strong>)([^<]+)', add_field_icon, content)
                     return (
                         '<article class="meta-test">'
                         f'<h4>{content_icon("target")}{title}</h4>'
@@ -32806,16 +32812,17 @@ setTimeout(syncHeightTabs, 800);
                 '.meta-report-section .meta-test { overflow:hidden; margin:0; border:1px solid #d9e5f2; border-radius:10px; background:#fff; }\n'
                 '.meta-report-section .meta-test + .meta-test { margin-top:12px; }\n'
                 '.meta-report-section .meta-test h4 { display:flex; align-items:center; margin:0; padding:10px 14px; background:#eef5fc; border-bottom:1px solid #dce8f4; color:#173653; font-size:14px; }\n'
-                '.meta-report-section .meta-test-fields { padding:6px 14px; line-height:1.55; }\n'
-                '.meta-report-section .meta-test-fields :is(ul,ol) { display:block; list-style:none; margin:0; padding:0; }\n'
-                '.meta-report-section .meta-test-fields :is(li,p) { display:block; margin:0; padding:8px 0; background:none; border:0; border-radius:0; }\n'
-                '.meta-report-section .meta-test-fields :is(li,p):has(> strong > .meta-field-icon) { padding:12px 0; }\n'
-                '.meta-report-section .meta-test-fields :is(li,p) > strong:has(> .meta-field-icon) { display:block; margin-bottom:4px; color:#173653; }\n'
-                '.meta-report-section .meta-test-fields .meta-field-icon { display:grid !important; place-items:center; width:40px !important; height:40px !important; margin:0 0 8px !important; background:#eef5fc; border-radius:9px; }\n'
+                '.meta-report-section .meta-test-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr)); gap:10px; padding:12px; line-height:1.55; align-items:stretch; }\n'
+                '.meta-report-section .meta-test-fields :is(ul,ol) { display:contents; }\n'
+                '.meta-report-section .meta-test-fields :is(li,p) { display:block; min-width:0; margin:0; padding:14px; background:#f7faff; border:1px solid #dbe7f3; border-radius:10px; overflow-wrap:anywhere; }\n'
+                '.meta-report-section .meta-test-fields :is(li,p) > strong:has(> .meta-field-icon) { display:block; margin-bottom:5px; color:#173653; }\n'
+                '.meta-report-section .meta-test-fields .meta-field-icon { display:grid !important; place-items:center; width:40px !important; height:40px !important; margin:0 0 8px !important; background:#e8f2fc; border-radius:9px; }\n'
                 '.meta-report-section .meta-test-fields .meta-field-icon svg { width:26px; height:26px; }\n'
-                '.meta-report-section .meta-test-fields li + li { border-top:1px solid #edf2f7; }\n'
                 '.meta-report-section .meta-test-fields li::before { content:none; }\n'
-                '.meta-report-section .meta-test-fields > ul:not(:first-child) { padding-left:14px; border-left:2px solid #dbeafe; }\n'
+                '.meta-report-section .meta-test-fields .meta-field-group { grid-column:1/-1; padding:6px 0 0; background:none; border:0; }\n'
+                '.meta-report-section .meta-test-fields .meta-field-group > strong:has(> .meta-field-icon) { display:flex; align-items:center; margin:0; }\n'
+                '.meta-report-section .meta-test-fields .meta-field-group .meta-field-icon { margin:0 8px 0 0 !important; width:28px !important; height:28px !important; }\n'
+                '.meta-report-section .meta-test-fields .meta-field-group .meta-field-icon svg { width:16px; height:16px; }\n'
                 '</style>\n'
             )
             return styles + html if 'meta-report-section' in html else html

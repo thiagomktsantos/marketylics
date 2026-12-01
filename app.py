@@ -32981,7 +32981,8 @@ setTimeout(syncHeightTabs, 800);
                 for ad_id in filter(None, amostra):
                     ids = repetidos.get(ad_id) or []
                     relacionados = (
-                        '<small>Mesma mídia: ' + ', '.join(id_amostra(aid) for aid in ids) + '</small>'
+                        '<small class="meta-sample-duplicates"><strong>Duplicados agrupados (fora da contagem):</strong> '
+                        + ', '.join(id_amostra(aid) for aid in ids) + '</small>'
                         if ids else ''
                     )
                     anuncio = por_id.get(str(ad_id)) or {}
@@ -32997,7 +32998,10 @@ setTimeout(syncHeightTabs, 800);
                         tipo = 'Imagens'
                     else:
                         tipo = 'Outros formatos'
-                    por_tipo[tipo].append(f'<li><strong>{id_amostra(ad_id)}</strong>{relacionados}</li>')
+                    por_tipo[tipo].append(
+                        f'<li><span class="meta-sample-role">Criativo único incluído na análise</span>'
+                        f'<strong>{id_amostra(ad_id)}</strong>{relacionados}</li>'
+                    )
                 grupos_html = ''.join(
                     f'<section class="meta-sample-group"><h5>{tipo} <span>{len(itens)}</span></h5>'
                     + '<ul>' + ''.join(itens) + '</ul></section>'
@@ -33005,9 +33009,17 @@ setTimeout(syncHeightTabs, 800);
                 )
                 total_amostra = sum(map(len, por_tipo.values()))
                 if grupos_html:
+                    total_repetidos = sum(len(ids) for ids in repetidos.values())
                     lista_amostra = (
-                        f'<details class="meta-sample-list" data-count="{total_amostra}"><summary>Anúncios analisados ({total_amostra})</summary>'
-                        + (f'<small>{sum(map(len, repetidos.values()))} anúncios com mídia repetida, agrupados fora do limite.</small>' if repetidos else '')
+                        f'<details class="meta-sample-list" data-count="{total_amostra}">'
+                        f'<summary>Criativos únicos incluídos na análise: {total_amostra}</summary>'
+                        + (
+                            '<div class="meta-sample-explainer">'
+                            f'<strong>{total_repetidos} anúncios adicionais com mídia repetida</strong> foram agrupados abaixo '
+                            'e não entram na contagem de criativos únicos.'
+                            '</div>' if repetidos else
+                            '<div class="meta-sample-explainer">Não foram identificados anúncios com mídia repetida nesta amostra.</div>'
+                        )
                         + '<div class="meta-sample-groups">' + grupos_html + '</div></details>'
                     )
             if registro.get('tipo') == 'anuncio_ind' and amostra and amostra[0]:
@@ -33139,7 +33151,10 @@ setTimeout(syncHeightTabs, 800);
                 '.meta-individual-results .sec-content { padding:10px 0 0; } .meta-individual-results .meta-illustrated-finding { display:block; } .meta-individual-results .meta-illustrated-finding > span:first-child { display:none !important; }\n'
                 '.meta-sample-list { margin:12px 0; padding:10px 14px; border:1px solid #dce6ef; border-radius:10px; background:#f8fafc; color:#173653; }\n'
                 '.meta-sample-list summary { cursor:pointer; font-weight:700; } .meta-sample-list ul { margin:8px 0 0; padding-left:20px; }\n'
-                '.meta-sample-list li { padding:3px 0; overflow-wrap:anywhere; } .meta-sample-list small { display:block; color:#475569; }\n'
+                '.meta-sample-list li { padding:8px 10px; overflow-wrap:anywhere; } .meta-sample-list small { display:block; color:#475569; }\n'
+                '.meta-sample-explainer { margin-top:10px; padding:10px 12px; border-left:4px solid #3b82f6; border-radius:6px; background:#eaf3ff; color:#1e3a5f; line-height:1.5; }\n'
+                '.meta-sample-role { display:block; margin-bottom:4px; color:#526b84; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.03em; }\n'
+                '.meta-sample-duplicates { margin-top:7px; padding:7px 9px; border-radius:6px; background:#fff4e5; color:#754c12 !important; line-height:1.5; }\n'
                 '.meta-sample-list li + li { border-top:1px solid #dce6ef; }\n'
                 '.meta-sample-list.is-linked { margin-top:0; } .meta-sample-list.is-linked > summary { display:none; } .meta-sample-list.is-linked:not([open]) { display:none; }\n'
                 '.meta-analysis-total button { flex:0 0 30px; width:30px; height:30px; margin-left:auto; padding:6px; display:grid; place-items:center; border:1px solid #dce6ef; border-radius:7px; background:#fff; color:#245b91; cursor:pointer; }\n'

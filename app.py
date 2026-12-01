@@ -21783,7 +21783,7 @@ body {{ padding-bottom: 8px; }}
     align-items: center;
     gap: 7px;
     padding: 16px 18px 14px;
-    background: linear-gradient(180deg,#f5f8fc 0%,#e9eff6 100%);
+    background: linear-gradient(180deg,#e0e9f3 0%,#c8d8e8 100%);
 }}
 .avatar {{
     width: 40px; height: 40px; border: 0; border-radius: 50%;
@@ -21791,7 +21791,7 @@ body {{ padding-bottom: 8px; }}
     font-size: 14px; font-weight: 700; color: #374151; background: #fff; flex-shrink: 0;
 }}
 .avatar img {{ width: 24px; height: 24px; object-fit: contain; }}
-.name {{ font-size: 15px; font-weight: 800; color: #173653; text-transform: uppercase; letter-spacing: 0.8px; overflow-wrap: anywhere; }}
+.name {{ font-size: 13px; font-weight: 800; color: #173653; text-transform: uppercase; letter-spacing: 0.8px; overflow-wrap: anywhere; }}
 .divider {{ height: 1px; background: #d7e0ea; }}
 .card-body {{
     padding: 14px 20px 18px;
@@ -29111,8 +29111,9 @@ html, body {{ background: transparent; overflow: hidden; height: 100%; }}
                 import datetime as _dt_ads_h
                 resumo_ads_h = "\n\n".join([
                     f"Empresa: {empresa}\nAnúncios:\n" + "\n".join([
-                        f"  - {ad.get('titulo','')}: {ad.get('descricao','')[:120]}"
-                        for ad in ads[:8]
+                        f"  - Anúncio {i}: Título={(ad.get('title') or ad.get('titulo') or '—')[:80]} | "
+                        f"Copy={(ad.get('body') or ad.get('descricao') or '—')[:120]} | CTA={ad.get('cta') or '—'}"
+                        for i, ad in enumerate(ads[:8], 1)
                     ])
                     for empresa, ads in st.session_state.ads_cache.items()
                 ])
@@ -29124,23 +29125,14 @@ Compare os anúncios das empresas abaixo e faça uma análise comparativa estrat
 
 {resumo_ads_h}
 
-Responda com:
-### Visão Geral Comparativa
-Comparação resumida das empresas em termos de estratégia de anúncios.
-
-### Quem se Destaca e Por Quê
-Destaque a empresa com melhor estratégia e explique os motivos.
-
-### Pontos Fortes de Cada Empresa
-Para cada empresa, 1-2 pontos fortes nos anúncios.
-
-### Oportunidades Identificadas
-2-3 oportunidades estratégicas para as empresas com menor desempenho.
-
-### Recomendações Finais
-3 ações concretas para melhorar a performance geral dos anúncios.
-
-Seja direto, objetivo e baseado nos dados fornecidos.
+Responda em até 180 palavras com três seções Markdown:
+### Diagnóstico comparativo
+Em duas frases, destaque a diferença mais relevante entre as empresas na amostra e por quê.
+### Evidências
+Até dois exemplos observados, citando a empresa e um trecho do anúncio ou seu número na amostra.
+### Próximos testes
+Até duas ações em ordem de prioridade. Para cada uma, inclua um exemplo proposto de título, CTA ou criativo, pronto para testar.
+Use apenas os dados fornecidos para sustentar o diagnóstico. Não deduza desempenho, investimento ou conversões.
 """)
                     st.session_state.ads_analises_salvas = st.session_state.get("ads_analises_salvas", [])
                     st.session_state.ads_analises_salvas.append({
@@ -30733,13 +30725,14 @@ Abaixo estão as imagens reais dos criativos e as transcrições dos vídeos (qu
 
                         parts.append("""
 ---
-### 🎨 Estilo Visual e Mix de Formatos
-### ✍️ Tom de Voz e Principais Mensagens
-### 📣 Padrão de CTAs
-### ⏱️ Tempo de Veiculação e Impressões
-### ✅ Pontos Fortes (3 pontos)
-### ⚠️ O que Melhorar (2 pontos)
-### 💡 Recomendações Práticas (3 ações concretas)""")
+Responda em até 160 palavras, com três seções Markdown:
+### Diagnóstico
+Duas frases sobre o padrão mais relevante de mensagem, criativo ou formato.
+### Evidência
+Um exemplo observado, com o número do anúncio e um trecho da copy, CTA ou detalhe disponível do criativo.
+### Prioridades de teste
+Até duas ações em ordem de prioridade. Cada ação deve trazer um exemplo proposto de copy, CTA ou criativo pronto para testar.
+Use apenas os dados da amostra e não estime investimento, alcance ou desempenho ausentes.""")
 
                         gemini_parts = []
                         for p in parts:
@@ -30797,8 +30790,8 @@ Abaixo estão as imagens reais dos criativos e as transcrições dos vídeos (qu
                     st.session_state[chave_ia_geral] = "Configure GEMINI_API_KEY nos secrets."
                 else:
                     resumo = "\n".join([
-                        f"- [{a['formato']}] Título: {_truncar(a.get('title',''),60) or '—'} | Copy: {_truncar(a.get('body',''),100) or '—'}"
-                        for a in ads_list[:15]
+                        f"- Anúncio {i} [{a['formato']}] Título: {_truncar(a.get('title',''),60) or '—'} | Copy: {_truncar(a.get('body',''),100) or '—'}"
+                        for i, a in enumerate(ads_list[:15], 1)
                     ])
                     n_vid = sum(1 for a in ads_list if "Vídeo" in a["formato"])
                     n_img = sum(1 for a in ads_list if "Imagem" in a["formato"])
@@ -30808,7 +30801,7 @@ Abaixo estão as imagens reais dos criativos e as transcrições dos vídeos (qu
                     _render_modal_redes_ia("gerando", f"Estratégia — {nome}", 40, _ph_ads)
                     try:
                         resp = gerar_com_ia(f"""Você é especialista em mídia paga e marketing digital.
-Analise os anúncios de "{nome}" e gere um relatório estratégico completo em português.
+Analise os anúncios de "{nome}" e gere um diagnóstico estratégico conciso em português.
 
 Empresa: {nome} | Total: {len(ads_list)} | {n_img} imagens | {n_vid} vídeos | {n_car} carrosseis | {n_dyn} dinâmicos
 
@@ -30816,12 +30809,14 @@ Amostra dos anúncios:
 {resumo}
 
 ---
-### 🎯 Estratégia de Mídia
-### ✍️ Padrões de Copy e Mensagem
-### 🎨 Análise de Formatos
-### 📊 Estimativa de Investimento e Alcance
-### ⚠️ Pontos de Atenção
-### 💡 Oportunidades Competitivas (3 ações concretas)""")
+Responda em até 160 palavras, com três seções Markdown:
+### Diagnóstico
+Duas frases sobre o padrão mais relevante de mensagem, criativo ou formato.
+### Evidência
+Um exemplo observado, com o número do anúncio e um trecho da copy, CTA ou detalhe disponível do criativo.
+### Prioridades de teste
+Até duas ações em ordem de prioridade. Cada ação deve trazer um exemplo proposto de copy, CTA ou criativo pronto para testar.
+Use apenas os dados da amostra e não estime investimento, alcance ou desempenho ausentes.""")
                         st.session_state[chave_ia_geral] = resp.text
                         import datetime as _dt_ads
                         st.session_state.ads_analises_salvas = [
@@ -31129,11 +31124,14 @@ Título: {ad_ind.get('title','') or '—'}
 CTA: {ad_ind.get('cta','') or '—'}
 Transcrição do áudio do vídeo (quando o anúncio é em vídeo): {_truncar(_transcricao_ind, 800) if _transcricao_ind else '—'}
 
-### 🎯 Objetivo do Anúncio
-### ✍️ Análise do Copy
-### 🎨 Análise do Criativo
-### 📊 Desempenho Estimado
-### 💡 Sugestões de Melhoria (2 ações concretas)""")
+Responda em até 110 palavras, com três seções Markdown:
+### Diagnóstico
+Em uma ou duas frases, explique o objetivo provável e a melhoria de maior impacto.
+### Evidência
+Cite um trecho real do título, texto, CTA ou transcrição que sustente o diagnóstico.
+### Exemplo para testar
+Escreva uma alternativa concreta de título, copy ou CTA e diga o que ela melhora.
+Use somente os dados fornecidos como evidência. Não invente métricas ou detalhes visuais.""")
                             texto_relatorio_ind = resp_ind.text
                             if _vids_ind and not _transcricao_ind:
                                 if _migracao_em_andamento_ind:
@@ -32375,8 +32373,9 @@ setTimeout(syncHeight, 200); setTimeout(syncHeight, 600); setTimeout(syncHeight,
                 import datetime as _dt_ads
                 resumo_ads = "\n\n".join([
                     f"Empresa: {empresa}\nAnúncios:\n" + "\n".join([
-                        f"  - {ad.get('titulo','')}: {ad.get('descricao','')[:120]}"
-                        for ad in ads[:8]
+                        f"  - Anúncio {i}: Título={(ad.get('title') or ad.get('titulo') or '—')[:80]} | "
+                        f"Copy={(ad.get('body') or ad.get('descricao') or '—')[:120]} | CTA={ad.get('cta') or '—'}"
+                        for i, ad in enumerate(ads[:8], 1)
                     ])
                     for empresa, ads in st.session_state.ads_cache.items()
                 ])
@@ -32388,23 +32387,14 @@ Compare os anúncios das empresas abaixo e faça uma análise comparativa estrat
  
 {resumo_ads}
  
-Responda com:
-### Visão Geral Comparativa
-Comparação resumida das empresas em termos de estratégia de anúncios.
- 
-### Quem se Destaca e Por Quê
-Destaque a empresa com melhor estratégia e explique os motivos.
- 
-### Pontos Fortes de Cada Empresa
-Para cada empresa, 1-2 pontos fortes nos anúncios.
- 
-### Oportunidades Identificadas
-2-3 oportunidades estratégicas para as empresas com menor desempenho.
- 
-### Recomendações Finais
-3 ações concretas para melhorar a performance geral dos anúncios.
- 
-Seja direto, objetivo e baseado nos dados fornecidos.
+Responda em até 180 palavras com três seções Markdown:
+### Diagnóstico comparativo
+Em duas frases, destaque a diferença mais relevante entre as empresas na amostra e por quê.
+### Evidências
+Até dois exemplos observados, citando a empresa e um trecho do anúncio ou seu número na amostra.
+### Próximos testes
+Até duas ações em ordem de prioridade. Para cada uma, inclua um exemplo proposto de título, CTA ou criativo, pronto para testar.
+Use apenas os dados fornecidos para sustentar o diagnóstico. Não deduza desempenho, investimento ou conversões.
 """)
                     import datetime as _dt_ads2
                     st.session_state.ads_analises_salvas = st.session_state.get("ads_analises_salvas", [])
@@ -33068,13 +33058,13 @@ body { padding-bottom:8px; }
 .sec-content { font-size:clamp(13px,.66vw,17px); line-height:1.68; }
 .sec-content > p { max-width:112ch; }
 .ebook-grid {
-    grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr));
+    grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));
     gap:14px; margin-top:18px;
 }
 .ebook-card {
-    display:grid; grid-template-columns:180px minmax(0,1fr);
+    display:grid; grid-template-columns:108px minmax(0,1fr);
     --card-accent:#2f80ed;
-    min-height:132px; padding:0; border-color:var(--card-accent);
+    min-height:88px; padding:0; border-color:var(--card-accent);
 }
 .ebook-card::after { display:none !important; }
 .ebook-card-head {
@@ -33083,8 +33073,8 @@ body { padding-bottom:8px; }
     background:#2f80ed; border-right:0; border-bottom:0;
     border-radius:11px 0 0 11px;
 }
-.ebook-card-icon { align-self:auto; width:64px; height:64px; border-radius:0; color:#fff !important; background:transparent !important; }
-.ebook-card-icon svg { width:44px; height:44px; stroke-width:1.8; }
+.ebook-card-icon { align-self:auto; width:36px; height:36px; border-radius:0; color:#fff !important; background:transparent !important; }
+.ebook-card-icon svg { width:28px; height:28px; stroke-width:1.8; }
 .ebook-card-kicker {
     display:flex; align-items:center; justify-content:center; width:100%; max-width:100%;
     color:#fff !important; background:transparent; border-radius:0;

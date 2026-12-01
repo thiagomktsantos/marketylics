@@ -32784,6 +32784,29 @@ setTimeout(syncHeightTabs, 800);
                     return '#475569'
                 return '#475569'
  
+            registro = analise or {}
+            empresa = registro.get('empresa')
+            empresas = [empresa] if empresa else registro.get('empresas') or []
+            por_id = {
+                str(ad['id']): ad for nome in empresas
+                for ad in ((ads_cache or {}).get(nome) or {}).get('data', [])
+                if ad.get('id')
+            }
+
+            def botao_id(aid, ad):
+                escape = html_module.escape
+                urls = [*(ad.get('images_b64') or []), *(ad.get('images') or [])]
+                urls = [u for u in urls if isinstance(u, str) and
+                        u.startswith(('https://', 'http://', 'data:image/'))]
+                url = next((u for u in urls if R2_PUBLIC_BASE and
+                            u.startswith(R2_PUBLIC_BASE.rstrip('/') + '/')), urls[0] if urls else '')
+                descricao = str(ad.get('title') or ad.get('body') or '')[:160]
+                return (
+                    f'<button type="button" class="meta-ad-citation" data-ad-id="{escape(aid)}" '
+                    f'data-creative="{escape(url)}" data-caption="{escape(descricao)}"><span class="meta-ad-citation-icon" aria-hidden="true">{ICON_SVG_ADS["search"]}</span>'
+                    f'<span class="meta-ad-citation-id">{escape(aid)}</span></button>'
+                )
+
             def _wrap_section_ads(html_str):
                 import re as _r2
  
@@ -32816,21 +32839,12 @@ setTimeout(syncHeightTabs, 800);
                     return match.group(1) + (content_icon(key).replace('<span ', '<span class="meta-field-icon" ', 1) if key else '') + match.group(2)
 
                 def vincular_citacoes(content):
-                    registro = analise or {}
-                    empresa = registro.get('empresa')
-                    empresas = [empresa] if empresa else registro.get('empresas') or []
-                    por_id = {
-                        str(ad['id']): ad for nome in empresas
-                        for ad in ((ads_cache or {}).get(nome) or {}).get('data', [])
-                        if ad.get('id')
-                    }
                     amostra = registro.get('amostra_ad_ids') or []
                     prefixo = r'(?:an[úu]ncios?|ads?)\s*(?:n[º°.]?\s*)?'
                     referencia = _r2.compile(
                         rf'\b{prefixo}(#?\d+(?:[ \t]*(?:,|;|e)[ \t]*(?:{prefixo})?#?\d+)*)',
                         _r2.I,
                     )
-                    escape = html_module.escape
 
                     def formatar(match):
                         numeros = [int(n) for n in _r2.findall(r'\d+', match[1])]
@@ -32842,17 +32856,7 @@ setTimeout(syncHeightTabs, 800);
                             if not ad:
                                 rotulos.append(label)
                                 continue
-                            urls = [*(ad.get('images_b64') or []), *(ad.get('images') or [])]
-                            urls = [u for u in urls if isinstance(u, str) and
-                                    u.startswith(('https://', 'http://', 'data:image/'))]
-                            url = next((u for u in urls if R2_PUBLIC_BASE and
-                                        u.startswith(R2_PUBLIC_BASE.rstrip('/') + '/')), urls[0] if urls else '')
-                            descricao = str(ad.get('title') or ad.get('body') or '')[:160]
-                            rotulos.append(
-                                f'<button type="button" class="meta-ad-citation" data-ad-id="{escape(aid)}" '
-                                f'data-creative="{escape(url)}" data-caption="{escape(descricao)}"><span class="meta-ad-citation-icon" aria-hidden="true">{ICON_SVG_ADS["search"]}</span>'
-                                f'<span class="meta-ad-citation-id">{escape(aid)}</span></button>'
-                            )
+                            rotulos.append(botao_id(aid, ad))
                         return ', '.join(rotulos[:-1]) + (' e ' if len(rotulos) > 1 else '') + rotulos[-1]
 
                     fragments = _r2.split(r'(<[^>]+>)', content)
@@ -32943,19 +32947,40 @@ setTimeout(syncHeightTabs, 800);
             lista_amostra = ''
             if registro.get('tipo') in ('anuncio_completo', 'estrategia') and amostra:
                 repetidos = registro.get('amostra_midias_repetidas') or {}
-                itens = []
+                por_tipo = {"Imagens": [], "Vídeos": [], "Carrosséis": [], "Outros formatos": []}
+                def id_amostra(aid):
+                    aid = str(aid)
+                    anuncio = por_id.get(aid)
+                    return botao_id(aid, anuncio) if anuncio else html_module.escape(aid)
+
                 for ad_id in filter(None, amostra):
                     ids = repetidos.get(ad_id) or []
                     relacionados = (
-                        '<small>Mesma mídia: ' + ', '.join(html_module.escape(str(aid)) for aid in ids) + '</small>'
+                        '<small>Mesma mídia: ' + ', '.join(id_amostra(aid) for aid in ids) + '</small>'
                         if ids else ''
                     )
-                    itens.append(f'<li><strong>{html_module.escape(str(ad_id))}</strong>{relacionados}</li>')
-                if itens:
+                    anuncio = por_id.get(str(ad_id)) or {}
+                    formato = str(anuncio.get('formato') or '').casefold()
+                    if 'carrossel' in formato or anuncio.get('carousel_images'):
+                        tipo = 'Carrosséis'
+                    elif 'vídeo' in formato or 'video' in formato or anuncio.get('videos'):
+                        tipo = 'Vídeos'
+                    elif 'imagem' in formato or anuncio.get('images') or anuncio.get('images_b64'):
+                        tipo = 'Imagens'
+                    else:
+                        tipo = 'Outros formatos'
+                    por_tipo[tipo].append(f'<li><strong>{id_amostra(ad_id)}</strong>{relacionados}</li>')
+                grupos_html = ''.join(
+                    f'<section class="meta-sample-group"><h5>{tipo} <span>{len(itens)}</span></h5>'
+                    + '<ul>' + ''.join(itens) + '</ul></section>'
+                    for tipo, itens in por_tipo.items() if itens
+                )
+                total_amostra = sum(map(len, por_tipo.values()))
+                if grupos_html:
                     lista_amostra = (
-                        f'<details class="meta-sample-list"><summary>Anúncios analisados ({len(itens)})</summary>'
+                        f'<details class="meta-sample-list" data-count="{total_amostra}"><summary>Anúncios analisados ({total_amostra})</summary>'
                         + (f'<small>{sum(map(len, repetidos.values()))} anúncios com mídia repetida, agrupados fora do limite.</small>' if repetidos else '')
-                        + '<ul>' + ''.join(itens) + '</ul></details>'
+                        + '<div class="meta-sample-groups">' + grupos_html + '</div></details>'
                     )
             if registro.get('tipo') == 'anuncio_ind' and amostra and amostra[0]:
                 aid = str(amostra[0])
@@ -33087,6 +33112,17 @@ setTimeout(syncHeightTabs, 800);
                 '.meta-sample-list { margin:12px 0; padding:10px 14px; border:1px solid #dce6ef; border-radius:10px; background:#f8fafc; color:#173653; }\n'
                 '.meta-sample-list summary { cursor:pointer; font-weight:700; } .meta-sample-list ul { margin:8px 0 0; padding-left:20px; }\n'
                 '.meta-sample-list li { padding:3px 0; overflow-wrap:anywhere; } .meta-sample-list small { display:block; color:#475569; }\n'
+                '.meta-sample-list li + li { border-top:1px solid #dce6ef; }\n'
+                '.meta-sample-list.is-linked { margin-top:-8px; } .meta-sample-list.is-linked > summary { display:none; }\n'
+                '.meta-analysis-total button { margin-left:auto; padding:6px; display:grid; place-items:center; border:0; border-radius:6px; background:#fff; color:#245b91; cursor:pointer; }\n'
+                '.meta-analysis-total button svg { width:14px; height:14px; transition:transform .15s; } .meta-analysis-total button[aria-expanded="true"] svg { transform:rotate(180deg); }\n'
+                '.meta-analysis-total button:hover { background:#eff6ff; }\n'
+                '#smb_ads .analysis-kpis { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); border:1px solid #dce6ef; border-radius:10px; overflow:hidden; margin-bottom:14px; } #smb_ads .analysis-kpi { display:flex; align-items:center; gap:8px; padding:10px; border-right:1px solid #dce6ef; } #smb_ads .meta-analysis-total { background:#e0edf9; } #smb_ads .analysis-kpi-icon svg { display:block; width:18px; height:18px; } @media(max-width:650px) { #smb_ads .analysis-kpis { grid-template-columns:repeat(2,minmax(0,1fr)); } }\n'
+                '.meta-sample-groups { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr)); gap:12px; margin-top:8px; }\n'
+                '.meta-sample-group { border:1px solid #dce6ef; border-radius:8px; background:#fff; min-width:0; }\n'
+                '.meta-sample-group h5 { margin:0; padding:8px 10px; background:#edf4fb; border-bottom:1px solid #dce6ef; font-size:13px; }\n'
+                '.meta-sample-group h5 span { margin-left:4px; color:#526b84; } .meta-sample-group ul { list-style:none; margin:0; padding:0; } .meta-sample-group li { padding:6px 10px; }\n'
+                '.meta-sample-group li:hover { background:#f6faff; }\n'
                 '</style>\n'
             )
             # Localiza somente o texto visível, sem alterar URLs, atributos ou a identificação do criativo.
@@ -33584,69 +33620,86 @@ var RELS     = {relatorios_ads_json};
 var RELS_RAW = {relatorios_raw_json};
 var ACTIVE_TYPE = { _json_analises.dumps(subtab_ads_ativa, ensure_ascii=False) };
 
+function reportIcon(name) {{
+    var paths = {{
+        megaphone:'<path d="m3 11 18-5v12L3 14v-3Z"/><path d="M11.6 16.1 13 21H8l-1.2-6"/>',
+        image:'<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9" r="1.5"/><path d="m21 15-5-5L5 20"/>',
+        play:'<path d="m8 5 11 7-11 7V5Z"/>',
+        layers:'<path d="m12 2 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5"/><path d="m3 17 9 5 9-5"/>',
+        target:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/>',
+        users:'<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
+        eye:'<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
+        link:'<path d="M10 13a5 5 0 0 0 7.5.5l2-2a5 5 0 0 0-7-7l-1.1 1.1"/><path d="M14 11a5 5 0 0 0-7.5-.5l-2 2a5 5 0 0 0 7 7l1.1-1.1"/>',
+        quote:'<path d="M3 21c3 0 7-1 7-8V5H4v8h4c0 4-2 5-5 5v3Z"/><path d="M14 21c3 0 7-1 7-8V5h-6v8h4c0 4-2 5-5 5v3Z"/>',
+        book:'<path d="M2 4h6a4 4 0 0 1 4 4v12a3 3 0 0 0-3-3H2V4Z"/><path d="M22 4h-6a4 4 0 0 0-4 4v12a3 3 0 0 1 3-3h7V4Z"/>',
+        mic:'<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5M8 22h8"/>',
+        captions:'<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M9 10H6a2 2 0 0 0 0 4h3M18 10h-3a2 2 0 0 0 0 4h3"/>',
+        compass:'<circle cx="12" cy="12" r="9"/><path d="m16 8-2.5 5.5L8 16l2.5-5.5L16 8Z"/>',
+        funnel:'<path d="M3 4h18l-7 8v6l-4 2v-8L3 4Z"/>',
+        shield:'<path d="M12 3 20 6v6c0 5-3.4 8-8 9-4.6-1-8-4-8-9V6l8-3Z"/><path d="m9 12 2 2 4-4"/>',
+        message:'<path d="M21 15a4 4 0 0 1-4 4H8l-5 3 1.5-5A7 7 0 0 1 3 13V8a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4v7Z"/>',
+        palette:'<path d="M12 3a9 9 0 1 0 0 18h1.5a2 2 0 0 0 0-4H12a2 2 0 0 1 0-4h4a5 5 0 0 0 0-10h-4Z"/><circle cx="7.5" cy="10" r=".8"/><circle cx="9" cy="6.5" r=".8"/><circle cx="14" cy="6.5" r=".8"/>',
+        dollar:'<circle cx="12" cy="12" r="9"/><path d="M16 8.5c-.8-1-2-1.5-4-1.5-2.2 0-3.5 1-3.5 2.5S10 12 12 12s3.5 1 3.5 2.5S14.2 17 12 17c-2 0-3.2-.5-4-1.5M12 5v14"/>',
+        reach:'<circle cx="12" cy="12" r="2"/><path d="M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.5 5.5a9 9 0 0 0 0 13M18.5 5.5a9 9 0 0 1 0 13"/>',
+        alert:'<path d="M12 3 2.5 20h19L12 3Z"/><path d="M12 9v5M12 17h.01"/>',
+        automation:'<path d="M4 7h11M4 17h11M18 4l3 3-3 3M18 14l3 3-3 3"/><circle cx="7" cy="7" r="2"/><circle cx="12" cy="17" r="2"/>',
+        calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/>',
+        chart:'<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+        star:'<path d="m12 3 2.7 5.5 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1-4.4-4.3 6.1-.9L12 3Z"/>',
+        spark:'<path d="m12 3 1.2 4.8L18 9l-4.8 1.2L12 15l-1.2-4.8L6 9l4.8-1.2L12 3Z"/><path d="m19 15 .6 2.4L22 18l-2.4.6L19 21l-.6-2.4L16 18l2.4-.6L19 15Z"/>'
+    }};
+    return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (paths[name] || paths.spark) + '</svg>';
+}}
+
+function renderMetaAnalysisCounts(root) {{
+    var text = root.textContent || '';
+    var sampleList = root.querySelector('.meta-sample-list');
+    var scope = root.querySelector('.meta-analysis-scope');
+    var scopeText = scope ? scope.textContent : '';
+    var sample = scopeText.match(/Base da análise:\s*(\d+)\s+(?:an[úu]ncios?\\b|de\s+\d+\s+an[úu]ncios?\\b)/i);
+    var formatsText = sample ? scopeText : text;
+    var imageMatch = formatsText.match(/\\b(\d+)\s+ima(?:gem|gens)\\b/i);
+    var videoMatch = formatsText.match(/\\b(\d+)\s+v[íi]deos?\\b/i);
+    var carouselMatch = formatsText.match(/\\b(\d+)\s+carross[ée](?:l|is)\\b/i);
+    if (sampleList || sample || (imageMatch && videoMatch)) {{
+        var total = sampleList ? Number(sampleList.dataset.count) : (sample ? Number(sample[1]) : null);
+        var metrics = [
+            ['megaphone', total, 'Anúncios', true],
+            ['image', imageMatch ? Number(imageMatch[1]) : null, 'Imagens'],
+            ['play', videoMatch ? Number(videoMatch[1]) : null, 'Vídeos'],
+            ['layers', carouselMatch ? Number(carouselMatch[1]) : null, 'Carrosséis']
+        ];
+        var kpis = root.ownerDocument.createElement('div');
+        kpis.className = 'analysis-kpis';
+        kpis.innerHTML = metrics.map(function(m) {{
+            return '<div class="analysis-kpi' + (m[3] ? ' meta-analysis-total' : '') + '">'
+                + '<div class="analysis-kpi-icon">' + reportIcon(m[0]) + '</div>'
+                + '<div><div class="analysis-kpi-value">' + (m[1] === null ? '—' : m[1])
+                + '</div><div class="analysis-kpi-label">' + m[2] + '</div></div></div>';
+        }}).join('');
+        root.insertBefore(kpis, root.firstChild);
+        if (sampleList) {{
+            kpis.after(sampleList);
+            sampleList.classList.add('is-linked');
+            var toggle = root.ownerDocument.createElement('button');
+            toggle.type = 'button';
+            toggle.setAttribute('aria-expanded', 'false');
+            toggle.setAttribute('aria-label', 'Mostrar anúncios analisados');
+            toggle.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
+            kpis.querySelector('.meta-analysis-total').appendChild(toggle);
+            toggle.addEventListener('click', function() {{
+                sampleList.open = !sampleList.open;
+                toggle.setAttribute('aria-expanded', String(sampleList.open));
+                toggle.setAttribute('aria-label', (sampleList.open ? 'Ocultar' : 'Mostrar') + ' anúncios analisados');
+                if (root.ownerDocument === document) setTimeout(syncH, 0);
+            }});
+        }}
+    }}
+}}
+
 function enhanceAdsReport(root) {{
     if (!root || root.dataset.enhanced === '1') return;
     root.dataset.enhanced = '1';
-    function reportIcon(name) {{
-        var paths = {{
-            megaphone:'<path d="m3 11 18-5v12L3 14v-3Z"/><path d="M11.6 16.1 13 21H8l-1.2-6"/>',
-            image:'<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9" r="1.5"/><path d="m21 15-5-5L5 20"/>',
-            play:'<path d="m8 5 11 7-11 7V5Z"/>',
-            layers:'<path d="m12 2 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5"/><path d="m3 17 9 5 9-5"/>',
-            target:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/>',
-            users:'<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
-            eye:'<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
-            link:'<path d="M10 13a5 5 0 0 0 7.5.5l2-2a5 5 0 0 0-7-7l-1.1 1.1"/><path d="M14 11a5 5 0 0 0-7.5-.5l-2 2a5 5 0 0 0 7 7l1.1-1.1"/>',
-            quote:'<path d="M3 21c3 0 7-1 7-8V5H4v8h4c0 4-2 5-5 5v3Z"/><path d="M14 21c3 0 7-1 7-8V5h-6v8h4c0 4-2 5-5 5v3Z"/>',
-            book:'<path d="M2 4h6a4 4 0 0 1 4 4v12a3 3 0 0 0-3-3H2V4Z"/><path d="M22 4h-6a4 4 0 0 0-4 4v12a3 3 0 0 1 3-3h7V4Z"/>',
-            mic:'<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5M8 22h8"/>',
-            captions:'<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M9 10H6a2 2 0 0 0 0 4h3M18 10h-3a2 2 0 0 0 0 4h3"/>',
-            compass:'<circle cx="12" cy="12" r="9"/><path d="m16 8-2.5 5.5L8 16l2.5-5.5L16 8Z"/>',
-            funnel:'<path d="M3 4h18l-7 8v6l-4 2v-8L3 4Z"/>',
-            shield:'<path d="M12 3 20 6v6c0 5-3.4 8-8 9-4.6-1-8-4-8-9V6l8-3Z"/><path d="m9 12 2 2 4-4"/>',
-            message:'<path d="M21 15a4 4 0 0 1-4 4H8l-5 3 1.5-5A7 7 0 0 1 3 13V8a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4v7Z"/>',
-            palette:'<path d="M12 3a9 9 0 1 0 0 18h1.5a2 2 0 0 0 0-4H12a2 2 0 0 1 0-4h4a5 5 0 0 0 0-10h-4Z"/><circle cx="7.5" cy="10" r=".8"/><circle cx="9" cy="6.5" r=".8"/><circle cx="14" cy="6.5" r=".8"/>',
-            dollar:'<circle cx="12" cy="12" r="9"/><path d="M16 8.5c-.8-1-2-1.5-4-1.5-2.2 0-3.5 1-3.5 2.5S10 12 12 12s3.5 1 3.5 2.5S14.2 17 12 17c-2 0-3.2-.5-4-1.5M12 5v14"/>',
-            reach:'<circle cx="12" cy="12" r="2"/><path d="M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.5 5.5a9 9 0 0 0 0 13M18.5 5.5a9 9 0 0 1 0 13"/>',
-            alert:'<path d="M12 3 2.5 20h19L12 3Z"/><path d="M12 9v5M12 17h.01"/>',
-            automation:'<path d="M4 7h11M4 17h11M18 4l3 3-3 3M18 14l3 3-3 3"/><circle cx="7" cy="7" r="2"/><circle cx="12" cy="17" r="2"/>',
-            calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/>',
-            chart:'<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
-            star:'<path d="m12 3 2.7 5.5 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1-4.4-4.3 6.1-.9L12 3Z"/>',
-            spark:'<path d="m12 3 1.2 4.8L18 9l-4.8 1.2L12 15l-1.2-4.8L6 9l4.8-1.2L12 3Z"/><path d="m19 15 .6 2.4L22 18l-2.4.6L19 21l-.6-2.4L16 18l2.4-.6L19 15Z"/>'
-        }};
-        return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (paths[name] || paths.spark) + '</svg>';
-    }}
-    function reportIcon(name) {{
-        var paths = {{
-            megaphone:'<path d="m3 11 18-5v12L3 14v-3Z"/><path d="M11.6 16.1 13 21H8l-1.2-6"/>',
-            image:'<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9" r="1.5"/><path d="m21 15-5-5L5 20"/>',
-            play:'<path d="m8 5 11 7-11 7V5Z"/>',
-            layers:'<path d="m12 2 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5"/><path d="m3 17 9 5 9-5"/>',
-            target:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/>',
-            users:'<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
-            eye:'<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
-            link:'<path d="M10 13a5 5 0 0 0 7.5.5l2-2a5 5 0 0 0-7-7l-1.1 1.1"/><path d="M14 11a5 5 0 0 0-7.5-.5l-2 2a5 5 0 0 0 7 7l1.1-1.1"/>',
-            quote:'<path d="M3 21c3 0 7-1 7-8V5H4v8h4c0 4-2 5-5 5v3Z"/><path d="M14 21c3 0 7-1 7-8V5h-6v8h4c0 4-2 5-5 5v3Z"/>',
-            book:'<path d="M2 4h6a4 4 0 0 1 4 4v12a3 3 0 0 0-3-3H2V4Z"/><path d="M22 4h-6a4 4 0 0 0-4 4v12a3 3 0 0 1 3-3h7V4Z"/>',
-            mic:'<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5M8 22h8"/>',
-            captions:'<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M9 10H6a2 2 0 0 0 0 4h3M18 10h-3a2 2 0 0 0 0 4h3"/>',
-            compass:'<circle cx="12" cy="12" r="9"/><path d="m16 8-2.5 5.5L8 16l2.5-5.5L16 8Z"/>',
-            funnel:'<path d="M3 4h18l-7 8v6l-4 2v-8L3 4Z"/>',
-            shield:'<path d="M12 3 20 6v6c0 5-3.4 8-8 9-4.6-1-8-4-8-9V6l8-3Z"/><path d="m9 12 2 2 4-4"/>',
-            message:'<path d="M21 15a4 4 0 0 1-4 4H8l-5 3 1.5-5A7 7 0 0 1 3 13V8a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4v7Z"/>',
-            palette:'<path d="M12 3a9 9 0 1 0 0 18h1.5a2 2 0 0 0 0-4H12a2 2 0 0 1 0-4h4a5 5 0 0 0 0-10h-4Z"/><circle cx="7.5" cy="10" r=".8"/><circle cx="9" cy="6.5" r=".8"/><circle cx="14" cy="6.5" r=".8"/>',
-            dollar:'<circle cx="12" cy="12" r="9"/><path d="M16 8.5c-.8-1-2-1.5-4-1.5-2.2 0-3.5 1-3.5 2.5S10 12 12 12s3.5 1 3.5 2.5S14.2 17 12 17c-2 0-3.2-.5-4-1.5M12 5v14"/>',
-            reach:'<circle cx="12" cy="12" r="2"/><path d="M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.5 5.5a9 9 0 0 0 0 13M18.5 5.5a9 9 0 0 1 0 13"/>',
-            alert:'<path d="M12 3 2.5 20h19L12 3Z"/><path d="M12 9v5M12 17h.01"/>',
-            automation:'<path d="M4 7h11M4 17h11M18 4l3 3-3 3M18 14l3 3-3 3"/><circle cx="7" cy="7" r="2"/><circle cx="12" cy="17" r="2"/>',
-            calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/>',
-            chart:'<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
-            star:'<path d="m12 3 2.7 5.5 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1-4.4-4.3 6.1-.9L12 3Z"/>',
-            spark:'<path d="m12 3 1.2 4.8L18 9l-4.8 1.2L12 15l-1.2-4.8L6 9l4.8-1.2L12 3Z"/><path d="m19 15 .6 2.4L22 18l-2.4.6L19 21l-.6-2.4L16 18l2.4-.6L19 15Z"/>'
-        }};
-        return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (paths[name] || paths.spark) + '</svg>';
-    }}
     function normalizeScopeNote(value) {{
         return String(value || '').replace(/_?📊\s*Base da análise:\s*(\d+)\s+de\s+(\d+)\s+anúncios\s*\([^)]*\)\s*·\s*(\d+)\s+imagem\(ns\)\s+analisada\(s\)\s+visualmente\s*·\s*(\d+)\s+vídeo\(s\)\s+transcrito\(s\)\s+por áudio\s*\(Whisper\)\.?_?/gi, function(_, used, total, images, videos) {{
             return '📊 Base da análise: ' + used + ' ' + (used === '1' ? 'anúncio analisado' : 'anúncios analisados')
@@ -33659,31 +33712,7 @@ function enhanceAdsReport(root) {{
     while (ctaWalker.nextNode()) ctaNodes.push(ctaWalker.currentNode);
     ctaNodes.forEach(function(node) {{ node.nodeValue = normalizeScopeNote(node.nodeValue); }});
     var text = (root.textContent || '').replace(/\s+/g, ' ').trim();
-    var scope = root.querySelector('.meta-analysis-scope');
-    var scopeText = scope ? scope.textContent : '';
-    var sample = scopeText.match(/Base da análise:\s*(\d+)\s+(?:an[úu]ncios?\\b|de\s+\d+\s+an[úu]ncios?\\b)/i);
-    var formatsText = sample ? scopeText : text;
-    var imageMatch = formatsText.match(/\\b(\d+)\s+ima(?:gem|gens)\\b/i);
-    var videoMatch = formatsText.match(/\\b(\d+)\s+v[íi]deos?\\b/i);
-    var carouselMatch = formatsText.match(/\\b(\d+)\s+carross[ée](?:l|is)\\b/i);
-    if (sample || (imageMatch && videoMatch)) {{
-        var total = sample ? Number(sample[1]) : null;
-        var metrics = [
-            ['megaphone', total, 'Anúncios', true],
-            ['image', imageMatch ? Number(imageMatch[1]) : null, 'Imagens'],
-            ['play', videoMatch ? Number(videoMatch[1]) : null, 'Vídeos'],
-            ['layers', carouselMatch ? Number(carouselMatch[1]) : null, 'Carrosséis']
-        ];
-        var kpis = document.createElement('div');
-        kpis.className = 'analysis-kpis';
-        kpis.innerHTML = metrics.map(function(m) {{
-            return '<div class="analysis-kpi' + (m[3] ? ' meta-analysis-total' : '') + '">'
-                + '<div class="analysis-kpi-icon">' + reportIcon(m[0]) + '</div>'
-                + '<div><div class="analysis-kpi-value">' + (m[1] === null ? '—' : m[1])
-                + '</div><div class="analysis-kpi-label">' + m[2] + '</div></div></div>';
-        }}).join('');
-        root.insertBefore(kpis, root.firstChild);
-    }}
+    renderMetaAnalysisCounts(root);
     var firstParagraph = Array.from(root.children).find(function(el) {{ return el.tagName === 'P'; }});
     if (firstParagraph) {{
         var introText = (firstParagraph.textContent || '').trim();
@@ -33999,6 +34028,7 @@ function abrirModal(idx) {{
         + 'overflow-y:auto;max-height:75vh;word-break:break-word;';
     body.innerHTML = html || '<p style="color:#9ca3af">Sem conteúdo.</p>';
  
+    renderMetaAnalysisCounts(body);
     bindMetaAdPreviews(body);
     box.appendChild(hdr);
     box.appendChild(body);
@@ -34025,6 +34055,7 @@ function toggleModalView(html, raw) {{
         body.style.fontFamily = ''; body.style.whiteSpace = '';
         body.style.fontSize   = '14px'; body.style.background = '#fff'; body.style.color = '#374151';
         body.innerHTML  = html;
+        renderMetaAnalysisCounts(body);
         bindMetaAdPreviews(body);
         btn.textContent = 'Ver texto original';
     }}

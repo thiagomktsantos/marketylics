@@ -31117,32 +31117,57 @@ Regra de análise: trate versões do mesmo criativo em Feed, Stories ou outras p
 Abaixo estão as imagens reais dos criativos únicos e as transcrições dos vídeos (quando disponíveis):""")
 
                         imgs_enviadas = 0
+                        imagens_indisponiveis = 0
+                        prefixo_r2 = R2_PUBLIC_BASE.rstrip("/") + "/" if R2_PUBLIC_BASE else ""
+                        headers = {
+                            "User-Agent": "Mozilla/5.0",
+                            "Referer": "https://www.facebook.com/",
+                        }
                         for i, a in enumerate(amostra_ads):
-                            imgs = a.get("images") or []
-                            if not imgs:
-                                continue
-                            img_url = imgs[0]
-                            try:
-                                headers = {
-                                    "User-Agent": "Mozilla/5.0",
-                                    "Referer": "https://www.facebook.com/",
-                                }
-                                r = _req.get(img_url, headers=headers, timeout=8, stream=True)
-                                if r.status_code == 200:
-                                    ct = r.headers.get("Content-Type", "image/jpeg").split(";")[0].strip()
-                                    if not ct.startswith("image/"):
-                                        ct = "image/jpeg"
-                                    img_data = _b64.b64encode(r.content).decode("utf-8")
-                                    parts.append(f"\nAnúncio {i+1} ({a.get('formato','')}):")
-                                    parts.append({
-                                        "inline_data": {
-                                            "mime_type": ct,
-                                            "data": img_data,
-                                        }
-                                    })
-                                    imgs_enviadas += 1
-                            except Exception:
-                                continue
+                            fontes = dict.fromkeys(
+                                src.strip()
+                                for campo in ("images_b64", "carousel_images", "images")
+                                for src in (a.get(campo) or [])
+                                if isinstance(src, str) and src.strip()
+                            )
+                            candidatas = sorted(
+                                fontes,
+                                key=lambda src: not (
+                                    src.startswith("data:image/")
+                                    or (prefixo_r2 and src.startswith(prefixo_r2))
+                                ),
+                            )
+                            for src in candidatas:
+                                try:
+                                    if src.startswith("data:image/"):
+                                        mime, _, payload = src.partition(",")
+                                        if not mime.endswith(";base64"):
+                                            continue
+                                        ct = mime[5:].split(";")[0]
+                                        conteudo = _b64.b64decode(payload, validate=True)
+                                    elif src.startswith(("https://", "http://")):
+                                        with _req.get(src, headers=headers, timeout=8) as resposta:
+                                            ct = resposta.headers.get("Content-Type", "").split(";")[0].strip()
+                                            if resposta.status_code != 200 or not ct.startswith("image/"):
+                                                continue
+                                            conteudo = resposta.content
+                                    else:
+                                        continue
+                                    if not conteudo:
+                                        continue
+                                    img_data = _b64.b64encode(conteudo).decode("ascii")
+                                except (ValueError, _req.RequestException):
+                                    continue
+                                parts.extend([
+                                    f"\nAnúncio {i+1} ({a.get('formato','')}):",
+                                    {"inline_data": {"mime_type": ct, "data": img_data}},
+                                ])
+                                imgs_enviadas += 1
+                                break
+                            else:
+                                formato = str(a.get("formato") or "").casefold()
+                                if "imagem" in formato or "carrossel" in formato:
+                                    imagens_indisponiveis += 1
 
                         vids_transcritos = 0
                         _user_id_transcricao = st.session_state.user.id if st.session_state.get("user") else None
@@ -31189,21 +31214,25 @@ Use todos os criativos distintos fornecidos como evidência. Não invente elemen
                         _rotulo_imgs = "imagem" if imgs_enviadas == 1 else "imagens"
                         _rotulo_vids = "vídeo" if vids_transcritos == 1 else "vídeos"
                         _nota_escopo = (
-                            f"\n\n---\n📊 Base da análise: {_total_ads_considerados} {_rotulo_ads} únicos "
-                            f"de um total de {len(ads_list)}, incluindo {imgs_enviadas} {_rotulo_imgs} "
-                            f"e {vids_transcritos} {_rotulo_vids} com transcrição de áudio."
+                            f"\n\n---\n📊 Base da análise: {_total_ads_considerados} {_rotulo_ads} "
+                            f"de um total de {len(ads_list)}."
                         )
+                        if midias_repetidas:
+                            _nota_escopo += " Cada mídia repetida foi considerada uma única vez."
+                        _nota_escopo += (
+                            f" Além dos dados dos anúncios, a IA recebeu {imgs_enviadas} {_rotulo_imgs} para avaliação visual "
+                            f"e o áudio transcrito de {vids_transcritos} {_rotulo_vids}."
+                        )
+                        if imagens_indisponiveis:
+                            _nota_escopo += (
+                                f" Falhas ao carregar imagem para avaliação visual: {imagens_indisponiveis}."
+                            )
                         if _migracao_em_andamento:
                             _nota_escopo += (
                                 "\n_⏳ Atenção: a migração de mídia dessa empresa ainda estava em "
                                 "andamento quando essa análise rodou — alguns vídeos podem não ter "
                                 "entrado ou ter uma transcrição parcial. Recomendamos gerar de novo "
                                 "depois que a migração terminar (veja o sino de notificações)._"
-                            )
-                        if midias_repetidas:
-                            _nota_escopo += (
-                                f" Foram identificados {sum(len(ids) for ids in midias_repetidas.values())} "
-                                "anúncios com mídia repetida; eles não foram tratados como criativos distintos."
                             )
                         texto_relatorio = resp.text + _nota_escopo
 
@@ -32635,8 +32664,30 @@ setTimeout(syncHeightTabs, 800);
             )
             scope_footer = ''
             if scope:
-                scope_note = html_module.escape(scope.group(1).strip().rstrip('_*'))
-                scope_detail = html_module.escape(txt[scope.end():].strip().strip('_'))
+                scope_note = scope.group(1).strip().rstrip('_*')
+                scope_detail = txt[scope.end():].strip().strip('_')
+                saved_scope = _re.fullmatch(
+                    r"(\d+ anúncios? analisados?)(?: únicos?)? de um total de (\d+), "
+                    r"incluindo (\d+ ima(?:gem|gens)) e (\d+ vídeos?) com transcrição de áudio\."
+                    r"(?: (Foram identificados \d+ anúncios com mídia repetida;"
+                    r" eles não foram tratados como criativos distintos\.))?",
+                    scope_note,
+                )
+                if saved_scope:
+                    used, total, images, videos, repeated = saved_scope.groups()
+                    repeated_note = (
+                        r"\s*Foram identificados \d+ anúncios com mídia repetida;"
+                        r" eles não foram tratados como criativos distintos\.$"
+                    )
+                    scope_detail, repeated_after_detail = _re.subn(repeated_note, "", scope_detail)
+                    scope_note = f"{used} de um total de {total}."
+                    if repeated or repeated_after_detail:
+                        scope_note += " Cada mídia repetida foi considerada uma única vez."
+                    scope_note += (
+                        f" A IA recebeu {images} para avaliação visual e o áudio transcrito de {videos}."
+                    )
+                scope_note = html_module.escape(scope_note)
+                scope_detail = html_module.escape(scope_detail)
                 scope_footer = (
                     '<footer class="meta-analysis-scope">'
                     f'<span aria-hidden="true">{ICON_SVG_ADS["chart"]}</span>'

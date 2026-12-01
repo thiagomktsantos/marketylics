@@ -28559,7 +28559,8 @@ elif st.session_state.pagina == "ads":
         st.session_state.ads_main_tab = "configuracao" if _nenhuma_empresa_configurada_init else "empresas"
     if "ads_config_empresa_selecionada" not in st.session_state:
         st.session_state.ads_config_empresa_selecionada = None
-    def _meta_amostra_sem_midias_repetidas(anuncios, limite=30):
+    def _meta_amostra_sem_midias_repetidas(anuncios):
+        """Agrupa anúncios com a mesma mídia e retorna todos os criativos distintos, sem limite artificial."""
         amostra = []
         grupos = {}
         duplicados = {}
@@ -28582,8 +28583,8 @@ elif st.session_state.pagina == "ads":
                 if aid and aid != principal and aid not in duplicados[principal]:
                     duplicados[principal].append(aid)
                 continue
-            if len(amostra) >= limite:
-                continue
+            # Não limitar a quantidade de criativos únicos: primeiro agrupamos duplicatas,
+            # depois analisamos todos os anúncios restantes.
             amostra.append(anuncio)
             if chave[1] and aid:
                 grupos[chave] = aid
@@ -31117,8 +31118,6 @@ Abaixo estão as imagens reais dos criativos únicos e as transcrições dos ví
 
                         imgs_enviadas = 0
                         for i, a in enumerate(amostra_ads):
-                            if imgs_enviadas >= 6:
-                                break
                             imgs = a.get("images") or []
                             if not imgs:
                                 continue
@@ -31174,7 +31173,7 @@ Analise a proposta de valor, os argumentos da copy, os formatos e as chamadas pa
 ### Prioridades de teste
 Liste até três testes em ordem de prioridade. Use um subtítulo Markdown por teste no formato #### 1. Teste: Nome, com campos em lista e rótulos em negrito (Motivação, Hipótese, Variação proposta e Métrica). Para cada teste, indique o anúncio ou padrão que motivou a ação, a hipótese, uma variação inédita de copy, título, CTA ou criativo pronta para testar e a métrica para avaliar o resultado. Identifique a variação como proposta. Quando possível, mantenha as demais variáveis constantes.
 
-Use a amostra como evidência. Não invente elementos visuais, métricas, preços, garantias, investimento ou resultados. Se os dados forem insuficientes, responda em menos palavras.""")
+Use todos os criativos distintos fornecidos como evidência. Não invente elementos visuais, métricas, preços, garantias, investimento ou resultados. Se os dados forem insuficientes, responda em menos palavras.""")
 
                         gemini_parts = []
                         for p in parts:
@@ -31190,7 +31189,7 @@ Use a amostra como evidência. Não invente elementos visuais, métricas, preço
                         _rotulo_imgs = "imagem" if imgs_enviadas == 1 else "imagens"
                         _rotulo_vids = "vídeo" if vids_transcritos == 1 else "vídeos"
                         _nota_escopo = (
-                            f"\n\n---\n📊 Base da análise: {_total_ads_considerados} {_rotulo_ads} "
+                            f"\n\n---\n📊 Base da análise: {_total_ads_considerados} {_rotulo_ads} únicos "
                             f"de um total de {len(ads_list)}, incluindo {imgs_enviadas} {_rotulo_imgs} "
                             f"e {vids_transcritos} {_rotulo_vids} com transcrição de áudio."
                         )
@@ -31251,7 +31250,7 @@ Analise os anúncios de "{nome}" e gere um diagnóstico estratégico conciso em 
 
 Empresa: {nome} | Total: {len(ads_list)} | {n_img} imagens | {n_vid} vídeos | {n_car} carrosseis | {n_dyn} dinâmicos
 
-Amostra dos anúncios com mídias distintas:
+Todos os criativos distintos após agrupar mídias repetidas:
 {resumo}
 
 ---

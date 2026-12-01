@@ -32772,8 +32772,7 @@ setTimeout(syncHeightTabs, 800);
                         icons = iter(('megaphone', 'image', 'target') if hdr_txt_clean.casefold() != 'diagnóstico' else ('diagnostic',))
                         conteudo = _r2.sub(
                             r'<p>(.*?)</p>',
-                            lambda match: ('<p class="meta-finding meta-diagnostic">' if hdr_txt_clean.casefold() == 'diagnóstico'
-                                           else '<p class="meta-finding">') + content_icon(next(icons, 'clipboard'))
+                            lambda match: '<p class="meta-finding meta-illustrated-finding">' + content_icon(next(icons, 'clipboard'))
                             + '<span>' + match.group(1) + '</span></p>',
                             conteudo, flags=_r2.DOTALL,
                         )
@@ -32811,9 +32810,9 @@ setTimeout(syncHeightTabs, 800);
                 '.meta-report-section .meta-finding { display:grid; grid-template-columns:17px minmax(0,1fr); gap:10px; max-width:105ch; margin:0; }\n'
                 '.meta-report-section .meta-finding + .meta-finding { margin-top:12px; padding-top:12px; border-top:1px solid #eaf0f6; }\n'
                 '.meta-report-section .meta-finding > span:first-child { margin:3px 0 0 !important; }\n'
-                '.meta-report-section .meta-diagnostic { grid-template-columns:clamp(56px,8vw,92px) minmax(0,1fr); align-items:center; gap:clamp(12px,2vw,24px); }\n'
-                '.meta-report-section .meta-diagnostic > span:first-child { display:grid !important; place-items:center; width:100% !important; height:auto !important; aspect-ratio:1; margin:0 !important; border-radius:18px; background:linear-gradient(145deg,#eef6ff,#dcecfb); }\n'
-                '.meta-report-section .meta-diagnostic svg { width:62%; height:62%; }\n'
+                '.meta-report-section .meta-illustrated-finding { grid-template-columns:clamp(56px,8vw,92px) minmax(0,1fr); align-items:center; gap:clamp(12px,2vw,24px); }\n'
+                '.meta-report-section .meta-illustrated-finding > span:first-child { display:grid !important; place-items:center; width:100% !important; height:auto !important; aspect-ratio:1; margin:0 !important; border-radius:18px; background:linear-gradient(145deg,#eef6ff,#dcecfb); }\n'
+                '.meta-report-section .meta-illustrated-finding svg { width:62%; height:62%; }\n'
                 '.meta-report-section .meta-test { overflow:hidden; margin:0; border:1px solid #d9e5f2; border-radius:10px; background:#fff; }\n'
                 '.meta-report-section .meta-test + .meta-test { margin-top:12px; }\n'
                 '.meta-report-section .meta-test h4 { display:flex; align-items:center; margin:0; padding:10px 14px; background:#eef5fc; border-bottom:1px solid #dce8f4; color:#173653; font-size:14px; }\n'
@@ -32824,7 +32823,7 @@ setTimeout(syncHeightTabs, 800);
                 '.meta-report-section .meta-test-fields :is(li,p):not(.meta-field-group):has(> strong > .meta-field-icon) { background:#fff; overflow:hidden; }\n'
                 '.meta-report-section .meta-test-fields :is(li,p):not(.meta-field-group) > strong:has(> .meta-field-icon) { margin:-14px -14px 12px; padding:5px 10px 6px; background:#e7f1fb; color:#245b91; }\n'
                 '.meta-report-section .meta-test-fields :is(li,p):not(.meta-field-group) > strong > .meta-field-icon { background:transparent; }\n'
-                '.meta-report-section .meta-test-fields .meta-field-icon { display:grid !important; place-items:center; width:46px !important; height:46px !important; margin:0 auto 8px !important; background:#e8f2fc; border-radius:9px; }\n'
+                '.meta-report-section .meta-test-fields .meta-field-icon { display:grid !important; place-items:center; width:46px !important; height:40px !important; margin:0 auto 2px !important; background:#e8f2fc; border-radius:9px; }\n'
                 '.meta-report-section .meta-test-fields .meta-field-icon svg { width:30px; height:30px; }\n'
                 '.meta-report-section .meta-test-fields li::before { content:none; }\n'
                 '.meta-report-section .meta-test-fields .meta-field-group { grid-column:1/-1; padding:6px 0 8px; background:none; border:0; border-bottom:1px solid #dbe7f3; text-align:left; }\n'

@@ -32907,21 +32907,48 @@ setTimeout(syncHeightTabs, 800);
                 url = next((u for u in urls if R2_PUBLIC_BASE and
                             u.startswith(R2_PUBLIC_BASE.rstrip('/') + '/')), urls[0] if urls else '')
                 escape = html_module.escape
+                def link_http(value):
+                    return value if isinstance(value, str) and value.startswith(('https://', 'http://')) else ''
+
+                snapshot = link_http(anuncio.get('snapshot_url'))
+                video = next((v for v in (anuncio.get('videos') or []) if link_http(v)), '')
                 if url:
                     previa = f'<img loading="lazy" src="{escape(url)}" alt="Criativo do anúncio {escape(aid)}">'
+                elif video:
+                    previa = f'<video controls preload="none" src="{escape(video)}"></video>'
                 else:
-                    previa = '<p>Imagem do criativo indisponível.</p>'
-                destino = anuncio.get('snapshot_url') or next(iter(anuncio.get('videos') or []), '')
-                link = (
-                    f'<a href="{escape(destino)}" target="_blank" rel="noopener noreferrer">Abrir anúncio</a>'
-                    if isinstance(destino, str) and destino.startswith(('https://', 'http://')) else ''
+                    previa = '<p>Criativo indisponível.</p>'
+                destino_criativo = link_http(url) or video or snapshot
+                ampliar = (
+                    f'<a class="meta-creative-view" href="{escape(destino_criativo)}" target="_blank" rel="noopener noreferrer">'
+                    f'{ICON_SVG_ADS["search"]} Ver criativo</a>' if destino_criativo else ''
                 )
+                nome = str(anuncio.get('page_name') or registro.get('empresa') or 'Anunciante')
+                foto = link_http(anuncio.get('page_profile_picture'))
+                avatar = (f'<img src="{escape(foto)}" alt="">' if foto else f'<span>{escape(nome[:1].upper())}</span>')
                 copy = str(anuncio.get('body') or '').strip()
-                copy_html = f'<h5>Copy do anúncio</h5><p class="meta-individual-copy">{escape(copy)}</p>' if copy else ''
+                if len(copy) > 115:
+                    resumo = copy[:115].rsplit(' ', 1)[0] + '…'
+                    copy_html = (
+                        '<details class="meta-individual-copy"><summary>'
+                        f'<span class="meta-copy-preview">{escape(resumo)}</span>'
+                        '<span class="meta-copy-more">ver mais</span><span class="meta-copy-less">ver menos</span>'
+                        f'</summary><p>{escape(copy)}</p></details>'
+                    )
+                else:
+                    copy_html = f'<p class="meta-individual-copy">{escape(copy)}</p>' if copy else ''
+                dominio = str(anuncio.get('caption') or '')
+                code = str(anuncio.get('cta') or '')
+                cta = _META_CTA_LABELS.get(code, code) or ('Ver anúncio' if snapshot else '')
+                botao = (
+                    f'<a class="meta-creative-cta" href="{escape(snapshot)}" target="_blank" rel="noopener noreferrer">{escape(cta)}</a>'
+                    if snapshot else (f'<span class="meta-creative-cta">{escape(cta)}</span>' if cta else '')
+                )
+                rodape = f'<div class="meta-creative-footer"><span>{escape(dominio)}</span>{botao}</div>' if dominio or botao else ''
                 criativo_individual = (
                     '<section class="meta-individual-creative">'
-                    '<h4>Criativo analisado</h4>'
-                    f'<div>{previa}{copy_html}{link}</div></section>'
+                    f'<div class="meta-creative-profile">{avatar}<div><strong>{escape(nome)}</strong><small>Patrocinado</small></div></div>'
+                    f'{copy_html}<div class="meta-creative-media">{previa}{ampliar}</div>{rodape}</section>'
                 )
             styles = (
                 '<style>\n'
@@ -32972,16 +32999,19 @@ setTimeout(syncHeightTabs, 800);
                 '.meta-ad-citation:hover,.meta-ad-citation:focus-visible { text-decoration:underline; }\n'
                 '.meta-ad-preview { position:fixed; inset:auto; margin:0; width:min(260px,calc(100vw - 16px)); box-sizing:border-box; padding:10px; border:1px solid #ccdeee; border-radius:10px; background:white; color:#173653; box-shadow:0 8px 24px #17365330; font:13px/1.4 DM Sans,sans-serif; pointer-events:none; }\n'
                 '.meta-ad-preview img { display:block; width:100%; max-height:230px; object-fit:contain; margin-bottom:7px; }\n'
-                '.meta-individual-creative { border:1px solid #dce6ef; border-radius:12px; overflow:hidden; margin:0 0 14px; background:white; }\n'
-                '.meta-individual-creative h4 { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin:0; padding:10px 16px; background:#f4f8fc; color:#173653; font-size:14px; }\n'
-                '.meta-individual-creative h4 span { padding:2px 8px; border-radius:5px; background:#e5eff9; overflow-wrap:anywhere; }\n'
-                '.meta-individual-creative > div { padding:12px 16px; }\n'
-                '.meta-individual-creative img { display:block; width:auto; max-width:100%; max-height:340px; border-radius:8px; }\n'
-                '.meta-individual-creative a { display:inline-block; margin-top:8px; color:#245b91; }\n'
+                '.meta-individual-creative { border:1px solid #e2e8ed; border-radius:8px; overflow:hidden; background:#fff; color:#111827; font-size:13px; line-height:1.45; }\n'
+                '.meta-creative-profile { display:flex; align-items:center; gap:9px; margin:0 10px; padding:12px 0 9px; border-bottom:1px solid #edf0f3; }\n'
+                '.meta-creative-profile > :is(img,span) { width:30px; height:30px; border-radius:50%; object-fit:cover; background:#eaf0f5; display:grid; place-items:center; }\n'
+                '.meta-creative-profile strong,.meta-creative-profile small { display:block; } .meta-creative-profile small { color:#59636f; }\n'
+                '.meta-individual-creative .meta-individual-copy { margin:0; padding:12px 10px; white-space:pre-wrap; overflow-wrap:anywhere; }\n'
+                '.meta-individual-copy p,.meta-individual-copy summary { margin:0; } .meta-individual-copy summary { list-style:none; cursor:pointer; } .meta-individual-copy summary::-webkit-details-marker { display:none; }\n'
+                '.meta-copy-more,.meta-copy-less { display:block; color:#247ba6; font-weight:700; } .meta-copy-less,.meta-individual-copy[open] .meta-copy-preview,.meta-individual-copy[open] .meta-copy-more { display:none; } .meta-individual-copy[open] .meta-copy-less { display:block; }\n'
+                '.meta-creative-media { position:relative; background:#f5f7f9; text-align:center; } .meta-creative-media > :is(img,video) { display:block; width:100%; max-height:390px; object-fit:contain; }\n'
+                '.meta-creative-view { position:absolute; top:8px; right:8px; display:flex; align-items:center; gap:4px; padding:3px 7px; border-radius:5px; background:#fff; color:#111827; font-size:10px; font-weight:700; text-transform:uppercase; text-decoration:none; } .meta-creative-view svg { width:12px; height:12px; }\n'
+                '.meta-creative-footer { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:10px; border-top:1px solid #edf0f3; } .meta-creative-footer > span:first-child { color:#59636f; font-size:10px; text-transform:uppercase; overflow-wrap:anywhere; }\n'
+                '.meta-creative-cta { border-radius:6px; padding:6px 10px; background:#e8eaed; color:#111827; font-weight:700; text-decoration:none; text-align:center; }\n'
                 '.meta-individual-layout { display:grid; grid-template-columns:minmax(0,300px) minmax(0,1fr); gap:16px; align-items:start; }\n'
                 '.meta-individual-results { min-width:0; }\n'
-                '.meta-individual-creative h5 { margin:12px 0 4px; font-size:13px; color:#173653; }\n'
-                '.meta-individual-creative .meta-individual-copy { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; }\n'
                 '@media (max-width:700px) { .meta-individual-layout { grid-template-columns:1fr; } }\n'
                 '</style>\n'
             )

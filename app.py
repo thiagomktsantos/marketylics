@@ -31144,14 +31144,14 @@ Título: {ad_ind.get('title','') or '—'}
 CTA: {_localizar_ctas_meta(ad_ind.get('cta') or '—')}
 Transcrição do áudio do vídeo (quando o anúncio é em vídeo): {_truncar(_transcricao_ind, 800) if _transcricao_ind else '—'}
 
-Responda em até 110 palavras, com três seções Markdown:
+Responda em 170 a 230 palavras, em português, com três seções Markdown:
 ### Diagnóstico
-Em uma ou duas frases, explique o objetivo provável e a melhoria de maior impacto.
+Indique o objetivo provável, o principal ponto forte e o gargalo prioritário. Explique como a mensagem, o título e o CTA se conectam.
 ### Evidência
-Cite um trecho real do título, texto, CTA ou transcrição que sustente o diagnóstico.
+Cite um ou dois trechos reais da copy, título, CTA ou transcrição e relacione cada trecho ao diagnóstico. Quando um campo estiver vazio, indique que ele não foi coletado. Não conclua que o anúncio original não o possui.
 ### Exemplo para testar
-Escreva uma alternativa concreta de título, copy ou CTA e diga o que ela melhora.
-Use somente os dados fornecidos como evidência. Não invente métricas ou detalhes visuais.""")
+Proponha um teste A/B que mude uma variável por vez. Mostre o controle disponível, a variante pronta para uso e a métrica de avaliação. Explique a hipótese em uma frase.
+Use apenas os dados fornecidos. Não invente detalhes visuais, garantias, métricas ou resultados. Se houver pouco material, seja mais breve.""")
                             texto_relatorio_ind = resp_ind.text
                             if _vids_ind and not _transcricao_ind:
                                 if _migracao_em_andamento_ind:
@@ -32894,6 +32894,33 @@ setTimeout(syncHeightTabs, 800);
                 html
             )
             html = _wrap_section_ads(html)
+            criativo_individual = ''
+            registro = analise or {}
+            amostra = registro.get('amostra_ad_ids') or []
+            if registro.get('tipo') == 'anuncio_ind' and amostra and amostra[0]:
+                aid = str(amostra[0])
+                cache_empresa = (ads_cache or {}).get(registro.get('empresa')) or {}
+                anuncio = next((ad for ad in cache_empresa.get('data', [])
+                                if str(ad.get('id')) == aid), {})
+                urls = [url for url in [*(anuncio.get('images_b64') or []), *(anuncio.get('images') or [])]
+                        if isinstance(url, str) and url.startswith(('https://', 'http://', 'data:image/'))]
+                url = next((u for u in urls if R2_PUBLIC_BASE and
+                            u.startswith(R2_PUBLIC_BASE.rstrip('/') + '/')), urls[0] if urls else '')
+                escape = html_module.escape
+                if url:
+                    previa = f'<img loading="lazy" src="{escape(url)}" alt="Criativo do anúncio {escape(aid)}">'
+                else:
+                    previa = '<p>Imagem do criativo indisponível.</p>'
+                destino = anuncio.get('snapshot_url') or next(iter(anuncio.get('videos') or []), '')
+                link = (
+                    f'<a href="{escape(destino)}" target="_blank" rel="noopener noreferrer">Abrir anúncio</a>'
+                    if isinstance(destino, str) and destino.startswith(('https://', 'http://')) else ''
+                )
+                criativo_individual = (
+                    '<section class="meta-individual-creative">'
+                    f'<h4>Criativo analisado <span>ID {escape(aid)}</span></h4>'
+                    f'<div>{previa}{link}</div></section>'
+                )
             styles = (
                 '<style>\n'
                 '.meta-report-section.sec-card { position:relative; overflow:hidden; margin:0 0 14px; padding:0; background:#fff; border:1px solid #dce6ef; border-radius:12px; }\n'
@@ -32943,13 +32970,19 @@ setTimeout(syncHeightTabs, 800);
                 '.meta-ad-citation:hover,.meta-ad-citation:focus-visible { text-decoration:underline; }\n'
                 '.meta-ad-preview { position:fixed; inset:auto; margin:0; width:min(260px,calc(100vw - 16px)); box-sizing:border-box; padding:10px; border:1px solid #ccdeee; border-radius:10px; background:white; color:#173653; box-shadow:0 8px 24px #17365330; font:13px/1.4 DM Sans,sans-serif; pointer-events:none; }\n'
                 '.meta-ad-preview img { display:block; width:100%; max-height:230px; object-fit:contain; margin-bottom:7px; }\n'
+                '.meta-individual-creative { border:1px solid #dce6ef; border-radius:12px; overflow:hidden; margin:0 0 14px; background:white; }\n'
+                '.meta-individual-creative h4 { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin:0; padding:10px 16px; background:#f4f8fc; color:#173653; font-size:14px; }\n'
+                '.meta-individual-creative h4 span { padding:2px 8px; border-radius:5px; background:#e5eff9; overflow-wrap:anywhere; }\n'
+                '.meta-individual-creative > div { padding:12px 16px; }\n'
+                '.meta-individual-creative img { display:block; width:auto; max-width:100%; max-height:340px; border-radius:8px; }\n'
+                '.meta-individual-creative a { display:inline-block; margin-top:8px; color:#245b91; }\n'
                 '</style>\n'
             )
             # Localiza somente o texto visível, sem alterar URLs, atributos ou a identificação do criativo.
             fragments = _re.split(r'(<[^>]+>)', html + scope_footer)
             for i in range(0, len(fragments), 2):
                 fragments[i] = _localizar_ctas_meta(fragments[i])
-            return (styles if scope_footer or 'meta-report-section' in html or 'meta-ad-citation' in html else '') + ''.join(fragments)
+            return (styles if criativo_individual or scope_footer or 'meta-report-section' in html or 'meta-ad-citation' in html else '') + criativo_individual + ''.join(fragments)
  
         relatorios_ads      = {str(i): _md_to_html_ads(a.get("relatorio",""), a, st.session_state.get("ads_cache")) for i, a in enumerate(analises_ads)}
         relatorios_ads_json = _json_analises.dumps(relatorios_ads, ensure_ascii=False)

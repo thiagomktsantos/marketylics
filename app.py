@@ -30725,14 +30725,18 @@ Abaixo estão as imagens reais dos criativos e as transcrições dos vídeos (qu
 
                         parts.append("""
 ---
-Responda em até 160 palavras, com três seções Markdown:
+Produza uma análise estratégica de cerca de 300 a 400 palavras, em Markdown, com parágrafos curtos e sem repetir o diagnóstico nas recomendações.
+
 ### Diagnóstico
-Duas frases sobre o padrão mais relevante de mensagem, criativo ou formato.
-### Evidência
-Um exemplo observado, com o número do anúncio e um trecho da copy, CTA ou detalhe disponível do criativo.
+Resuma a estratégia observada e destaque a principal oportunidade em duas ou três frases.
+
+### Mensagem, formatos e CTA
+Analise a proposta de valor, os argumentos da copy, os formatos e as chamadas para ação disponíveis. Explique o que funciona, o que se repete e onde há espaço para diferenciar. Sustente os pontos com dois ou três exemplos distintos, citando o número do anúncio e o trecho original ou detalhe observado. Se a amostra não trouxer exemplos distintos, indique essa limitação.
+
 ### Prioridades de teste
-Até duas ações em ordem de prioridade. Cada ação deve trazer um exemplo proposto de copy, CTA ou criativo pronto para testar.
-Use apenas os dados da amostra e não estime investimento, alcance ou desempenho ausentes.""")
+Liste até três testes em ordem de prioridade, com nomes específicos. Para cada teste, indique o anúncio ou padrão que motivou a ação, a hipótese, uma variação inédita de copy, título, CTA ou criativo pronta para testar e a métrica para avaliar o resultado. Identifique a variação como proposta. Quando possível, mantenha as demais variáveis constantes.
+
+Use a amostra como evidência. Não invente elementos visuais, métricas, preços, garantias, investimento ou resultados. Se os dados forem insuficientes, responda em menos palavras.""")
 
                         gemini_parts = []
                         for p in parts:
@@ -30763,10 +30767,6 @@ Use apenas os dados da amostra e não estime investimento, alcance ou desempenho
 
                         st.session_state[chave_ia_criativos] = texto_relatorio
                         import datetime as _dt_ads
-                        st.session_state.ads_analises_salvas = [
-                            a for a in st.session_state.ads_analises_salvas
-                            if not (a.get("tipo") == "anuncio_completo" and a.get("empresa") == nome)
-                        ]
                         st.session_state.ads_analises_salvas.append({
                             "titulo": f"Anúncios — {nome} — {_agora_usuario().strftime('%d/%m/%Y %H:%M')}",
                             "data": _agora_usuario().strftime("%d/%m/%Y %H:%M"),
@@ -30809,20 +30809,20 @@ Amostra dos anúncios:
 {resumo}
 
 ---
-Responda em até 160 palavras, com três seções Markdown:
+Produza uma análise estratégica de cerca de 300 a 400 palavras, em Markdown, com parágrafos curtos e sem repetir o diagnóstico nas recomendações.
+
 ### Diagnóstico
-Duas frases sobre o padrão mais relevante de mensagem, criativo ou formato.
-### Evidência
-Um exemplo observado, com o número do anúncio e um trecho da copy, CTA ou detalhe disponível do criativo.
+Resuma a estratégia observada e destaque a principal oportunidade em duas ou três frases.
+
+### Mensagem, formatos e CTA
+Analise a proposta de valor, os argumentos da copy, os formatos e as chamadas para ação disponíveis. Explique o que funciona, o que se repete e onde há espaço para diferenciar. Sustente os pontos com dois ou três exemplos distintos, citando o número do anúncio e o trecho original ou detalhe observado. Se a amostra não trouxer exemplos distintos, indique essa limitação.
+
 ### Prioridades de teste
-Até duas ações em ordem de prioridade. Cada ação deve trazer um exemplo proposto de copy, CTA ou criativo pronto para testar.
-Use apenas os dados da amostra e não estime investimento, alcance ou desempenho ausentes.""")
+Liste até três testes em ordem de prioridade, com nomes específicos. Para cada teste, indique o anúncio ou padrão que motivou a ação, a hipótese, uma variação inédita de copy, título, CTA ou criativo pronta para testar e a métrica para avaliar o resultado. Identifique a variação como proposta. Quando possível, mantenha as demais variáveis constantes.
+
+Use a amostra como evidência. Não invente elementos visuais, métricas, preços, garantias, investimento ou resultados. Se os dados forem insuficientes, responda em menos palavras.""")
                         st.session_state[chave_ia_geral] = resp.text
                         import datetime as _dt_ads
-                        st.session_state.ads_analises_salvas = [
-                            a for a in st.session_state.ads_analises_salvas
-                            if not (a.get("tipo") == "estrategia" and a.get("empresa") == nome)
-                        ]
                         st.session_state.ads_analises_salvas.append({
                             "titulo": f"Análise Estratégica — {nome} — {_agora_usuario().strftime('%d/%m/%Y %H:%M')}",
                             "data": _agora_usuario().strftime("%d/%m/%Y %H:%M"),
@@ -31149,10 +31149,6 @@ Use somente os dados fornecidos como evidência. Não invente métricas ou detal
                                         "só nos dados de texto._"
                                     )
                             st.session_state[chave_ind] = texto_relatorio_ind
-                            st.session_state.ads_analises_salvas = [
-                                a for a in st.session_state.ads_analises_salvas
-                                if not (a.get("tipo") == "anuncio_ind" and a.get("empresa") == nome and a.get("ad_idx") == j)
-                            ]
                             st.session_state.ads_analises_salvas.append({
                                 "titulo": f"Anúncio {j+1} — {nome} — {_agora_usuario().strftime('%d/%m/%Y %H:%M')}",
                                 "data": _agora_usuario().strftime("%d/%m/%Y %H:%M"),
@@ -32531,7 +32527,7 @@ setTimeout(syncHeightTabs, 800);
 </script>
 """, height=52, scrolling=False)
  
-        lista_ads_ativa = [a for a in analises_ads if a.get("tipo") == subtab_ads_ativa]
+        lista_ads_ativa = [(i, a) for i, a in enumerate(analises_ads) if a.get("tipo") == subtab_ads_ativa]
  
         icons_ads_map = {
             "anuncio_completo": ICON_SVG_ADS["megaphone"],
@@ -32752,13 +32748,10 @@ setTimeout(syncHeightTabs, 800);
  
         if lista_ads_ativa:
             lista_rev_ads      = list(reversed(lista_ads_ativa))
-            reversed_first_ads = lista_rev_ads[0] if lista_rev_ads else None
-            reversed_last_ads  = lista_rev_ads[-1] if lista_rev_ads else None
  
             import re as _re_titulo_ads
             cards_ads_html = ""
-            for a in lista_rev_ads:
-                idx_real = analises_ads.index(a)
+            for idx_real, a in lista_rev_ads:
                 icon_a   = icons_ads_map.get(a.get("tipo",""), ICON_SVG_ADS["clipboard"])
                 titulo_raw_a = str(a.get("titulo", "—"))
                 _meta_titulo_a = _re_titulo_ads.match(r"^(.*?)(?:\s+[—–-]\s+(\d{2}/\d{2}/\d{4}\s+\d{2}:\d{2}))$", titulo_raw_a)

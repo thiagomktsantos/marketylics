@@ -28559,7 +28559,7 @@ elif st.session_state.pagina == "ads":
         st.session_state.ads_main_tab = "configuracao" if _nenhuma_empresa_configurada_init else "empresas"
     if "ads_config_empresa_selecionada" not in st.session_state:
         st.session_state.ads_config_empresa_selecionada = None
-    def _meta_amostra_sem_midias_repetidas(anuncios, limite=15):
+    def _meta_amostra_sem_midias_repetidas(anuncios, limite=30):
         amostra = []
         grupos = {}
         duplicados = {}

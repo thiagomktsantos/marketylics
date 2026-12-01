@@ -32775,79 +32775,49 @@ setTimeout(syncHeightTabs, 800);
                     key = next((icon for field, icon in field_icons.items() if label.startswith(field)), None)
                     return match.group(1) + (content_icon(key).replace('<span ', '<span class="meta-field-icon" ', 1) if key else '') + match.group(2)
 
-                def criativos_citados(content):
+                def vincular_citacoes(content):
                     registro = analise or {}
-                    cache = ads_cache or {}
                     empresa = registro.get('empresa')
                     empresas = [empresa] if empresa else registro.get('empresas') or []
-                    ads = [ad for nome in empresas
-                           for ad in (cache.get(nome) or {}).get('data', [])]
-                    por_id = {str(ad['id']): ad for ad in ads if ad.get('id')}
+                    por_id = {
+                        str(ad['id']): ad for nome in empresas
+                        for ad in ((ads_cache or {}).get(nome) or {}).get('data', [])
+                        if ad.get('id')
+                    }
                     amostra = registro.get('amostra_ad_ids') or []
-                    texto = html_module.unescape(_r2.sub(r'<[^>]+>', ' ', content))
-                    grupos = _r2.findall(
-                        r'\ban[úu]ncios?\s*(?:n[º°.]?\s*)?(#?\d+(?:\s*(?:,|;|e)\s*#?\d+)*)|(#\d+)\b',
-                        texto, _r2.I,
+                    prefixo = r'an[úu]ncios?\s*(?:n[º°.]?\s*)?'
+                    referencia = _r2.compile(
+                        rf'\b{prefixo}(#?\d+(?:[ \t]*(?:,|;|e)[ \t]*(?:{prefixo})?#?\d+)*)',
+                        _r2.I,
                     )
-                    numeros = list(dict.fromkeys(
-                        int(n) for grupo, avulso in grupos for n in _r2.findall(r'\d+', grupo or avulso)
-                    ))
-                    if registro.get('tipo') == 'anuncio_ind' and amostra:
-                        ids = amostra[:1]
-                    else:
-                        ids = [amostra[n - 1] for n in numeros if 1 <= n <= len(amostra)]
-                    rotulos = {amostra[n - 1]: f'Anúncio {n}' for n in numeros if 1 <= n <= len(amostra)}
-                    if registro.get('tipo') == 'anuncio_ind' and ids:
-                        rotulos[ids[0]] = 'Anúncio analisado'
-                    if not amostra:
-                        # A posição em uma coleta nova pode apontar para outro anúncio.
-                        def normalizar(valor):
-                            return ' '.join(str(valor or '').casefold().split())
+                    escape = html_module.escape
 
-                        for trecho in _r2.findall(r'["“]([^"”]{20,})["”]', texto):
-                            trecho = normalizar(trecho).rstrip('…. ')
-                            if len(trecho) < 20:
+                    def formatar(match):
+                        numeros = [int(n) for n in _r2.findall(r'\d+', match[1])]
+                        rotulos = []
+                        for n in numeros:
+                            label = f'Anúncio {n}'
+                            aid = amostra[n - 1] if 1 <= n <= len(amostra) else ''
+                            ad = por_id.get(aid)
+                            if not ad:
+                                rotulos.append(label)
                                 continue
-                            matches = [
-                                aid for aid, ad in por_id.items()
-                                if any(trecho in normalizar(ad.get(campo))
-                                       for campo in ('body', 'title', 'description'))
-                            ]
-                            if len(matches) == 1:
-                                ids.extend(matches)
+                            urls = [*(ad.get('images_b64') or []), *(ad.get('images') or [])]
+                            urls = [u for u in urls if isinstance(u, str) and
+                                    u.startswith(('https://', 'http://', 'data:image/'))]
+                            url = next((u for u in urls if R2_PUBLIC_BASE and
+                                        u.startswith(R2_PUBLIC_BASE.rstrip('/') + '/')), urls[0] if urls else '')
+                            descricao = str(ad.get('title') or ad.get('body') or '')[:160]
+                            rotulos.append(
+                                f'<button type="button" class="meta-ad-citation" data-ad-id="{escape(aid)}" '
+                                f'data-creative="{escape(url)}" data-caption="{escape(descricao)}">{label}</button>'
+                            )
+                        return ', '.join(rotulos[:-1]) + (' e ' if len(rotulos) > 1 else '') + rotulos[-1]
 
-                    imagens = []
-                    for aid in dict.fromkeys(ids):
-                        ad = por_id.get(aid, {})
-                        urls = [*(ad.get('images_b64') or []), *(ad.get('images') or [])]
-                        urls = [url for url in urls if isinstance(url, str) and
-                                url.startswith(('https://', 'http://', 'data:image/'))]
-                        url = next((url for url in urls if R2_PUBLIC_BASE and
-                                    url.startswith(R2_PUBLIC_BASE.rstrip('/') + '/')), urls[0] if urls else '')
-                        if not ad:
-                            continue
-                        label = html_module.escape(rotulos.get(aid, 'Anúncio identificado'))
-                        titulo = html_module.escape(str(ad.get('title') or ad.get('body') or '')[:135])
-                        destino = ad.get('snapshot_url') or next(iter(ad.get('videos') or []), '')
-                        link = (
-                            f'<a href="{html_module.escape(destino, quote=True)}" target="_blank" rel="noopener noreferrer">Abrir anúncio</a>'
-                            if isinstance(destino, str) and destino.startswith(('https://', 'http://')) else ''
-                        )
-                        imagem = (
-                            f'<img loading="lazy" src="{html_module.escape(url, quote=True)}" alt="Criativo: {label}">'
-                            if url else ''
-                        )
-                        imagens.append(
-                            f'<figure class="meta-evidence-preview">{imagem}<figcaption><strong>{label}</strong>'
-                            f'<div>ID {html_module.escape(aid)}</div><div>{titulo}</div>{link}</figcaption></figure>'
-                        )
-                    if not imagens:
-                        return ''
-                    return (
-                        '<section class="meta-report-section meta-cited-ads"><h4>'
-                        + content_icon('image') + 'Anúncios citados</h4>'
-                        + '<div class="meta-evidence-media">' + ''.join(imagens) + '</div></section>'
-                    )
+                    fragments = _r2.split(r'(<[^>]+>)', content)
+                    for i in range(0, len(fragments), 2):
+                        fragments[i] = referencia.sub(formatar, fragments[i])
+                    return ''.join(fragments)
 
                 def render_test(title, content):
                     content = _r2.sub(r'<(p|li)><em>(Exemplo:?)</em>', r'<\1 class="meta-test-example"><strong>\2</strong>', content, flags=_r2.I)
@@ -32909,7 +32879,7 @@ setTimeout(syncHeightTabs, 800);
                             f'</div>'
                         )
                         output_parts.append(caixa)
-                return ''.join(output_parts) + criativos_citados(html_str)
+                return vincular_citacoes(''.join(output_parts))
  
             import re as _re_promote
             html = _re_promote.sub(
@@ -32949,10 +32919,6 @@ setTimeout(syncHeightTabs, 800);
                 '.meta-report-section .meta-test-fields .meta-field-group > strong:has(> .meta-field-icon) { display:flex; align-items:center; justify-content:flex-start; margin:0; }\n'
                 '.meta-report-section .meta-test-fields .meta-field-group .meta-field-icon { margin:0 8px 0 0 !important; width:28px !important; height:28px !important; }\n'
                 '.meta-report-section .meta-test-fields .meta-field-group .meta-field-icon svg { width:16px; height:16px; }\n'
-                '.meta-report-section .meta-evidence-media { display:flex; flex-wrap:wrap; gap:12px; margin:14px 0 0; }\n'
-                '.meta-report-section .meta-evidence-preview { width:min(100%,220px); margin:0; padding:8px; border:1px solid #dbe7f3; border-radius:10px; background:#f4f8fc; }\n'
-                '.meta-report-section .meta-evidence-preview img { display:block; width:100%; max-height:190px; object-fit:contain; border-radius:6px; }\n'
-                '.meta-report-section .meta-evidence-preview figcaption { margin-top:6px; color:#475569; font-size:12px; overflow-wrap:anywhere; }\n'
                 '.meta-test-fields > :is(ul,ol):only-child > :is(li,p):only-child { grid-column:1/-1; text-align:left; }\n'
                 '.meta-test-fields > :is(ul,ol):only-child > :is(li,p):only-child > strong:has(> .meta-field-icon) { text-align:center; }\n'
                 '.meta-report-section .meta-test-fields :is(li,p).meta-test-example { grid-column:1/-1; padding:10px 12px; text-align:left; background:#f4f8fc; border:0; border-left:3px solid #bad3eb; border-radius:6px; }\n'
@@ -32963,14 +32929,17 @@ setTimeout(syncHeightTabs, 800);
                 '.meta-analysis-scope > span { display:flex; flex:0 0 16px; color:#526b84; }\n'
                 '.meta-analysis-scope svg { width:16px; height:16px; }\n'
                 '.meta-analysis-scope p { margin:5px 0 0; }\n'
-                '.meta-cited-ads { margin:14px 0; } .meta-cited-ads h4 { display:flex; align-items:center; margin:0; color:#173653; } .meta-cited-ads figcaption a { display:inline-block; margin-top:6px; color:#245b91; }\n'
+                '.meta-ad-citation { display:inline; padding:0 3px; border:0; border-radius:4px; background:#e7f1fb; color:#245b91; font:inherit; font-weight:700; white-space:nowrap; cursor:pointer; }\n'
+                '.meta-ad-citation:hover,.meta-ad-citation:focus-visible { text-decoration:underline; }\n'
+                '.meta-ad-preview { position:fixed; inset:auto; margin:0; width:min(260px,calc(100vw - 16px)); box-sizing:border-box; padding:10px; border:1px solid #ccdeee; border-radius:10px; background:white; color:#173653; box-shadow:0 8px 24px #17365330; font:13px/1.4 DM Sans,sans-serif; pointer-events:none; }\n'
+                '.meta-ad-preview img { display:block; width:100%; max-height:230px; object-fit:contain; margin-bottom:7px; }\n'
                 '</style>\n'
             )
             # Localiza somente o texto visível, sem alterar URLs, atributos ou a identificação do criativo.
             fragments = _re.split(r'(<[^>]+>)', html + scope_footer)
             for i in range(0, len(fragments), 2):
                 fragments[i] = _localizar_ctas_meta(fragments[i])
-            return (styles if scope_footer or 'meta-report-section' in html else '') + ''.join(fragments)
+            return (styles if scope_footer or 'meta-report-section' in html or 'meta-ad-citation' in html else '') + ''.join(fragments)
  
         relatorios_ads      = {str(i): _md_to_html_ads(a.get("relatorio",""), a, st.session_state.get("ads_cache")) for i, a in enumerate(analises_ads)}
         relatorios_ads_json = _json_analises.dumps(relatorios_ads, ensure_ascii=False)
@@ -33550,6 +33519,7 @@ function enhanceAdsReport(root) {{
     }}
     root.querySelectorAll('hr').forEach(function(hr) {{ hr.remove(); }});
     root.querySelectorAll('.sec-content:not(.test-priorities)').forEach(function(section) {{
+        if (section.querySelector('li .meta-ad-citation')) return;
         var allItems = Array.from(section.querySelectorAll('li'));
         var items = ACTIVE_TYPE === 'estrategia'
             ? allItems.filter(function(li) {{ return !li.parentElement.closest('li'); }})
@@ -33718,6 +33688,50 @@ function syncH() {{
     }}
 }}
  
+function bindMetaAdPreviews(root) {{
+    var doc = root.ownerDocument;
+    var win = doc.defaultView;
+    var preview = doc.createElement('div');
+    if (!preview.showPopover) return;
+    var active = null;
+    preview.className = 'meta-ad-preview';
+    preview.setAttribute('popover', 'manual');
+    preview.setAttribute('role', 'tooltip');
+
+    function close() {{
+        if (preview.matches(':popover-open')) preview.hidePopover();
+        active = null;
+    }}
+    function show(trigger) {{
+        if (!preview.isConnected) root.appendChild(preview);
+        preview.replaceChildren();
+        if (trigger.dataset.creative) {{
+            var img = doc.createElement('img');
+            img.alt = 'Criativo do anúncio';
+            img.addEventListener('error', function() {{ img.remove(); }});
+            img.src = trigger.dataset.creative;
+            preview.appendChild(img);
+        }}
+        var caption = doc.createElement('div');
+        caption.textContent = 'ID ' + trigger.dataset.adId + (trigger.dataset.caption ? ' · ' + trigger.dataset.caption : '');
+        preview.appendChild(caption);
+        if (!preview.matches(':popover-open')) preview.showPopover();
+        active = trigger;
+        var rect = trigger.getBoundingClientRect();
+        var height = preview.offsetHeight;
+        preview.style.left = Math.max(8, Math.min(rect.left, win.innerWidth - preview.offsetWidth - 8)) + 'px';
+        preview.style.top = Math.max(8, rect.bottom + height + 8 <= win.innerHeight ? rect.bottom + 6 : rect.top - height - 6) + 'px';
+    }}
+    root.querySelectorAll('.meta-ad-citation').forEach(function(trigger) {{
+        trigger.addEventListener('pointerenter', function(event) {{ if (event.pointerType === 'mouse') show(trigger); }});
+        trigger.addEventListener('pointerleave', close);
+        trigger.addEventListener('focus', function() {{ show(trigger); }});
+        trigger.addEventListener('blur', close);
+        trigger.addEventListener('click', function() {{ show(trigger); }});
+        trigger.addEventListener('keydown', function(event) {{ if (event.key === 'Escape' && active === trigger) {{ close(); event.stopPropagation(); }} }});
+    }});
+}}
+
 function toggleAds(idx) {{
     var b = document.getElementById('rb_' + idx);
     var r = document.getElementById('rr_' + idx);
@@ -33735,6 +33749,7 @@ function toggleAds(idx) {{
     if (!open && r && !r.dataset.loaded) {{
         r.innerHTML = RELS[String(idx)] || '';
         enhanceAdsReport(r);
+        bindMetaAdPreviews(r);
         r.dataset.loaded = '1';
     }}
     setTimeout(syncH, 100);
@@ -33791,6 +33806,7 @@ function abrirModal(idx) {{
         + 'overflow-y:auto;max-height:75vh;word-break:break-word;';
     body.innerHTML = html || '<p style="color:#9ca3af">Sem conteúdo.</p>';
  
+    bindMetaAdPreviews(body);
     box.appendChild(hdr);
     box.appendChild(body);
     ov.appendChild(box);
@@ -33816,6 +33832,7 @@ function toggleModalView(html, raw) {{
         body.style.fontFamily = ''; body.style.whiteSpace = '';
         body.style.fontSize   = '14px'; body.style.background = '#fff'; body.style.color = '#374151';
         body.innerHTML  = html;
+        bindMetaAdPreviews(body);
         btn.textContent = 'Ver texto original';
     }}
 }}

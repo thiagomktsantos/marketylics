@@ -30725,7 +30725,7 @@ Abaixo estão as imagens reais dos criativos e as transcrições dos vídeos (qu
 
                         parts.append("""
 ---
-Produza uma análise estratégica de cerca de 300 a 400 palavras, em Markdown, com parágrafos curtos e sem repetir o diagnóstico nas recomendações.
+Produza uma análise estratégica de cerca de 300 a 400 palavras, em Markdown, com parágrafos curtos. Comece em ### Diagnóstico, sem apresentação nem preâmbulo.
 
 ### Diagnóstico
 Resuma a estratégia observada e destaque a principal oportunidade em duas ou três frases.
@@ -30734,7 +30734,7 @@ Resuma a estratégia observada e destaque a principal oportunidade em duas ou tr
 Analise a proposta de valor, os argumentos da copy, os formatos e as chamadas para ação disponíveis. Explique o que funciona, o que se repete e onde há espaço para diferenciar. Sustente os pontos com dois ou três exemplos distintos, citando o número do anúncio e o trecho original ou detalhe observado. Se a amostra não trouxer exemplos distintos, indique essa limitação.
 
 ### Prioridades de teste
-Liste até três testes em ordem de prioridade, com nomes específicos. Para cada teste, indique o anúncio ou padrão que motivou a ação, a hipótese, uma variação inédita de copy, título, CTA ou criativo pronta para testar e a métrica para avaliar o resultado. Identifique a variação como proposta. Quando possível, mantenha as demais variáveis constantes.
+Liste até três testes em ordem de prioridade. Use um subtítulo Markdown por teste no formato #### 1. Teste: Nome, com campos em lista e rótulos em negrito (Motivação, Hipótese, Variação proposta e Métrica). Para cada teste, indique o anúncio ou padrão que motivou a ação, a hipótese, uma variação inédita de copy, título, CTA ou criativo pronta para testar e a métrica para avaliar o resultado. Identifique a variação como proposta. Quando possível, mantenha as demais variáveis constantes.
 
 Use a amostra como evidência. Não invente elementos visuais, métricas, preços, garantias, investimento ou resultados. Se os dados forem insuficientes, responda em menos palavras.""")
 
@@ -30809,7 +30809,7 @@ Amostra dos anúncios:
 {resumo}
 
 ---
-Produza uma análise estratégica de cerca de 300 a 400 palavras, em Markdown, com parágrafos curtos e sem repetir o diagnóstico nas recomendações.
+Produza uma análise estratégica de cerca de 300 a 400 palavras, em Markdown, com parágrafos curtos. Comece em ### Diagnóstico, sem apresentação nem preâmbulo.
 
 ### Diagnóstico
 Resuma a estratégia observada e destaque a principal oportunidade em duas ou três frases.
@@ -30818,7 +30818,7 @@ Resuma a estratégia observada e destaque a principal oportunidade em duas ou tr
 Analise a proposta de valor, os argumentos da copy, os formatos e as chamadas para ação disponíveis. Explique o que funciona, o que se repete e onde há espaço para diferenciar. Sustente os pontos com dois ou três exemplos distintos, citando o número do anúncio e o trecho original ou detalhe observado. Se a amostra não trouxer exemplos distintos, indique essa limitação.
 
 ### Prioridades de teste
-Liste até três testes em ordem de prioridade, com nomes específicos. Para cada teste, indique o anúncio ou padrão que motivou a ação, a hipótese, uma variação inédita de copy, título, CTA ou criativo pronta para testar e a métrica para avaliar o resultado. Identifique a variação como proposta. Quando possível, mantenha as demais variáveis constantes.
+Liste até três testes em ordem de prioridade. Use um subtítulo Markdown por teste no formato #### 1. Teste: Nome, com campos em lista e rótulos em negrito (Motivação, Hipótese, Variação proposta e Métrica). Para cada teste, indique o anúncio ou padrão que motivou a ação, a hipótese, uma variação inédita de copy, título, CTA ou criativo pronta para testar e a métrica para avaliar o resultado. Identifique a variação como proposta. Quando possível, mantenha as demais variáveis constantes.
 
 Use a amostra como evidência. Não invente elementos visuais, métricas, preços, garantias, investimento ou resultados. Se os dados forem insuficientes, responda em menos palavras.""")
                         st.session_state[chave_ia_geral] = resp.text
@@ -32548,8 +32548,13 @@ setTimeout(syncHeightTabs, 800);
             if not txt: return ""
             import re as _re
  
-            txt = txt.replace("&", "&amp;")
+            txt = _re.sub(
+                r"\A\s*(?:ol[áa][,!]?\s+|excelente[!,.]?\s+)?(?:\*\*)?como especialista[^\n]*(?:\n|$)",
+                "", txt, flags=_re.IGNORECASE,
+            )
+            txt = txt.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
             txt = _re.sub(r'\*\*(.+?)\*\*', r'<strong>\1</strong>', txt)
+            txt = _re.sub(r'^#### (.+)$', r'<h3>\1</h3>', txt, flags=_re.MULTILINE)
             txt = _re.sub(r'^### (.+)$', r'<h3>\1</h3>', txt, flags=_re.MULTILINE)
             txt = _re.sub(r'^## (.+)$',  r'<h2>\1</h2>', txt, flags=_re.MULTILINE)
             txt = _re.sub(r'^# (.+)$',   r'<h1>\1</h1>', txt, flags=_re.MULTILINE)
@@ -32704,16 +32709,62 @@ setTimeout(syncHeightTabs, 800);
                     return _limpar_titulo_ads(hdr_txt)
  
                 partes = _r2.split(r'(<h[23][^>]*>.*?</h[23]>)', html_str, flags=_r2.DOTALL)
-                output_parts = []
+                output_parts = [partes[0]]
+                sections = [
+                    (_limpar_titulo_ads_local(_r2.sub(r'^<h[23]>|</h[23]>$', '', partes[i])),
+                     partes[i + 1])
+                    for i in range(1, len(partes), 2)
+                ]
+                field_icons = {
+                    'motivação': 'search', 'hipótese': 'lightbulb', 'métrica': 'chart',
+                    'criativo': 'image', 'cta': 'target', 'copy': 'megaphone',
+                    'título': 'clipboard', 'variação': 'rocket',
+                }
+
+                def content_icon(key):
+                    return (
+                        '<span aria-hidden="true" style="display:inline-flex;width:17px;height:17px;'
+                        'vertical-align:middle;margin-right:8px;color:#2563a6;">'
+                        + ICON_SVG_ADS[key] + '</span>'
+                    )
+
+                def add_field_icon(match):
+                    label = match.group(2).strip().lower()
+                    key = next((icon for field, icon in field_icons.items() if label.startswith(field)), None)
+                    return match.group(1) + (content_icon(key) if key else '') + match.group(2)
+
+                def render_test(title, content):
+                    content = _r2.sub(r'(<(?:p|li)><strong>)([^<]+)', add_field_icon, content)
+                    return (
+                        '<article style="margin:12px 0;padding:14px 16px;border:1px solid #d7e4f2;'
+                        'border-radius:10px;background:#f8fafc;">'
+                        f'<h4 style="margin:0 0 10px;color:#173653;">{content_icon("target")}{title}</h4>'
+                        f'<div style="line-height:1.6;">{content}</div></article>'
+                    )
+
+                test_heading = _r2.compile(r'^(?:\d+[.)]\s*)?teste\s*(?:\d+\s*)?(?:[:.\-–—]|$)', _r2.I)
                 i2 = 0
-                while i2 < len(partes):
-                    parte = partes[i2]
-                    m_hdr = _r2.match(r'<(h[23])[^>]*>(.*?)<\/h[23]>', parte, flags=_r2.DOTALL)
-                    if m_hdr:
-                        hdr_txt       = m_hdr.group(2)
-                        hdr_txt_clean = _limpar_titulo_ads_local(hdr_txt)
-                        conteudo      = partes[i2 + 1] if i2 + 1 < len(partes) else ""
-                        i2 += 1
+                while i2 < len(sections):
+                    hdr_txt_clean, conteudo = sections[i2]
+                    i2 += 1
+                    priority = hdr_txt_clean.casefold() == 'prioridades de teste'
+                    if priority:
+                        while i2 < len(sections) and test_heading.match(sections[i2][0]):
+                            test_title, test_content = sections[i2]
+                            i2 += 1
+                            while i2 < len(sections):
+                                field_title, field_content = sections[i2]
+                                if not any(field_title.casefold().startswith(field) for field in field_icons):
+                                    break
+                                test_content += f'<p><strong>{field_title}</strong></p>{field_content}'
+                                i2 += 1
+                            conteudo += render_test(test_title, test_content)
+                        if not conteudo.strip():
+                            continue
+                    elif hdr_txt_clean.casefold() in ('diagnóstico', 'mensagem, formatos e cta'):
+                        icons = iter(('megaphone', 'image', 'target') if hdr_txt_clean.casefold() != 'diagnóstico' else ('search',))
+                        conteudo = _r2.sub(r'<p>', lambda _: '<p>' + content_icon(next(icons, 'clipboard')), conteudo)
+                    if hdr_txt_clean:
                         icon_svg, icon_bg = _get_icon_for_title_ads(hdr_txt_clean)
                         title_color = _get_title_color_ads(hdr_txt_clean)
                         caixa = (
@@ -32722,14 +32773,11 @@ setTimeout(syncHeightTabs, 800);
                             f'  <div class="sec-body">'
                             f'    <div class="sec-title" style="color:{title_color};">{hdr_txt_clean.upper()}</div>'
                             f'    <div class="sec-divider" style="background:{title_color}33;"></div>'
-                            f'    <div class="sec-content">{conteudo}</div>'
+                            f'    <div class="sec-content{" test-priorities" if priority else ""}">{conteudo}</div>'
                             f'  </div>'
                             f'</div>'
                         )
                         output_parts.append(caixa)
-                    else:
-                        output_parts.append(parte)
-                    i2 += 1
                 return ''.join(output_parts)
  
             import re as _re_promote
@@ -33331,7 +33379,7 @@ function enhanceAdsReport(root) {{
         }});
     }}
     root.querySelectorAll('hr').forEach(function(hr) {{ hr.remove(); }});
-    root.querySelectorAll('.sec-content').forEach(function(section) {{
+    root.querySelectorAll('.sec-content:not(.test-priorities)').forEach(function(section) {{
         var allItems = Array.from(section.querySelectorAll('li'));
         var items = ACTIVE_TYPE === 'estrategia'
             ? allItems.filter(function(li) {{ return !li.parentElement.closest('li'); }})

@@ -32790,7 +32790,7 @@ setTimeout(syncHeightTabs, 800);
                         if ad.get('id')
                     }
                     amostra = registro.get('amostra_ad_ids') or []
-                    prefixo = r'an[úu]ncios?\s*(?:n[º°.]?\s*)?'
+                    prefixo = r'(?:an[úu]ncios?|ads?)\s*(?:n[º°.]?\s*)?'
                     referencia = _r2.compile(
                         rf'\b{prefixo}(#?\d+(?:[ \t]*(?:,|;|e)[ \t]*(?:{prefixo})?#?\d+)*)',
                         _r2.I,
@@ -33069,6 +33069,13 @@ setTimeout(syncHeightTabs, 800);
                     titulo_principal_a = f'Análise do anúncio {a["amostra_ad_ids"][0]} — {a.get("empresa") or ""}'.rstrip(" —")
                 elif a.get("tipo") == "anuncio_ind" and not titulo_principal_a.startswith("Análise"):
                     titulo_principal_a = f"Análise do {titulo_principal_a[:1].lower()}{titulo_principal_a[1:]}"
+                elif not _re_titulo_ads.search(r"\banálise\b", titulo_principal_a, _re_titulo_ads.I):
+                    if a.get("tipo") == "comparativo_ads":
+                        titulo_principal_a = _re_titulo_ads.sub(r"^Comparativo(?: Geral)?", "Análise comparativa", titulo_principal_a, flags=_re_titulo_ads.I)
+                    elif a.get("tipo") == "anuncio_completo":
+                        titulo_principal_a = _re_titulo_ads.sub(r"^Anúncios", "Análise de anúncios", titulo_principal_a, flags=_re_titulo_ads.I)
+                    if not _re_titulo_ads.search(r"\banálise\b", titulo_principal_a, _re_titulo_ads.I):
+                        titulo_principal_a = f"Análise — {titulo_principal_a}"
                 titulo_a = titulo_principal_a.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;")
                 data_a = data_analise_a.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;")
                 nome_arq = titulo_a.replace(" ","_").replace("/","_").replace("(","").replace(")","").replace(".","")
@@ -33416,6 +33423,16 @@ body { padding-bottom:8px; }
 .analysis-kpi-icon svg { width:22px; height:22px; }
 .analysis-kpi-value { font-size:clamp(20px,1vw,26px); }
 .analysis-kpi-label { font-size:clamp(10px,.48vw,12px); margin-top:1px; }
+.meta-analysis-counts { display:flex; flex-wrap:wrap; gap:12px; margin-bottom:14px; }
+.meta-analysis-total { display:flex; align-items:center; gap:12px; padding:13px 16px; border-radius:10px; background:#0e2a47; color:#fff; }
+.meta-analysis-total strong { display:block; font-size:25px; line-height:1.1; }
+.meta-analysis-total span,.meta-analysis-format span { display:block; font-size:12px; }
+.meta-analysis-total svg,.meta-analysis-format svg { width:20px; height:20px; flex-shrink:0; }
+.meta-analysis-breakdown { flex:1 1 360px; padding:9px 13px; border:1px solid #e2e8f0; border-radius:10px; background:#f8fafc; color:#173653; }
+.meta-analysis-breakdown > strong { font-size:12px; }
+.meta-analysis-formats { display:flex; flex-wrap:wrap; gap:10px 22px; margin-top:5px; }
+.meta-analysis-format { display:flex; align-items:center; gap:8px; }
+.meta-analysis-format svg { color:#245b91; }
 @media (max-width:800px) {
     .analysis-kpis { grid-template-columns:repeat(2,minmax(0,1fr)); }
     .analysis-kpi:nth-child(2) { border-right:0; }
@@ -33596,23 +33613,32 @@ function enhanceAdsReport(root) {{
     while (ctaWalker.nextNode()) ctaNodes.push(ctaWalker.currentNode);
     ctaNodes.forEach(function(node) {{ node.nodeValue = normalizeScopeNote(node.nodeValue); }});
     var text = (root.textContent || '').replace(/\s+/g, ' ').trim();
-    var formatMatch = text.match(/(\d+)\s+imagens[\s\S]{{0,80}}?(\d+)\s+v[íi]deos/i);
-    var carouselMatch = text.match(/(\d+)\s+carross[ée]is/i);
-    var noCarousel = /aus[êe]ncia\s+de\s+carross[ée]is|n[aã]o\s+h[aá]\s+uso\s+de\s+formato\s+carrossel/i.test(text);
-    if (formatMatch) {{
-        var images = parseInt(formatMatch[1], 10) || 0;
-        var videos = parseInt(formatMatch[2], 10) || 0;
-        var carousels = carouselMatch ? (parseInt(carouselMatch[1], 10) || 0) : (noCarousel ? 0 : null);
-        var total = images + videos + (carousels || 0);
+    var scope = root.querySelector('.meta-analysis-scope');
+    var scopeText = scope ? scope.textContent : '';
+    var sample = scopeText.match(/Base da análise:\s*(\d+)\s+(?:an[úu]ncios?\b|de\s+\d+\s+an[úu]ncios?\b)/i);
+    var formatsText = sample ? scopeText : text;
+    var imageMatch = formatsText.match(/\b(\d+)\s+ima(?:gem|gens)\b/i);
+    var videoMatch = formatsText.match(/\b(\d+)\s+v[íi]deos?\b/i);
+    var carouselMatch = formatsText.match(/\b(\d+)\s+carross[ée](?:l|is)\b/i);
+    if (sample || (imageMatch && videoMatch)) {{
+        var total = sample ? Number(sample[1]) : null;
         var metrics = [
-            ['megaphone', total, 'Anúncios'], ['image', images, 'Imagens'], ['play', videos, 'Vídeos'], ['layers', carousels === null ? '—' : carousels, 'Carrosséis']
+            ['image', imageMatch, sample ? 'Imagens avaliadas' : 'Imagens'],
+            ['play', videoMatch, sample ? 'Vídeos transcritos' : 'Vídeos'],
+            ['layers', carouselMatch, 'Carrosséis']
         ];
         var kpis = document.createElement('div');
-        kpis.className = 'analysis-kpis';
-        kpis.innerHTML = metrics.map(function(m) {{
-            return '<div class="analysis-kpi"><div class="analysis-kpi-icon">' + reportIcon(m[0]) + '</div>'
-                + '<div><div class="analysis-kpi-value">' + m[1] + '</div><div class="analysis-kpi-label">' + m[2] + '</div></div></div>';
-        }}).join('');
+        kpis.className = 'meta-analysis-counts';
+        var summary = total !== null
+            ? '<div class="meta-analysis-total">' + reportIcon('megaphone') + '<div><strong>' + total
+                + '</strong><span>' + (total === 1 ? 'Anúncio analisado' : 'Anúncios analisados') + '</span></div></div>'
+            : '';
+        kpis.innerHTML = summary + '<div class="meta-analysis-breakdown"><strong>'
+            + (sample ? 'Mídias avaliadas na amostra' : 'Por formato · contagem citada no relatório')
+            + '</strong><div class="meta-analysis-formats">' + metrics.map(function(m) {{
+                return '<div class="meta-analysis-format">' + reportIcon(m[0]) + '<div><strong>'
+                    + (m[1] ? Number(m[1][1]) : 'Sem informação') + '</strong><span>' + m[2] + '</span></div></div>';
+            }}).join('') + '</div></div>';
         root.insertBefore(kpis, root.firstChild);
     }}
     var firstParagraph = Array.from(root.children).find(function(el) {{ return el.tagName === 'P'; }});

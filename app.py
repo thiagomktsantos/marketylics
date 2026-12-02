@@ -2148,16 +2148,21 @@ def _comprimir_video(conteudo: bytes, content_type: str):
     except Exception:
         return conteudo, content_type, None
 
-def _transcrever_video_whisper(conteudo: bytes) -> str:
+def _transcrever_video_whisper(conteudo: bytes, *, diagnosticar: bool = False) -> str:
     """Extrai o áudio do vídeo (via ffmpeg) e transcreve localmente com o
     Whisper open-source (faster-whisper) — roda na CPU do próprio
     servidor, sem custo de API. Devolve string vazia se o modelo não
     tiver carregado, o ffmpeg não estiver disponível, o vídeo não tiver
     áudio, ou qualquer etapa falhar — nunca quebra o fluxo de
     coleta/análise."""
+    def falha(mensagem):
+        if diagnosticar:
+            raise RuntimeError(mensagem)
+        return ""
+
     _wm = whisper_model_ou_none()
     if _wm is None:
-        return ""
+        return falha("Whisper indisponível: o modelo não foi carregado.")
 
     import subprocess
     import tempfile
@@ -2165,7 +2170,7 @@ def _transcrever_video_whisper(conteudo: bytes) -> str:
     import shutil
 
     if shutil.which("ffmpeg") is None:
-        return ""
+        return falha("Extração de áudio: FFmpeg indisponível.")
 
     try:
         with tempfile.TemporaryDirectory() as tmp:
@@ -2184,23 +2189,39 @@ def _transcrever_video_whisper(conteudo: bytes) -> str:
                     cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=180
                 )
             if resultado.returncode != 0 or not os.path.exists(audio) or os.path.getsize(audio) == 0:
-                return ""  # sem faixa de áudio, ou falha ao extrair
+                stderr = resultado.stderr or b""
+                if b"does not contain any stream" in stderr or b"matches no streams" in stderr:
+                    return falha("Extração de áudio: o arquivo armazenado não tem faixa de áudio.")
+                return falha(f"Extração de áudio: FFmpeg não conseguiu ler a faixa (código {resultado.returncode}).")
 
             def _transcrever_sync():
                 with _recurso_cpu_pesada("whisper-inferencia"):
                     segmentos, _info = _wm.transcribe(audio, language="pt", vad_filter=True)
-                    return " ".join(s.text.strip() for s in segmentos).strip()
+                    texto = " ".join(s.text.strip() for s in segmentos).strip()
+                    if diagnosticar and not texto:
+                        segmentos, _info = _wm.transcribe(audio, language="pt", vad_filter=False)
+                        texto = " ".join(s.text.strip() for s in segmentos).strip()
+                    return texto
 
             from concurrent.futures import ThreadPoolExecutor as _TPE, TimeoutError as _TimeoutErr
             _timeout_whisper = st.secrets.get("WHISPER_TRANSCRIBE_TIMEOUT_SEGUNDOS", )
             with _TPE(max_workers=1) as _exec_whisper:
                 _future = _exec_whisper.submit(_transcrever_sync)
                 try:
-                    return _future.result(timeout=_timeout_whisper)
+                    texto = _future.result(timeout=_timeout_whisper)
                 except _TimeoutErr:
-                    return ""
-    except Exception:
+                    return falha("Whisper: tempo limite de transcrição excedido.")
+                except Exception as erro:
+                    return falha(f"Whisper: falha na inferência ({type(erro).__name__}).")
+                return texto or falha("Whisper: nenhuma fala identificada no áudio extraído.")
+    except subprocess.TimeoutExpired:
+        return falha("Extração de áudio: tempo limite do FFmpeg excedido.")
+    except RuntimeError:
+        if diagnosticar:
+            raise
         return ""
+    except Exception as erro:
+        return falha(f"Preparação do áudio: falha ({type(erro).__name__}).")
 
 def _consultar_transcricoes_por_hash(user_id, hashes):
     textos = {}
@@ -2274,26 +2295,42 @@ def _pedir_transcricao_anuncio_meta(user_id, empresa, anuncio):
             midias.update({m["id"]: m["url_cdn"] for m in resultado.data or [] if m.get("url_cdn")})
         if not midias:
             raise RuntimeError("Nenhum arquivo armazenado foi encontrado para este anúncio.")
+        falhas = []
         for midia_id, url in midias.items():
             try:
                 resposta = _http_get(url, timeout=30)
                 resposta.raise_for_status()
-                texto = _transcrever_video_whisper(resposta.content)
-            except Exception:
+            except Exception as erro:
+                status = getattr(getattr(erro, "response", None), "status_code", None)
+                falhas.append(f"Download do vídeo: HTTP {status}." if status else
+                              f"Download do vídeo: falha ({type(erro).__name__}).")
                 continue
-            if not texto:
+            if not resposta.content:
+                falhas.append("Download do vídeo: o arquivo recebido estava vazio.")
                 continue
-            salvo = (
-                supabase.table("midias").update({"transcricao": texto})
-                .eq("user_id", user_id).eq("id", midia_id).execute()
-            )
+            try:
+                texto = _transcrever_video_whisper(resposta.content, diagnosticar=True)
+            except RuntimeError as erro:
+                falhas.append(str(erro))
+                continue
+            try:
+                salvo = (
+                    supabase.table("midias").update({"transcricao": texto})
+                    .eq("user_id", user_id).eq("id", midia_id).execute()
+                )
+            except Exception as erro:
+                falhas.append(f"Banco: falha ao salvar a transcrição ({type(erro).__name__}).")
+                continue
             if salvo.data:
                 atualizar_atividade(atividade_id, "concluido", {**detalhes, "transcritas": 1})
                 return True, "Transcrição salva."
-        raise RuntimeError("A tentativa terminou sem uma transcrição salva.")
+            falhas.append("Banco: a gravação não retornou o registro atualizado.")
+        raise RuntimeError(" ".join(dict.fromkeys(falhas)))
     except Exception as erro:
-        atualizar_atividade(atividade_id, "erro", {**detalhes, "aviso": str(erro)})
-        return False, str(erro)
+        mensagem = str(erro) if isinstance(erro, RuntimeError) else f"Consulta das mídias: falha ({type(erro).__name__})."
+        print(f"[META-TRANSCRICAO] anúncio={detalhes['ad_id']} {mensagem}", flush=True)
+        atualizar_atividade(atividade_id, "erro", {**detalhes, "aviso": mensagem})
+        return False, mensagem
 
 
 def obter_transcricao_video(url_video: str, user_id: str = None) -> str:

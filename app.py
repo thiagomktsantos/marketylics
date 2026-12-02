@@ -460,7 +460,12 @@ def _contexto_visual_empresas_relatorio(registro, minha_empresa):
             f'<strong>{escape(nome)}</strong>'
             + (f'<span>· {etiqueta}</span>' if etiqueta else '') + '</span>'
         )
-    return '<div style="display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px;">' + "".join(itens) + '</div>'
+    return (
+        '<div style="display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;margin:0 0 14px;">'
+        '<span style="color:#173653;font-size:12px;font-weight:750;white-space:nowrap;">Empresas analisadas</span>'
+        + "".join(itens) + '</div>'
+    )
+
 
 
 def _icone_assunto_evidencia_ads(conteudo):
@@ -483,6 +488,19 @@ def _icone_assunto_evidencia_ads(conteudo):
             if re.search(padrao, trecho):
                 return icone
     return "quote"
+
+
+_SVG_LEITURA_EMPRESAS = (
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" '
+    'stroke-linecap="round" stroke-linejoin="round">'
+    '<path d="M4 19V5M4 19h16M8 15v-3m4 3V8m4 7v-5m4 5V5"/></svg>'
+)
+_SVG_CARD_EMPRESA = (
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" '
+    'stroke-linecap="round" stroke-linejoin="round">'
+    '<rect x="5" y="3" width="14" height="18" rx="2"/>'
+    '<path d="M9 7h.01M15 7h.01M9 11h.01M15 11h.01M9 15h.01M15 15h.01M10 21v-3h4v3"/></svg>'
+)
 
 
 def _cards_leitura_por_empresa(conteudo, empresas, icone, minha_empresa=None):
@@ -34358,7 +34376,7 @@ setTimeout(syncHeightTabs, 800);
                     hdr_txt_clean, conteudo = sections[i2]
                     i2 += 1
                     if comparativo and hdr_txt_clean.casefold() == "leitura por empresa":
-                        conteudo = _cards_leitura_por_empresa(conteudo, empresas, ICON_SVG_ADS["clipboard"], _minha_empresa_analises())
+                        conteudo = _cards_leitura_por_empresa(conteudo, empresas, _SVG_CARD_EMPRESA, _minha_empresa_analises())
                     priority = hdr_txt_clean.casefold() == 'prioridades de teste'
                     evidence = hdr_txt_clean.casefold() in ('evidência', 'evidências')
                     compact = priority or evidence or hdr_txt_clean.casefold() in ('diagnóstico', 'mensagem, formatos e cta')
@@ -34402,9 +34420,12 @@ setTimeout(syncHeightTabs, 800);
                             if heading_icon:
                                 icon_svg = ICON_SVG_ADS[heading_icon]
                         title_color = _get_title_color_ads(hdr_txt_clean)
+                        icon_color = title_color
+                        if hdr_txt_clean.casefold() == "leitura por empresa":
+                            icon_svg, icon_bg, icon_color = _SVG_LEITURA_EMPRESAS, "#ede3fb", "#6c37a9"
                         caixa = (
                             f'<div class="sec-card{" meta-report-section" if compact else ""}">'
-                            f'  <div class="sec-icon-wrap" style="background:{icon_bg};color:{title_color};">{icon_svg}</div>'
+                            f'  <div class="sec-icon-wrap" style="background:{icon_bg};color:{icon_color};">{icon_svg}</div>'
                             f'  <div class="sec-body">'
                             f'    <div class="sec-title" style="color:{title_color};">{hdr_txt_clean.upper()}</div>'
                             f'    <div class="sec-divider" style="background:{title_color}33;"></div>'
@@ -42620,14 +42641,17 @@ setTimeout(syncHeightTabs, 800);
                         conteudo      = partes[i2 + 1] if i2 + 1 < len(partes) else ""
                         if (analise or {}).get("tipo") == "comparativo_ads" and hdr_txt_clean.casefold() == "leitura por empresa":
                             conteudo = _cards_leitura_por_empresa(
-                                conteudo, analise.get("empresas"), ICON_SVG_ADS["clipboard"], _minha_empresa_analises(),
+                                conteudo, analise.get("empresas"), _SVG_CARD_EMPRESA, _minha_empresa_analises(),
                             )
                         i2 += 1
                         icon_svg, icon_bg = _get_icon_for_title_ads(hdr_txt_clean)
                         title_color = _get_title_color_ads(hdr_txt_clean)
+                        icon_color = title_color
+                        if hdr_txt_clean.casefold() == "leitura por empresa":
+                            icon_svg, icon_bg, icon_color = _SVG_LEITURA_EMPRESAS, "#ede3fb", "#6c37a9"
                         caixa = (
                             f'<div class="sec-card">'
-                            f'  <div class="sec-icon-wrap" style="background:{icon_bg};color:{title_color};">{icon_svg}</div>'
+                            f'  <div class="sec-icon-wrap" style="background:{icon_bg};color:{icon_color};">{icon_svg}</div>'
                             f'  <div class="sec-body">'
                             f'    <div class="sec-title" style="color:{title_color};">{hdr_txt_clean.upper()}</div>'
                             f'    <div class="sec-divider" style="background:{title_color}33;"></div>'

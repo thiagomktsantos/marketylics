@@ -15268,6 +15268,20 @@ def salvar_ads_analises():
     except Exception as e:
         st.toast(f"Erro ao salvar análises de ads: {e}", icon="⚠️")
 
+def _contagens_amostra_gads(amostra):
+    contagens = {"total": len(amostra), "imagens": 0, "videos": 0, "carrosseis": 0, "textos": 0}
+    for anuncio in amostra:
+        formato = str(anuncio.get("formato") or "").casefold()
+        for termos, chave in (
+            (("carrossel", "carousel"), "carrosseis"), (("vídeo", "video"), "videos"),
+            (("gráfico", "grafico", "imagem", "image"), "imagens"), (("texto", "text"), "textos"),
+        ):
+            if any(termo in formato for termo in termos):
+                contagens[chave] += 1
+                break
+    return contagens
+
+
 def carregar_gads_analises(user_id):
     """Lê o histórico persistido ao abrir a biblioteca do Google Ads."""
     resultado = (
@@ -40005,6 +40019,7 @@ Abaixo estão as imagens reais dos criativos e o Closed Caption dos vídeos (qua
                             "tipo": "anuncio_completo",
                             "referencias_por_id": True,
                             "amostra_ad_ids": [str(ad.get("id") or "") for ad in amostra_gads],
+                            "contagens_amostra": _contagens_amostra_gads(amostra_gads),
                             "empresa": nome,
                         })
                         salvar_gads_analises()
@@ -40025,28 +40040,42 @@ Abaixo estão as imagens reais dos criativos e o Closed Caption dos vídeos (qua
                 else:
                     criativos_gads, repeticoes_gads = _amostra_ads_sem_midias_repetidas(gads_list)
                     amostra_gads = criativos_gads[:_LIMITE_AMOSTRA_GOOGLE_ADS]
-                    resumo = "\n".join([
-                        f"- {_rotulo_anuncio_analise(a)} [{a['formato']}] Título: {_truncar(a.get('title',''),60) or '—'} | Copy: {_truncar(a.get('body',''),100) or '—'}"
-                        for a in amostra_gads
-                    ])
-                    n_vid = sum(1 for a in gads_list if "Vídeo" in a["formato"])
-                    n_img = sum(1 for a in gads_list if "Gráfico" in a["formato"])
-                    n_car = sum(1 for a in gads_list if "Carrossel" in a["formato"])
-                    n_dyn = sum(1 for a in gads_list if a.get("is_dynamic"))
+                    evidencias = []
+                    anuncios_com_evidencia = []
+                    for anuncio in amostra_gads:
+                        campos = {
+                            "Título": anuncio.get("title") or anuncio.get("titulo"),
+                            "Copy": anuncio.get("body") or anuncio.get("descricao"),
+                            "OCR": anuncio.get("ocr_texto"),
+                            "Closed Caption": anuncio.get("video_cc_raw"),
+                        }
+                        conteudo = " | ".join(
+                            f"{campo}: {_truncar(str(valor).strip(), 650)}"
+                            for campo, valor in campos.items()
+                            if str(valor or "").strip() not in ("", "—", "-")
+                        )
+                        if conteudo:
+                            anuncios_com_evidencia.append(anuncio)
+                            formato = anuncio.get("formato") or "Formato não coletado"
+                            evidencias.append(f"- {_rotulo_anuncio_analise(anuncio)} [{formato}] {conteudo}")
+                    resumo = "\n".join(evidencias)
                     _ph_ads = st.empty()
-                    _render_modal_redes_ia("gerando", f"Estratégia — {nome}", 40, _ph_ads)
                     try:
+                        if not evidencias:
+                            raise ValueError("Sem texto, OCR ou Closed Caption na amostra. Atualize a coleta antes de gerar a análise.")
+                        _render_modal_redes_ia("gerando", f"Estratégia — {nome}", 40, _ph_ads)
                         resp = gerar_com_ia(f"""Você é especialista em mídia paga e marketing digital.
 Analise os anúncios de "{nome}" e gere um relatório estratégico completo em português.
 
-Empresa: {nome} | Total: {len(gads_list)} | {n_img} imagens | {n_vid} vídeos | {n_car} carrosseis | {n_dyn} dinâmicos
+Empresa: {nome} | Registros coletados: {len(gads_list)} | Criativos distintos na amostra: {len(amostra_gads)}
 
-Amostra de criativos distintos:
+Evidências disponíveis na amostra:
 {resumo}
 
 Repetições por criativo da amostra: {_resumo_repeticoes_ads(amostra_gads, repeticoes_gads)}.
 Ao citar um anúncio, use seu ID real no formato Anúncio ID IDENTIFICADOR, sem numerar a amostra.
 Use a frequência como indício de distribuição. Ela não comprova desempenho.
+Fundamente as conclusões nas evidências fornecidas e indique lacunas. Não invente métricas ou estimativas.
 
 ---
 ### 🎯 Estratégia de Mídia
@@ -40062,8 +40091,8 @@ Use a frequência como indício de distribuição. Ela não comprova desempenho.
                             },
                         )
                         base_estrategia = (
-                            f"{len(amostra_gads)} anúncios na amostra de {len(gads_list)}. "
-                            "A análise usou os dados textuais dos criativos distintos. "
+                            f"{len(anuncios_com_evidencia)} anúncios na amostra de {len(gads_list)}. "
+                            f"{len(evidencias)} criativos com evidência textual disponível (copy, OCR ou Closed Caption). "
                             f"Registros com mídia repetida agrupados: {len(gads_list) - len(criativos_gads)}."
                         )
                         texto_estrategia = resp.text + _nota_base_analise_ads(base_estrategia)
@@ -40079,7 +40108,8 @@ Use a frequência como indício de distribuição. Ela não comprova desempenho.
                             "relatorio": texto_estrategia,
                             "tipo": "estrategia",
                             "referencias_por_id": True,
-                            "amostra_ad_ids": [str(ad.get("id") or "") for ad in amostra_gads],
+                            "amostra_ad_ids": [str(ad.get("id") or "") for ad in anuncios_com_evidencia],
+                            "contagens_amostra": _contagens_amostra_gads(anuncios_com_evidencia),
                             "empresa": nome,
                         })
                         salvar_gads_analises()
@@ -40092,6 +40122,7 @@ Use a frequência como indício de distribuição. Ela não comprova desempenho.
                     except Exception as ex:
                         _ph_ads.empty()
                         st.session_state[chave_ia_geral] = f"Erro: {ex}"
+                        st.toast(st.session_state[chave_ia_geral], icon="⚠️")
                         st.rerun()
 
             import streamlit.components.v1 as _comp_debug
@@ -42918,7 +42949,18 @@ setTimeout(syncHeightTabs, 800);
 .gads-ad-preview { position:fixed; inset:auto; margin:0; width:min(260px,calc(100vw - 16px)); box-sizing:border-box; padding:10px; border:1px solid #ccdeee; border-radius:10px; background:white; color:#173653; box-shadow:0 8px 24px #17365330; font:13px/1.4 DM Sans,sans-serif; pointer-events:none; }
 .gads-ad-preview img { display:block; width:100%; max-height:230px; object-fit:contain; margin-bottom:7px; }
 </style>""" if "gads-ad-citation" in html or "test-priorities" in html or "gads-message-section" in html else ""
-            return estilos_citacoes + _contexto_visual_empresas_relatorio(analise, _minha_empresa_analises()) + html + rodape_fontes
+            contagens = registro.get("contagens_amostra")
+            if contagens is None and registro.get("tipo") in ("estrategia", "anuncio_completo"):
+                ids = {str(aid) for aid in registro.get("amostra_ad_ids") or [] if aid}
+                if ids:
+                    anuncios_salvos = [por_id[aid] for aid in ids if registro.get("referencias_por_id") and aid in por_id]
+                    contagens = (_contagens_amostra_gads(anuncios_salvos)
+                                 if len(anuncios_salvos) == len(ids) else {"total": len(ids)})
+            amostra_html = ""
+            if contagens:
+                counts_json = escape(_json_analises.dumps(contagens), quote=True)
+                amostra_html = f'<span class="gads-amostra-contagens" data-counts="{counts_json}" hidden></span>'
+            return amostra_html + estilos_citacoes + _contexto_visual_empresas_relatorio(analise, _minha_empresa_analises()) + html + rodape_fontes
  
         relatorios_ads      = {str(i): _md_to_html_ads(a.get("relatorio",""), a) for i, a in enumerate(analises_ads)}
         relatorios_gads_json = _json_analises.dumps(relatorios_ads, ensure_ascii=False)
@@ -43123,6 +43165,7 @@ body { padding-bottom:8px; }
     background:#fff; border:1px solid #dbe3ec; border-radius:12px;
     margin-bottom:12px; overflow:hidden;
 }
+@media(min-width:651px) { .analysis-kpis:has(> :nth-child(5)) { grid-template-columns:repeat(5,minmax(0,1fr)); } }
 .analysis-kpi { display:flex; align-items:center; gap:12px; min-height:74px; padding:15px 18px; border-right:1px solid #e5e7eb; }
 .analysis-kpi:last-child { border-right:0; }
 .analysis-kpi-icon { width:40px; height:40px; border-radius:10px; display:flex; align-items:center; justify-content:center; }
@@ -43371,25 +43414,21 @@ function enhanceAdsReport(root) {{
     var ctaNodes = [];
     while (ctaWalker.nextNode()) ctaNodes.push(ctaWalker.currentNode);
     ctaNodes.forEach(function(node) {{ node.nodeValue = normalizeScopeNote(localizeCtaTerms(node.nodeValue)); }});
-    var text = (root.textContent || '').replace(/\s+/g, ' ').trim();
-    var formatMatch = text.match(/(\d+)\s+imagens[\s\S]{{0,80}}?(\d+)\s+v[íi]deos/i);
-    var carouselMatch = text.match(/(\d+)\s+carross[ée]is/i);
-    var noCarousel = /aus[êe]ncia\s+de\s+carross[ée]is|n[aã]o\s+h[aá]\s+uso\s+de\s+formato\s+carrossel/i.test(text);
-    if (formatMatch) {{
-        var images = parseInt(formatMatch[1], 10) || 0;
-        var videos = parseInt(formatMatch[2], 10) || 0;
-        var carousels = carouselMatch ? (parseInt(carouselMatch[1], 10) || 0) : (noCarousel ? 0 : null);
-        var total = images + videos + (carousels || 0);
+    var counts = root.querySelector('.gads-amostra-contagens');
+    if (counts) {{
+        var stats = JSON.parse(counts.dataset.counts);
         var metrics = [
-            ['megaphone', total, 'Anúncios'], ['image', images, 'Imagens'], ['play', videos, 'Vídeos'], ['layers', carousels === null ? '—' : carousels, 'Carrosséis']
+            ['megaphone', stats.total, 'Anúncios'], ['image', stats.imagens ?? '—', 'Imagens'],
+            ['play', stats.videos ?? '—', 'Vídeos'], ['layers', stats.carrosseis ?? '—', 'Carrosséis']
         ];
+        if (stats.textos > 0) metrics.push(['message', stats.textos, 'Texto']);
         var kpis = document.createElement('div');
         kpis.className = 'analysis-kpis';
         kpis.innerHTML = metrics.map(function(m) {{
             return '<div class="analysis-kpi"><div class="analysis-kpi-icon">' + reportIcon(m[0]) + '</div>'
                 + '<div><div class="analysis-kpi-value">' + m[1] + '</div><div class="analysis-kpi-label">' + m[2] + '</div></div></div>';
         }}).join('');
-        root.insertBefore(kpis, root.firstChild);
+        counts.replaceWith(kpis);
     }}
     var firstParagraph = Array.from(root.children).find(function(el) {{ return el.tagName === 'P'; }});
     if (firstParagraph) {{

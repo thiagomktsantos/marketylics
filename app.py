@@ -2267,7 +2267,7 @@ def _consultar_transcricoes_por_hash(user_id, hashes):
     return textos
 
 
-def _consultar_transcricoes_meta(user_id, urls):
+def _consultar_transcricoes_meta(user_id, urls, *, incluir_tentativas_vazias=False):
     if not user_id or not urls:
         return {}, set()
     midias = []
@@ -2298,7 +2298,10 @@ def _consultar_transcricoes_meta(user_id, urls):
         for url in (midia.get("url_cdn"), midia.get("url_origem")):
             if texto and url:
                 textos[url] = texto
-            elif url and midia.get("transcricao") is None:
+            elif url and (
+                midia.get("transcricao") is None
+                or (incluir_tentativas_vazias and midia.get("transcricao") == "")
+            ):
                 pendentes.add(url)
     return textos, pendentes - textos.keys()
 
@@ -4219,9 +4222,18 @@ def _transcrever_pendentes_background(user_id: str, empresa: str, atividade_id: 
                     "aviso": "Aguardando a vez do próximo lote de transcrições.",
                 })
                 ticket_recuperacao = _entrar_fila_acao_pesada("RECUPERAÇÃO DE TRANSCRIÇÕES", empresa)
-                if whisper_model_ou_none() is None:
-                    raise RuntimeError("Whisper indisponível para recuperar as transcrições.")
                 cursor_recuperacao = pendentes[-1]["id"]
+                ids_lote = [midia["id"] for midia in pendentes]
+                consulta_lote = (
+                    supabase.table("midias").select("id, url_cdn, hash_conteudo")
+                    .eq("user_id", user_id).in_("id", ids_lote)
+                )
+                pendentes = _filtrar_transcricoes_pendentes(
+                    consulta_lote, tentar_sem_texto,
+                ).order("id").execute().data or []
+                total = max(transcritas, total - (len(ids_lote) - len(pendentes)))
+                if not pendentes:
+                    continue
                 atualizar_atividade(atividade_id, "em_andamento", {
                     "empresa": empresa, "transcritas": transcritas, "total": total,
                     "ultimo_heartbeat_em": _agora_iso(),
@@ -4248,6 +4260,8 @@ def _transcrever_pendentes_background(user_id: str, empresa: str, atividade_id: 
                 hash_video = midia.get("hash_conteudo")
                 texto = transcricoes_salvas.get(hash_video, "")
                 if not texto:
+                    if recuperacao and whisper_model_ou_none() is None:
+                        raise RuntimeError("Whisper indisponível para recuperar as transcrições.")
                     try:
                         resp = _http_get(midia["url_cdn"], timeout=30)
                         resp.raise_for_status()
@@ -12009,19 +12023,20 @@ def migracao_midia_em_andamento(user_id: str, empresa: str) -> bool:
     até a migração terminar)."""
     return _atividade_migracao_aberta_id(user_id, empresa) is not None
 
-def _atividade_transcricao_aberta_id(user_id: str, empresa: str, *, somente_em_andamento: bool = False):
+def _atividade_transcricao_aberta_id(user_id: str, empresa: str, *, somente_em_andamento: bool = False, somente_recuperacao: bool = False):
     """Igual a _atividade_migracao_aberta_id, mas pra atividades
     `transcricao_video`: acha o id de uma atividade ainda aberta
     (pendente/em_andamento) dessa empresa, se existir."""
     if not user_id:
         return None
     status = ["em_andamento"] if somente_em_andamento else ["pendente", "na_fila", "em_andamento"]
+    tipos = [TIPO_RECUPERACAO_TRANSCRICAO] if somente_recuperacao else ["transcricao_video", TIPO_RECUPERACAO_TRANSCRICAO]
     try:
         res = (
             supabase.table("atividades")
             .select("id, detalhes")
             .eq("user_id", user_id)
-            .in_("tipo", ["transcricao_video", TIPO_RECUPERACAO_TRANSCRICAO])
+            .in_("tipo", tipos)
             .in_("status", status)
             .order("criado_em", desc=True)
             .execute()
@@ -12093,11 +12108,12 @@ def transcricao_video_em_andamento(user_id: str, empresa: str) -> bool:
     migracao_midia_em_andamento, mas pro Whisper."""
     return _atividade_transcricao_aberta_id(user_id, empresa) is not None
 
-def _transcricao_video_ativa_para_cards(user_id: str, empresa: str) -> bool:
+def _transcricao_video_ativa_para_cards(user_id: str, empresa: str, *, somente_recuperacao: bool = False) -> bool:
     with _lock_transcricao_pendente:
         trabalhador_ativo = (user_id, empresa) in _transcricoes_empresa_ativas_agora
     return trabalhador_ativo and _atividade_transcricao_aberta_id(
-        user_id, empresa, somente_em_andamento=True,
+        user_id, empresa, somente_em_andamento=not somente_recuperacao,
+        somente_recuperacao=somente_recuperacao,
     ) is not None
 
 
@@ -32304,13 +32320,19 @@ Use apenas os dados fornecidos. Não invente detalhes visuais, garantias, métri
                 })
                 _usuario_transc = st.session_state.get("user")
                 _uid_transc_cards = _usuario_transc.id if _usuario_transc else None
+                _recuperacao_transc_ativa = bool(_urls_video_cards) and _transcricao_video_ativa_para_cards(
+                    _uid_transc_cards, nome, somente_recuperacao=True,
+                )
                 try:
                     _mapa_transcricoes, _urls_transcricao_pendente = _consultar_transcricoes_meta(
-                        _uid_transc_cards, _urls_video_cards,
+                        _uid_transc_cards, _urls_video_cards, incluir_tentativas_vazias=_recuperacao_transc_ativa,
                     )
                 except Exception:
                     _mapa_transcricoes, _urls_transcricao_pendente = {}, set()
-                if _urls_transcricao_pendente and not _transcricao_video_ativa_para_cards(_uid_transc_cards, nome):
+                if (
+                    _urls_transcricao_pendente and not _recuperacao_transc_ativa
+                    and not _transcricao_video_ativa_para_cards(_uid_transc_cards, nome)
+                ):
                     _urls_transcricao_pendente.clear()
 
                 def _escapar_tooltip(s: str) -> str:

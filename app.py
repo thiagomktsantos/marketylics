@@ -2202,6 +2202,59 @@ def _transcrever_video_whisper(conteudo: bytes) -> str:
     except Exception:
         return ""
 
+def _consultar_transcricoes_por_hash(user_id, hashes):
+    textos = {}
+    hashes = list(dict.fromkeys(h for h in hashes if h))
+    for inicio in range(0, len(hashes), 30):
+        resultado = (
+            supabase.table("midias").select("hash_conteudo, transcricao")
+            .eq("user_id", user_id).eq("tipo", "video")
+            .in_("hash_conteudo", hashes[inicio:inicio + 30])
+            .not_.is_("transcricao", "null").neq("transcricao", "").execute()
+        )
+        for midia in resultado.data or []:
+            texto = str(midia.get("transcricao") or "").strip()
+            if texto:
+                textos[midia["hash_conteudo"]] = texto
+    return textos
+
+
+def _consultar_transcricoes_meta(user_id, urls):
+    if not user_id or not urls:
+        return {}, set()
+    midias = []
+    for inicio in range(0, len(urls), 30):
+        for campo in ("url_cdn", "url_origem"):
+            resultado = (
+                supabase.table("midias").select("url_cdn, url_origem, hash_conteudo, transcricao")
+                .eq("user_id", user_id).eq("tipo", "video")
+                .in_(campo, urls[inicio:inicio + 30]).execute()
+            )
+            midias.extend(resultado.data or [])
+
+    por_hash = {}
+    hashes_pendentes = set()
+    for midia in midias:
+        chave = midia.get("hash_conteudo")
+        texto = str(midia.get("transcricao") or "").strip()
+        if chave and texto:
+            por_hash[chave] = texto
+        elif chave:
+            hashes_pendentes.add(chave)
+    por_hash.update(_consultar_transcricoes_por_hash(user_id, hashes_pendentes - por_hash.keys()))
+
+    textos = {}
+    pendentes = set()
+    for midia in midias:
+        texto = str(midia.get("transcricao") or "").strip() or por_hash.get(midia.get("hash_conteudo"))
+        for url in (midia.get("url_cdn"), midia.get("url_origem")):
+            if texto and url:
+                textos[url] = texto
+            elif url and midia.get("transcricao") is None:
+                pendentes.add(url)
+    return textos, pendentes - textos.keys()
+
+
 def obter_transcricao_video(url_video: str, user_id: str = None) -> str:
     """Devolve a transcrição do vídeo (texto falado, via Whisper), pra
     usar nas análises de IA no lugar de mandar o vídeo em si.
@@ -4023,7 +4076,7 @@ def _transcrever_pendentes_background(user_id: str, empresa: str, atividade_id: 
         while True:
             _query = (
                 supabase.table("midias")
-                .select("id, url_cdn")
+                .select("id, url_cdn, hash_conteudo")
                 .eq("user_id", user_id)
                 .eq("empresa", empresa)
                 .eq("tipo", "video")
@@ -4045,15 +4098,25 @@ def _transcrever_pendentes_background(user_id: str, empresa: str, atividade_id: 
                         "total": total,
                         "ultimo_heartbeat_em": _agora_iso(),
                     })
+            try:
+                transcricoes_salvas = _consultar_transcricoes_por_hash(
+                    user_id, (midia.get("hash_conteudo") for midia in pendentes),
+                )
+            except Exception:
+                transcricoes_salvas = {}
             for midia in pendentes:
                 _ids_tentados_neste_run.add(midia["id"])
-                texto = ""
-                try:
-                    resp = _http_get(midia["url_cdn"], timeout=30)
-                    resp.raise_for_status()
-                    texto = _transcrever_video_whisper(resp.content)
-                except Exception:
-                    pass
+                hash_video = midia.get("hash_conteudo")
+                texto = transcricoes_salvas.get(hash_video, "")
+                if not texto:
+                    try:
+                        resp = _http_get(midia["url_cdn"], timeout=30)
+                        resp.raise_for_status()
+                        texto = _transcrever_video_whisper(resp.content)
+                    except Exception:
+                        pass
+                    if texto and hash_video:
+                        transcricoes_salvas[hash_video] = texto
                 try:
                     supabase.table("midias").update({"transcricao": texto or ""}).eq("id", midia["id"]).execute()
                 except Exception as _e_update:
@@ -28679,7 +28742,7 @@ elif st.session_state.pagina == "ads":
                 duplicados[aid] = []
         return amostra, {aid: ids for aid, ids in duplicados.items() if ids}
 
-    def _meta_verificar_transcricoes(amostra, user_id, empresa):
+    def _meta_verificar_transcricoes(amostra, user_id):
         videos = {
             i: [url.strip() for url in (ad.get("videos") or [])
                 if isinstance(url, str) and url.strip()]
@@ -28688,22 +28751,7 @@ elif st.session_state.pagina == "ads":
             or "video" in str(ad.get("formato") or "").casefold()
         }
         urls = list(dict.fromkeys(url for fontes in videos.values() for url in fontes))
-        textos = {}
-        if user_id:
-            for inicio in range(0, len(urls), 30):
-                lote = urls[inicio:inicio + 30]
-                for campo in ("url_cdn", "url_origem"):
-                    resultado = (
-                        supabase.table("midias").select("url_cdn, url_origem, transcricao")
-                        .eq("user_id", user_id).eq("empresa", empresa).eq("tipo", "video")
-                        .in_(campo, lote).execute()
-                    )
-                    for midia in resultado.data or []:
-                        texto = str(midia.get("transcricao") or "").strip()
-                        if texto:
-                            for alias in ("url_cdn", "url_origem"):
-                                if midia.get(alias):
-                                    textos[midia[alias]] = texto
+        textos, _ = _consultar_transcricoes_meta(user_id, urls)
         prontas = {}
         for i, fontes in videos.items():
             texto = next((textos[url] for url in fontes if url in textos), "")
@@ -31198,7 +31246,7 @@ window.addEventListener('load', syncHeight);
                     amostra_ads, midias_repetidas = _meta_amostra_sem_midias_repetidas(ads_list)
                     try:
                         _total_videos_meta, _transcricoes_meta = _meta_verificar_transcricoes(
-                            amostra_ads, _uid_meta, nome,
+                            amostra_ads, _uid_meta,
                         )
                     except Exception:
                         st.error("Não foi possível verificar as transcrições. Tente analisar novamente.")
@@ -31753,13 +31801,15 @@ setTimeout(syncH, 400);
                             _migracao_em_andamento_ind = migracao_midia_em_andamento(
                                 st.session_state.user.id if st.session_state.get("user") else None, nome
                             ) if _vids_ind else False
-                            _transcricao_ind = (
-                                obter_transcricao_video(
-                                    _vids_ind[0],
-                                    st.session_state.user.id if st.session_state.get("user") else None,
-                                )
-                                if _vids_ind else ""
-                            )
+                            _usuario_ind = st.session_state.get("user")
+                            _uid_ind = _usuario_ind.id if _usuario_ind else None
+                            _, _transcricoes_ind = _meta_verificar_transcricoes([ad_ind], _uid_ind)
+                            _transcricao_ind = _transcricoes_ind.get(0, "")
+                            if not _transcricao_ind:
+                                for _url_ind in dict.fromkeys(_vids_ind):
+                                    _transcricao_ind = obter_transcricao_video(_url_ind, _uid_ind)
+                                    if _transcricao_ind:
+                                        break
                             resp_ind = gerar_com_ia(f"""Você é especialista em mídia paga e copywriting.
 Analise este anúncio de "{nome}" e dê feedback estratégico em português.
 
@@ -32073,42 +32123,16 @@ Use apenas os dados fornecidos. Não invente detalhes visuais, garantias, métri
                 _urls_video_cards = list({
                     u for ad in ads_f for u in (ad.get("videos") or []) if u
                 })
-                _mapa_transcricoes = {}          # URL CDN e URL de origem -> texto
-                _urls_transcricao_pendente = set()
-                if _urls_video_cards:
-                    # A Meta pode entregar o mesmo vídeo com URLs diferentes por anúncio.
-                    # A mídia persistida guarda tanto a URL CDN quanto a URL de origem;
-                    # consultar as duas evita que um anúncio fique sem badge/transcrição
-                    # só porque seu link corresponde ao outro campo.
-                    _linhas_transc = {}
-                    for _campo_url_transc in ("url_cdn", "url_origem"):
-                        try:
-                            _res_transc = (
-                                supabase.table("midias")
-                                .select("url_cdn, url_origem, transcricao")
-                                .in_(_campo_url_transc, _urls_video_cards)
-                                .execute()
-                            )
-                            for _row in (_res_transc.data or []):
-                                _id_linha_transc = str(_row.get("url_cdn") or _row.get("url_origem") or "")
-                                if _id_linha_transc:
-                                    _linhas_transc[_id_linha_transc] = _row
-                        except Exception:
-                            pass
-                    for _row in _linhas_transc.values():
-                        _val_transc = str(_row.get("transcricao") or "").strip()
-                        for _campo_alias_transc in ("url_cdn", "url_origem"):
-                            _url_alias_transc = str(_row.get(_campo_alias_transc) or "").strip()
-                            if not _url_alias_transc:
-                                continue
-                            if _val_transc:
-                                _mapa_transcricoes[_url_alias_transc] = _val_transc
-                            elif _row.get("transcricao") is None:
-                                _urls_transcricao_pendente.add(_url_alias_transc)
-                    if _urls_transcricao_pendente:
-                        _usuario_transc = st.session_state.get("user")
-                        if not _usuario_transc or not _transcricao_video_ativa_para_cards(_usuario_transc.id, nome):
-                            _urls_transcricao_pendente.clear()
+                _usuario_transc = st.session_state.get("user")
+                _uid_transc_cards = _usuario_transc.id if _usuario_transc else None
+                try:
+                    _mapa_transcricoes, _urls_transcricao_pendente = _consultar_transcricoes_meta(
+                        _uid_transc_cards, _urls_video_cards,
+                    )
+                except Exception:
+                    _mapa_transcricoes, _urls_transcricao_pendente = {}, set()
+                if _urls_transcricao_pendente and not _transcricao_video_ativa_para_cards(_uid_transc_cards, nome):
+                    _urls_transcricao_pendente.clear()
 
                 def _escapar_tooltip(s: str) -> str:
                     return (
@@ -32233,11 +32257,9 @@ Use apenas os dados fornecidos. Não invente detalhes visuais, garantias, métri
                             imgs_badge_html = ""
                             imgs_badge_script = ""
 
-                        _transcricao_txt = (
-                            ""
-                            or _mapa_transcricoes.get(vid_thumb)
-                            or _mapa_transcricoes.get(vid_modal)
-                            or ""
+                        _transcricao_txt = next(
+                            (_mapa_transcricoes[url] for url in videos if url in _mapa_transcricoes),
+                            "",
                         )
                         _transcricao_esta_pendente = (
                             not _transcricao_txt

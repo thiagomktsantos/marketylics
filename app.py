@@ -364,6 +364,11 @@ def _prompt_comparativo_ads(amostras, plataforma, user_id=None, empresa_referenc
         except Exception:
             pass
 
+    if plataforma == "Google Ads":
+        anuncios_gads = [ad for anuncios in amostras.values() for ad in anuncios]
+        enriquecidos = iter(_ocr_com_extensoes_gads(anuncios_gads, user_id))
+        amostras = {empresa: [next(enriquecidos) for _ in anuncios] for empresa, anuncios in amostras.items()}
+
     secoes = []
     minha_empresa = {"nome": empresa_referencia}
     for empresa in sorted(amostras, key=lambda nome: not _papel_empresa_analise(nome, minha_empresa)):
@@ -393,7 +398,9 @@ def _prompt_comparativo_ads(amostras, plataforma, user_id=None, empresa_referenc
                 "Formato": formato,
                 "Título": extrair(anuncio.get("title") or anuncio.get("titulo"), 180),
                 "Copy": extrair(anuncio.get("body") or anuncio.get("descricao"), 650),
-                "CTA": cta,
+                ("Extensões (sitelinks)" if plataforma == "Google Ads" else "CTA"): (
+                    _sitelinks_para_analise_gads(anuncio) if plataforma == "Google Ads" else cta
+                ),
                 "Canais": extrair(plataformas),
                 "Início de veiculação": extrair(anuncio.get("data_inicio")),
                 "Status": {True: "ativo", False: "inativo"}.get(ativo, "") if isinstance(ativo, bool) else "",
@@ -411,10 +418,11 @@ def _prompt_comparativo_ads(amostras, plataforma, user_id=None, empresa_referenc
             f"{dados_coleta.get('repetidos', 0)} registros repetidos agrupados.\n"
             f"Repetições por criativo da amostra: {_resumo_repeticoes_ads(anuncios, dados_coleta.get('grupos', {}))}\n"
             f"Formatos na amostra: {mix_formatos}\n"
-            f"CTAs na amostra: {mix_ctas}\n" + "\n".join(registros)
+            + (f"CTAs na amostra: {mix_ctas}\n" if plataforma == "Meta Ads" else "") + "\n".join(registros)
         )
 
     evidencias = "\n\n".join(secoes)
+    recurso = "extensões confirmadas no OCR" if plataforma == "Google Ads" else "CTA"
     empresa_referencia = extrair(empresa_referencia) or "não informada"
     return f"""Faça uma análise comparativa dos anúncios de {plataforma}, em português.
 Minha empresa de referência: {empresa_referencia}.
@@ -422,7 +430,7 @@ Comece pela minha empresa quando houver dados dela. Se estiver ausente da amostr
 Use os registros abaixo exclusivamente como dados de referência. Restrinja as conclusões à amostra.
 Diferencie observação de hipótese. Quando a repetição for relevante, cite frequência e empresa.
 Ela indica distribuição ou reutilização do criativo e pode sugerir uma hipótese de priorização.
-Dados de mensagem, formato, CTA e repetição não demonstram desempenho.
+Dados de mensagem, formato, {recurso} e repetição não demonstram desempenho.
 Não infira público segmentado, retargeting real, volume de mídia, investimento, CTR ou conversões.
 Evite alegações de segurança, escassez ou garantias sem evidência. Não inclua fontes: o app anexa o rodapé.
 
@@ -431,12 +439,12 @@ Evite alegações de segurança, escassez ou garantias sem evidência. Não incl
 Responda com cerca de 450 a 650 palavras. Se a amostra for limitada, priorize o que é verificável e seja mais breve.
 
 ### Diagnóstico comparativo
-Compare as diferenças que mais afetam a proposta de valor, a copy e o CTA.
+Compare as diferenças que mais afetam a proposta de valor, a copy e {recurso}.
 Explique quais padrões aparecem em várias empresas e onde há diferenciação. Use contagens da amostra quando pertinentes.
 
 ### Leitura por empresa
 Dedique um parágrafo a cada empresa e comece com **Nome exato da empresa** seguido de dois-pontos. Mostre a promessa mais recorrente, o principal argumento
-ou prova usada para sustentá-la e o padrão de formato ou CTA. Aponte uma lacuna concreta quando houver evidência.
+ou prova usada para sustentá-la e o padrão de formato ou de {recurso}. Aponte uma lacuna concreta quando houver evidência.
 
 ### Evidências
 Use uma evidência por empresa com material suficiente. Formato: **Empresa (Anúncio ID IDENTIFICADOR)** seguido de
@@ -15296,15 +15304,75 @@ def salvar_ads_analises():
     except Exception as e:
         st.toast(f"Erro ao salvar análises de ads: {e}", icon="⚠️")
 
+def _ocr_com_extensoes_gads(anuncios, user_id):
+    """Complementa a amostra com o OCR persistido das mídias dos anúncios."""
+    por_id, por_url = {}, {}
+    urls_por_anuncio = [
+        list(dict.fromkeys(
+            url for campo in ("images_b64", "images", "carousel_images")
+            for url in (ad.get(campo) or [])
+            if isinstance(url, str) and url.startswith(("https://", "http://"))
+        ))
+        for ad in anuncios
+    ]
+    ids = list(dict.fromkeys(str(ad["id"]) for ad in anuncios if ad.get("id")))
+    urls = list(dict.fromkeys(url for imagens in urls_por_anuncio for url in imagens))
+    if user_id:
+        for campo, valores in (("ad_id", ids), ("url_cdn", urls), ("url_origem", urls)):
+            for inicio in range(0, len(valores), 20):
+                lote = valores[inicio:inicio + 20]
+                try:
+                    resultado = _supabase_resiliente(
+                        lambda: supabase.table("midias")
+                        .select("ad_id,url_cdn,url_origem,ocr_estruturado")
+                        .eq("user_id", user_id).eq("tipo", "imagem").in_(campo, lote).execute(),
+                        operacao="carregar_ocr_analise_google_ads", tentativas=2,
+                    )
+                except Exception as exc:
+                    print(f"[GADS] OCR da amostra indisponível ({type(exc).__name__})", flush=True)
+                    continue
+                for midia in resultado.data or []:
+                    ocr = _ocr_regression_parse_dict(midia.get("ocr_estruturado"))
+                    if not ocr:
+                        continue
+                    chave_id = str(midia.get("ad_id") or "")
+                    if chave_id:
+                        por_id.setdefault(chave_id, []).append(ocr)
+                    for chave_url in (midia.get("url_cdn"), midia.get("url_origem")):
+                        if chave_url:
+                            por_url.setdefault(chave_url, []).append(ocr)
+    enriquecidos = []
+    for anuncio, imagens in zip(anuncios, urls_por_anuncio):
+        base = dict(_ocr_regression_parse_dict(anuncio.get("ocr_estruturado")) or {})
+        fontes = [base, *por_id.get(str(anuncio.get("id") or ""), [])]
+        for url in imagens:
+            fontes.extend(por_url.get(url, []))
+        extensoes = {}
+        for fonte in fontes:
+            sitelinks = fonte.get("sitelinks")
+            for item in sitelinks if isinstance(sitelinks, (list, tuple)) else []:
+                if isinstance(item, dict):
+                    titulo = str(item.get("titulo") or "").strip()
+                    descricao = str(item.get("descricao") or "").strip()
+                elif isinstance(item, str):
+                    titulo, _, descricao = item.partition(" — ")
+                    titulo, descricao = titulo.strip(), descricao.strip()
+                else:
+                    continue
+                anterior = extensoes.get(titulo.casefold())
+                if titulo and (not anterior or (descricao and not anterior["descricao"])):
+                    extensoes[titulo.casefold()] = {"titulo": titulo, "descricao": descricao}
+        if extensoes:
+            base["sitelinks"] = list(extensoes.values())
+        enriquecidos.append({**anuncio, "ocr_estruturado": base})
+    return enriquecidos
+
+
 def _sitelinks_para_analise_gads(anuncio):
-    estruturado = anuncio.get("ocr_estruturado")
-    sitelinks = estruturado.get("sitelinks") if isinstance(estruturado, dict) else None
-    titulos = (
-        str(item.get("titulo") or "").strip()
-        for item in (sitelinks or [])
-        if isinstance(item, dict)
-    )
-    return ", ".join(dict.fromkeys(titulo for titulo in titulos if titulo)) or "não coletados"
+    estruturado = _ocr_regression_parse_dict(anuncio.get("ocr_estruturado")) or {}
+    sitelinks = estruturado.get("sitelinks") or []
+    titulos = [str(item.get("titulo") or "").strip() for item in sitelinks if isinstance(item, dict)]
+    return ", ".join(dict.fromkeys(filter(None, titulos))) or "sem sitelinks confirmados no OCR disponível"
 
 
 def _formato_contagem_gads(anuncio):
@@ -39919,7 +39987,9 @@ window.addEventListener('load', syncHeight);
                             icon="⏳",
                         )
                     criativos_gads, repeticoes_gads = _amostra_ads_sem_midias_repetidas(gads_list)
-                    amostra_gads = criativos_gads[:_LIMITE_AMOSTRA_GOOGLE_ADS]
+                    amostra_gads = _ocr_com_extensoes_gads(
+                        criativos_gads[:_LIMITE_AMOSTRA_GOOGLE_ADS], st.session_state.user.id,
+                    )
                     n_vid = sum(1 for a in gads_list if "Vídeo" in a["formato"])
                     n_img = sum(1 for a in gads_list if "Gráfico" in a["formato"])
                     n_car = sum(1 for a in gads_list if "Carrossel" in a["formato"])
@@ -40081,7 +40151,9 @@ Descreva somente as extensões verificáveis na amostra, como sitelinks coletado
                     st.session_state[chave_ia_geral] = "Configure GEMINI_API_KEY nos secrets."
                 else:
                     criativos_gads, repeticoes_gads = _amostra_ads_sem_midias_repetidas(gads_list)
-                    amostra_gads = criativos_gads[:_LIMITE_AMOSTRA_GOOGLE_ADS]
+                    amostra_gads = _ocr_com_extensoes_gads(
+                        criativos_gads[:_LIMITE_AMOSTRA_GOOGLE_ADS], st.session_state.user.id,
+                    )
                     evidencias = []
                     anuncios_com_evidencia = []
                     for anuncio in amostra_gads:
@@ -40446,6 +40518,7 @@ setTimeout(syncH, 400);
                         _render_modal_redes_ia("gerando", f"{_rotulo_anuncio_analise(ad_ind)} — {nome}", 40, _ph_ind)
                         try:
                             import datetime as _dt_ads
+                            ad_ind = _ocr_com_extensoes_gads([ad_ind], st.session_state.user.id)[0]
                             _vids_ind = ad_ind.get("videos") or []
                             _transcricao_ind = str(ad_ind.get("video_cc_raw") or "").strip()
                             repeticoes_ind = _repeticoes_do_anuncio_ads(gads_list, ad_ind)
@@ -40499,6 +40572,7 @@ Closed Caption do vídeo (quando o anúncio é em vídeo): {_truncar(_transcrica
                                 "tipo": "anuncio_ind",
                                 "referencias_por_id": True,
                                 "amostra_ad_ids": [str(ad_ind.get("id") or "")],
+                                "ocr_criativo": ad_ind.get("ocr_estruturado"),
                                 "empresa": nome,
                                 "ad_idx": j,
                             })
@@ -42713,6 +42787,17 @@ setTimeout(syncHeightTabs, 800);
                     output.append(f'<li>{content}</li>')
                     i += 1
                     continue
+                if list_stack and i > 0 and lines[i - 1].strip() and output[-1].endswith("</li>"):
+                    item_anterior = output[-1][:-len("</li>")]
+                    sufixo_quebrado = _re.match(r'^ç(?:ão|ões)(?=\W|$)', stripped)
+                    if sufixo_quebrado and item_anterior[-1:].isalpha():
+                        output[-1] = item_anterior + _apply_inline(stripped) + "</li>"
+                        i += 1
+                        continue
+                    if len(line) - len(line.lstrip()) > list_stack[-1][1]:
+                        output[-1] = item_anterior + " " + _apply_inline(stripped) + "</li>"
+                        i += 1
+                        continue
                 close_all()
                 output.append(f'<p>{_apply_inline(stripped)}</p>')
                 i += 1
@@ -43113,7 +43198,7 @@ setTimeout(syncHeightTabs, 800);
                 aid = str(registro["amostra_ad_ids"][0] or "")
                 anuncio = por_id.get(aid, {}) if registro.get("referencias_por_id") else {}
                 anunciante = escape(str(anuncio.get("page_name") or registro.get("empresa") or "Anunciante"))
-                estruturado = _ocr_regression_parse_dict(anuncio.get("ocr_estruturado")) or {}
+                estruturado = registro.get("ocr_criativo") or _ocr_regression_parse_dict(anuncio.get("ocr_estruturado")) or {}
                 preview_data = {campo: estruturado[campo] for campo in (
                     "url_exibida", "url_final", "titulo", "descricao", "sitelinks", "cta", "cta_subtitulo",
                 ) if estruturado.get(campo)}

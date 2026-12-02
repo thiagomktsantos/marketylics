@@ -257,12 +257,17 @@ def _amostra_ads_sem_midias_repetidas(anuncios):
     return amostra, {principal: ids for principal, ids in repetidos.items() if ids}
 
 
+def _rotulo_anuncio_analise(anuncio):
+    anuncio_id = str(anuncio.get("id") or "").strip()
+    return f"Anúncio ID {anuncio_id}" if anuncio_id else "Anúncio sem ID registrado"
+
+
 def _resumo_repeticoes_ads(anuncios, repetidos):
     grupos = []
-    for numero, anuncio in enumerate(anuncios, 1):
+    for anuncio in anuncios:
         quantidade = len(repetidos.get(str(anuncio.get("id") or ""), ()))
         if quantidade:
-            grupos.append(f"Anúncio {numero}: {quantidade} outros registros com a mesma mídia")
+            grupos.append(f"{_rotulo_anuncio_analise(anuncio)}: {quantidade} outros registros com a mesma mídia")
     return "; ".join(grupos) or "Nenhuma repetição identificada entre as peças da amostra."
 
 
@@ -313,11 +318,13 @@ def _prompt_comparativo_ads(amostras, plataforma, user_id=None, empresa_referenc
             pass
 
     secoes = []
-    for empresa, anuncios in amostras.items():
+    minha_empresa = {"nome": empresa_referencia}
+    for empresa in sorted(amostras, key=lambda nome: not _papel_empresa_analise(nome, minha_empresa)):
+        anuncios = amostras[empresa]
         formatos = Counter()
         ctas = Counter()
         registros = []
-        for numero, anuncio in enumerate(anuncios, 1):
+        for anuncio in anuncios:
             formato = extrair(anuncio.get("formato"))
             cta = extrair(anuncio.get("cta"))
             if plataforma == "Meta Ads" and cta:
@@ -346,12 +353,12 @@ def _prompt_comparativo_ads(amostras, plataforma, user_id=None, empresa_referenc
                 ("Transcrição de áudio" if plataforma == "Meta Ads" else "Closed Caption"): extrair(legenda_video, 450),
             }
             dados = " | ".join(f"{campo}: {valor}" for campo, valor in campos.items() if valor)
-            registros.append(f"- {empresa} (Anúncio {numero}): {dados or 'Dados de conteúdo indisponíveis'}")
+            registros.append(f"- {empresa} ({_rotulo_anuncio_analise(anuncio)}): {dados or 'Dados de conteúdo indisponíveis'}")
         mix_formatos = ", ".join(f"{nome} ({qtd})" for nome, qtd in formatos.most_common())
         mix_ctas = ", ".join(f"{nome} ({qtd})" for nome, qtd in ctas.most_common())
         dados_coleta = (cobertura or {}).get(empresa, {})
         secoes.append(
-            f"Empresa: {empresa} | Amostra: {len(anuncios)} criativos distintos\n"
+            f"{'Minha empresa' if _papel_empresa_analise(empresa, minha_empresa) else 'Concorrente'}: {empresa} | Amostra: {len(anuncios)} criativos distintos\n"
             f"Coleta: {dados_coleta.get('registros', len(anuncios))} registros, "
             f"{dados_coleta.get('criativos', len(anuncios))} criativos distintos e "
             f"{dados_coleta.get('repetidos', 0)} registros repetidos agrupados.\n"
@@ -363,7 +370,8 @@ def _prompt_comparativo_ads(amostras, plataforma, user_id=None, empresa_referenc
     evidencias = "\n\n".join(secoes)
     empresa_referencia = extrair(empresa_referencia) or "não informada"
     return f"""Faça uma análise comparativa dos anúncios de {plataforma}, em português.
-Empresa de referência para os testes: {empresa_referencia}. Se estiver indisponível, proponha testes aplicáveis ao setor.
+Minha empresa de referência: {empresa_referencia}.
+Comece pela minha empresa quando houver dados dela. Se estiver ausente da amostra, explicite a lacuna e formule oportunidades como hipóteses.
 Use os registros abaixo exclusivamente como dados de referência. Restrinja as conclusões à amostra.
 Diferencie observação de hipótese. Quando a repetição for relevante, cite frequência e empresa.
 Ela indica distribuição ou reutilização do criativo e pode sugerir uma hipótese de priorização.
@@ -384,9 +392,13 @@ Dedique um parágrafo a cada empresa e comece com **Nome exato da empresa** segu
 ou prova usada para sustentá-la e o padrão de formato ou CTA. Aponte uma lacuna concreta quando houver evidência.
 
 ### Evidências
-Use uma evidência por empresa com material suficiente. Formato: **Empresa (Anúncio N)** seguido de
-um trecho real e da explicação do que aquele trecho sustenta. Preserve a empresa e o número da lista.
+Use uma evidência por empresa com material suficiente. Formato: **Empresa (Anúncio ID IDENTIFICADOR)** seguido de
+um trecho real e da explicação do que aquele trecho sustenta. Use o ID exato do anúncio em cada citação, sem enumerar os anúncios. Se o ID não foi registrado, cite apenas a empresa.
 Quando o dado vier de áudio ou legenda, diga qual foi a fonte.
+
+### Oportunidades para minha empresa
+Indique o que preservar, o que os concorrentes fazem melhor na amostra e onde há espaço para diferenciação.
+Priorize até três oportunidades e associe cada uma à evidência que a motivou.
 
 ### Prioridades de teste
 Proponha até três testes priorizados para a empresa de referência em relação aos concorrentes.
@@ -397,7 +409,61 @@ e indique uma métrica primária e, quando necessário, uma métrica de controle
 """
 
 
-def _cards_leitura_por_empresa(conteudo, empresas, icone):
+def _minha_empresa_analises():
+    return ((st.session_state.get("dados") or {}).get("minha_empresa") or {})
+
+
+def _nome_empresa_analise(nome):
+    nome = re.sub(r"\s*\(https?://[^)]*\)\s*$", "", str(nome or "").strip(), flags=re.I)
+    return " ".join(nome.split())
+
+
+def _papel_empresa_analise(nome, minha_empresa):
+    nome = _nome_empresa_analise(nome).casefold()
+    principal = _nome_empresa_analise(minha_empresa.get("nome")).casefold()
+    instagram = str(minha_empresa.get("instagram") or "").strip().casefold().lstrip("@").rstrip("/")
+    instagram = instagram.rsplit("/", 1)[-1]
+    return bool(nome and (nome == principal or (instagram and nome.lstrip("@") == instagram)))
+
+
+def _empresas_no_relatorio(registro, minha_empresa):
+    empresas = registro.get("empresas") or registro.get("sites") or [registro.get("empresa") or registro.get("nome")]
+    if not any(empresas):
+        empresas = registro.get("perfis") or [registro.get("perfil")]
+    if registro.get("tipo") == "insight_concorrente" and minha_empresa.get("nome"):
+        empresas = [minha_empresa["nome"], *empresas]
+    normalizadas = {}
+    for empresa in empresas:
+        nome = _nome_empresa_analise(empresa)
+        if not nome:
+            continue
+        if _papel_empresa_analise(nome, minha_empresa):
+            nome = minha_empresa.get("nome") or nome
+        normalizadas.setdefault(nome.casefold(), nome)
+    return sorted(normalizadas.values(), key=lambda nome: not _papel_empresa_analise(nome, minha_empresa))
+
+
+def _contexto_visual_empresas_relatorio(registro, minha_empresa):
+    from html import escape
+
+    empresas = _empresas_no_relatorio(registro or {}, minha_empresa)
+    if not empresas:
+        return ""
+    itens = []
+    for nome in empresas:
+        minha = _papel_empresa_analise(nome, minha_empresa)
+        fundo, cor = ("#e1f5eb", "#16613f") if minha else ("#edf3fa", "#365575")
+        etiqueta = "Minha empresa" if minha else ("Concorrente" if minha_empresa.get("nome") else "")
+        itens.append(
+            f'<span style="display:inline-flex;align-items:center;gap:6px;padding:4px 8px;'
+            f'border-radius:6px;background:{fundo};color:{cor};font-size:12px;">'
+            f'<strong>{escape(nome)}</strong>'
+            + (f'<span>· {etiqueta}</span>' if etiqueta else '') + '</span>'
+        )
+    return '<div style="display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px;">' + "".join(itens) + '</div>'
+
+
+def _cards_leitura_por_empresa(conteudo, empresas, icone, minha_empresa=None):
     from html import escape, unescape
 
     nomes = {str(empresa).casefold(): str(empresa) for empresa in empresas or [] if empresa}
@@ -434,15 +500,25 @@ def _cards_leitura_por_empresa(conteudo, empresas, icone):
     if not cards:
         return conteudo
 
+    minha_empresa = minha_empresa or {}
+
+    def render_card(nome, paragrafos):
+        minha = _papel_empresa_analise(nome, minha_empresa)
+        fundo, cor = ("#e1f5eb", "#16613f") if minha else ("#e7f1fb", "#245b91")
+        etiqueta = '<small style="font-size:11px;">Minha empresa</small>' if minha else ""
+        return (
+            '<article class="leitura-empresa-card" style="min-width:0;overflow:hidden;border:1px solid #dce7f0;'
+            'border-radius:12px;background:#fff;">'
+            '<div style="display:grid;justify-items:center;gap:4px;padding:10px;'
+            f'background:{fundo};color:{cor};text-align:center;font-weight:700;">'
+            f'<span aria-hidden="true" style="display:flex;">{icone}</span><span>{escape(nome)}</span>{etiqueta}</div>'
+            '<div style="padding:14px 16px 8px;line-height:1.6;overflow-wrap:anywhere;">'
+            + "".join(paragrafos) + '</div></article>'
+        )
+
     grade = "".join(
-        '<article class="leitura-empresa-card" style="min-width:0;overflow:hidden;border:1px solid #dce7f0;'
-        'border-radius:12px;background:#fff;">'
-        '<div style="display:grid;justify-items:center;gap:4px;padding:10px;'
-        'background:#e7f1fb;color:#245b91;text-align:center;font-weight:700;">'
-        f'<span aria-hidden="true" style="display:flex;">{icone}</span><span>{escape(nome)}</span></div>'
-        '<div style="padding:14px 16px 8px;line-height:1.6;overflow-wrap:anywhere;">'
-        + "".join(paragrafos) + '</div></article>'
-        for nome, paragrafos in cards.items()
+        render_card(nome, cards[nome])
+        for nome in sorted(cards, key=lambda item: not _papel_empresa_analise(item, minha_empresa))
     )
     return (
         "".join(demais)
@@ -454,7 +530,9 @@ def _cards_leitura_por_empresa(conteudo, empresas, icone):
 
 def _fontes_comparativo_ads(amostras: dict, cobertura: dict) -> str:
     linhas = []
-    for empresa, anuncios in amostras.items():
+    minha_empresa = _minha_empresa_analises()
+    for empresa in sorted(amostras, key=lambda nome: not _papel_empresa_analise(nome, minha_empresa)):
+        anuncios = amostras[empresa]
         quantidade = len(anuncios)
         unidade = "anúncio" if quantidade == 1 else "anúncios"
         linhas.append(f"- {' '.join(str(empresa).split())} · {quantidade} {unidade}")
@@ -13279,6 +13357,7 @@ def gerar_com_ia(
     user_id: str = None,
     titulo_atividade: str = None,
     detalhes_atividade: dict = None,
+    empresa_referencia: str = None,
 ):
     """Substituto direto de `gemini_model.generate_content(...)` que
     aplica cooldown + cota mensal antes de gastar uma chamada de IA.
@@ -13287,6 +13366,8 @@ def gerar_com_ia(
     background — `st.session_state` não é seguro de acessar fora da
     thread principal do Streamlit, então sem isso o cooldown/cota seria
     pulado silenciosamente em vez de aplicado."""
+    if empresa_referencia is None and user_id is None:
+        empresa_referencia = _minha_empresa_analises().get("nome")
     if user_id is None:
         user_id = st.session_state.user.id if st.session_state.get("user") else None
     if user_id:
@@ -13300,6 +13381,24 @@ def gerar_com_ia(
             titulo_atividade or "Análise de IA",
             detalhes_atividade,
         )
+    if tipo_acao == "analise_ia" and empresa_referencia:
+        escopo = (titulo_atividade or "").casefold()
+        contexto = f"Contexto de inteligência competitiva. Minha empresa: {empresa_referencia}. "
+        if "comparativ" in escopo or "oportunidade" in escopo:
+            contexto += (
+                "Use a minha empresa como referência e avalie as diferenças observáveis frente aos concorrentes. "
+                "Priorize oportunidades aplicáveis à minha empresa com evidência, impacto esperado e forma de validação. "
+            )
+        else:
+            contexto += (
+                "Mantenha o foco no objeto desta análise. Se for da minha empresa, mostre onde ela pode melhorar. "
+                "Se for de um concorrente, identifique oportunidades que a minha empresa pode testar. "
+            )
+        contexto += "Quando faltarem dados da minha empresa ou dos concorrentes, apresente possibilidades como hipóteses."
+        if isinstance(prompt_ou_parts, str):
+            prompt_ou_parts = contexto + "\n\n" + prompt_ou_parts
+        elif isinstance(prompt_ou_parts, list):
+            prompt_ou_parts = [contexto, *prompt_ou_parts]
     return gemini_model.generate_content(prompt_ou_parts)
 
 
@@ -15644,14 +15743,17 @@ def salvar_seo_cache():
         st.toast(f"Erro ao salvar SEO: {e}", icon="⚠️")
 
 
-def gerar_relatorio_posicionamento(empresa_principal: dict, concorrentes_data: list, user_id: str = None) -> str:
+def gerar_relatorio_posicionamento(empresa_principal: dict, concorrentes_data: list, user_id: str = None, empresa_referencia: str = "") -> str:
     if gemini_model is None:
         return "Erro: Chave API Gemini não configurada."
 
     secoes = []
     if empresa_principal.get("conteudo"):
+        papel_principal = "MINHA EMPRESA" if _papel_empresa_analise(
+            empresa_principal.get("nome"), {"nome": empresa_referencia},
+        ) else "EMPRESA DE REFERÊNCIA NA AMOSTRA"
         secoes.append(f"""
-## MINHA EMPRESA — {empresa_principal['nome']} ({empresa_principal['url']})
+## {papel_principal} — {empresa_principal['nome']} ({empresa_principal['url']})
 {empresa_principal['conteudo'][:3000]}
 """)
 
@@ -15697,7 +15799,7 @@ Seja direto, objetivo e use dados do conteúdo real dos sites.
 """
 
     try:
-        resposta = gerar_com_ia(prompt, user_id=user_id,
+        resposta = gerar_com_ia(prompt, user_id=user_id, empresa_referencia=empresa_referencia,
             titulo_atividade='Comparativo de sites · Sites',
             detalhes_atividade={
                 'plataforma': 'Sites',
@@ -27062,7 +27164,7 @@ Seja direto e objetivo, baseando-se apenas no conteúdo real do site.
                     st.session_state[f"sites_analise_{idx_s}"] = f"Erro: {e}"
                     st.rerun()
 
-    def _gerar_comparativa_background(user_id: str, sites_disponiveis: list, atividade_id: str):
+    def _gerar_comparativa_background(user_id: str, sites_disponiveis: list, atividade_id: str, empresa_referencia: str):
         """Roda a extração dos sites + geração do relatório numa thread —
         sem UI (`st.*`) aqui dentro, e sem depender de `st.session_state`
         pra ler/gravar dados, já que threads não devem tocar nisso."""
@@ -27080,14 +27182,12 @@ Seja direto e objetivo, baseando-se apenas no conteúdo real do site.
                 else:
                     concorrentes_data.append(item)
 
-            if empresa_principal is None and sites_disponiveis:
-                empresa_principal = {
-                    "nome": sites_disponiveis[0]["nome"],
-                    "url":  sites_disponiveis[0]["url"],
-                    "conteudo": relatorio_sites.get(sites_disponiveis[0]["url"], ""),
-                }
+            if empresa_principal is None and concorrentes_data:
+                empresa_principal = concorrentes_data.pop(0)
 
-            relatorio = gerar_relatorio_posicionamento(empresa_principal, concorrentes_data, user_id=user_id)
+            relatorio = gerar_relatorio_posicionamento(
+                empresa_principal, concorrentes_data, user_id=user_id, empresa_referencia=empresa_referencia,
+            )
             if not relatorio or relatorio.startswith(("Erro", "Nenhum conteúdo", "⏳")):
                 raise RuntimeError(relatorio or "A análise de sites retornou vazia.")
 
@@ -27121,7 +27221,7 @@ Seja direto e objetivo, baseando-se apenas no conteúdo real do site.
             st.session_state["_atividade_comparativa_sites"] = _id_ativ_comparativa
             threading.Thread(
                 target=_gerar_comparativa_background,
-                args=(st.session_state.user.id, sites_disponiveis, _id_ativ_comparativa),
+                args=(st.session_state.user.id, sites_disponiveis, _id_ativ_comparativa, str(emp.get("nome") or "")),
                 daemon=True,
             ).start()
             st.rerun()
@@ -27670,7 +27770,7 @@ html, body {{ background:transparent; font-family:'DM Sans',sans-serif; overflow
         icon_sites_ativo  = icons_sites_map.get(subtab_sites, ICON_SVG["clipboard"])
         label_sites_ativo = labels_sites_map.get(subtab_sites, "")
 
-        def _md_to_html_sites(txt):
+        def _md_to_html_sites(txt, analise=None):
             if not txt: return ""
             txt, rodape_base = _separar_base_analise(txt)
             import re as _re
@@ -27932,9 +28032,9 @@ html, body {{ background:transparent; font-family:'DM Sans',sans-serif; overflow
                 html
             )
             html = _wrap_section(html)
-            return html + rodape_base
+            return _contexto_visual_empresas_relatorio(analise, _minha_empresa_analises()) + html + rodape_base
 
-        relatorios_sites_html     = {str(i): _md_to_html_sites(a.get("relatorio","")) for i, a in enumerate(analises)}
+        relatorios_sites_html     = {str(i): _md_to_html_sites(a.get("relatorio",""), a) for i, a in enumerate(analises)}
         relatorios_sites_json     = _json_sites.dumps(relatorios_sites_html, ensure_ascii=False)
         relatorios_sites_raw      = {str(i): a.get("relatorio","") for i, a in enumerate(analises)}
         relatorios_sites_raw_json = _json_sites.dumps(relatorios_sites_raw, ensure_ascii=False)
@@ -30551,27 +30651,32 @@ html, body {{ background: transparent; overflow: hidden; height: 100%; }}
             else:
                 import datetime as _dt_ads_h
                 usuario_comparativo = st.session_state.get("user")
-                prompt_comparativo = _prompt_comparativo_ads(
-                    _amostras_comparativo, "Meta Ads", usuario_comparativo.id if usuario_comparativo else None,
-                    empresa_referencia=((st.session_state.get("dados") or {}).get("minha_empresa") or {}).get("nome", ""),
-                    cobertura=_cobertura_comparativo,
-                )
+                _ph_comp_ads = st.empty()
                 try:
-                    with st.spinner("Gerando análise comparativa..."):
-                        resp_h = gerar_com_ia(
-                            prompt_comparativo,
-                            titulo_atividade='Comparativo de anúncios · Meta Ads',
-                            detalhes_atividade={
-                                'plataforma': 'Meta Ads',
-                                'empresas': list(st.session_state.ads_cache),
-                            },
-                        )
+                    _render_modal_redes_ia("gerando", "Análise comparativa", 40, _ph_comp_ads)
+                    prompt_comparativo = _prompt_comparativo_ads(
+                        _amostras_comparativo, "Meta Ads", usuario_comparativo.id if usuario_comparativo else None,
+                        empresa_referencia=((st.session_state.get("dados") or {}).get("minha_empresa") or {}).get("nome", ""),
+                        cobertura=_cobertura_comparativo,
+                    )
+                    resp_h = gerar_com_ia(
+                        prompt_comparativo,
+                        titulo_atividade='Comparativo de anúncios · Meta Ads',
+                        detalhes_atividade={
+                            'plataforma': 'Meta Ads',
+                            'empresas': list(st.session_state.ads_cache),
+                        },
+                    )
+                    if isinstance(resp_h, _RespostaBloqueada):
+                        _ph_comp_ads.empty()
+                        st.rerun()
                     st.session_state.ads_analises_salvas = st.session_state.get("ads_analises_salvas", [])
                     st.session_state.ads_analises_salvas.append({
                         "titulo": f"Comparativo Geral — {_agora_usuario().strftime('%d/%m/%Y %H:%M')}",
                         "data": _agora_usuario().strftime("%d/%m/%Y %H:%M"),
                         "relatorio": resp_h.text + _fontes_comparativo_ads(_amostras_comparativo, _cobertura_comparativo),
                         "tipo": "comparativo_ads",
+                        "referencias_por_id": True,
                         "empresas": list(_amostras_comparativo),
                         "amostra_ad_ids_por_empresa": {
                             empresa: [str(ad.get("id") or "") for ad in anuncios]
@@ -30579,10 +30684,15 @@ html, body {{ background: transparent; overflow: hidden; height: 100%; }}
                         },
                     })
                     salvar_ads_analises()
+                    _render_modal_redes_ia("concluido", "Análise comparativa", 100, _ph_comp_ads)
+                    import time as _t_comp_ads
+                    _t_comp_ads.sleep(1.0)
+                    _ph_comp_ads.empty()
                     st.session_state.ads_main_tab = "analise"
                     st.session_state.ads_analise_subtab = "comparativo_ads"
                     st.rerun()
                 except Exception as e:
+                    _ph_comp_ads.empty()
                     st.toast(f"Erro ao gerar comparativo: {e}", icon="⚠️")
             st.rerun()
  
@@ -32135,7 +32245,7 @@ window.addEventListener('load', syncHeight);
                     parts = []
 
                     resumo_completo = "\n".join([
-                        f"- Anúncio {i+1}: Formato={a.get('formato','—')} | "
+                        f"- {_rotulo_anuncio_analise(a)}: Formato={a.get('formato','—')} | "
                         f"Plataformas={', '.join(a.get('plataformas') or [])} | "
                         f"Body={_truncar(a.get('body','') or '—', 120)} | "
                         f"CTA={_localizar_ctas_meta(a.get('cta') or '—')} | "
@@ -32209,7 +32319,7 @@ Abaixo estão as imagens reais dos criativos únicos e as transcrições dos ví
                             except (ValueError, _req.RequestException):
                                 continue
                             parts.extend([
-                                f"\nAnúncio {i+1} ({a.get('formato','')}):",
+                                f"\n{_rotulo_anuncio_analise(a)} ({a.get('formato','')}):",
                                 {"inline_data": {"mime_type": ct, "data": img_data}},
                             ])
                             imgs_enviadas += 1
@@ -32221,7 +32331,7 @@ Abaixo estão as imagens reais dos criativos únicos e as transcrições dos ví
                     vids_transcritos = len(_transcricoes_meta)
                     for i, transcricao in _transcricoes_meta.items():
                         parts.append(
-                            f"\nTranscrição do áudio do vídeo do Anúncio {i + 1}: "
+                            f"\nTranscrição do áudio de {_rotulo_anuncio_analise(amostra_ads[i])}: "
                             f"{_truncar(transcricao, 600)}"
                         )
 
@@ -32233,7 +32343,7 @@ Produza uma análise estratégica de cerca de 300 a 400 palavras, em Markdown, c
 Resuma a estratégia observada e destaque a principal oportunidade em duas ou três frases.
 
 ### Mensagem, formatos e CTA
-Analise a proposta de valor, os argumentos da copy, os formatos e as chamadas para ação disponíveis. Explique o que funciona, o que se repete e onde há espaço para diferenciar. Sustente os pontos com dois ou três exemplos distintos, citando o número do anúncio e o trecho original ou detalhe observado. Se a amostra não trouxer exemplos distintos, indique essa limitação.
+Analise a proposta de valor, os argumentos da copy, os formatos e as chamadas para ação disponíveis. Explique o que funciona, o que se repete e onde há espaço para diferenciar. Sustente os pontos com dois ou três exemplos distintos, citando o ID real no formato Anúncio ID IDENTIFICADOR e o trecho original ou detalhe observado. Se a amostra não trouxer exemplos distintos, indique essa limitação.
 
 ### Prioridades de teste
 Liste até três testes em ordem de prioridade. Use um subtítulo Markdown por teste no formato #### 1. Teste: Nome, com campos em lista e rótulos em negrito (Motivação, Hipótese, Variação proposta e Métrica). Para cada teste, indique o anúncio ou padrão que motivou a ação, a hipótese, uma variação inédita de copy, título, CTA ou criativo pronta para testar e a métrica para avaliar o resultado. Identifique a variação como proposta. Quando possível, mantenha as demais variáveis constantes.
@@ -32292,6 +32402,7 @@ Use todos os criativos distintos fornecidos como evidência. Não invente elemen
                         "data": _agora_usuario().strftime("%d/%m/%Y %H:%M"),
                         "relatorio": texto_relatorio,
                         "tipo": "anuncio_completo",
+                        "referencias_por_id": True,
                         "empresa": nome,
                         "amostra_ad_ids": [str(ad.get("id") or "") for ad in amostra_ads],
                         "amostra_midias_repetidas": midias_repetidas,
@@ -32314,7 +32425,7 @@ Use todos os criativos distintos fornecidos como evidência. Não invente elemen
                 else:
                     amostra_ads, midias_repetidas = _amostra_ads_sem_midias_repetidas(ads_list)
                     resumo = "\n".join([
-                        f"- Anúncio {i} [{a['formato']}] Título: {_truncar(a.get('title',''),60) or '—'} | Copy: {_truncar(a.get('body',''),100) or '—'}"
+                        f"- {_rotulo_anuncio_analise(a)} [{a['formato']}] Título: {_truncar(a.get('title',''),60) or '—'} | Copy: {_truncar(a.get('body',''),100) or '—'}"
                         for i, a in enumerate(amostra_ads, 1)
                     ])
                     n_vid = sum(1 for a in ads_list if "Vídeo" in a["formato"])
@@ -32341,7 +32452,7 @@ Produza uma análise estratégica de cerca de 300 a 400 palavras, em Markdown, c
 Resuma a estratégia observada e destaque a principal oportunidade em duas ou três frases.
 
 ### Mensagem, formatos e CTA
-Analise a proposta de valor, os argumentos da copy, os formatos e as chamadas para ação disponíveis. Explique o que funciona, o que se repete e onde há espaço para diferenciar. Sustente os pontos com dois ou três exemplos distintos, citando o número do anúncio e o trecho original ou detalhe observado. Se a amostra não trouxer exemplos distintos, indique essa limitação.
+Analise a proposta de valor, os argumentos da copy, os formatos e as chamadas para ação disponíveis. Explique o que funciona, o que se repete e onde há espaço para diferenciar. Sustente os pontos com dois ou três exemplos distintos, citando o ID real no formato Anúncio ID IDENTIFICADOR e o trecho original ou detalhe observado. Se a amostra não trouxer exemplos distintos, indique essa limitação.
 
 ### Prioridades de teste
 Liste até três testes em ordem de prioridade. Use um subtítulo Markdown por teste no formato #### 1. Teste: Nome, com campos em lista e rótulos em negrito (Motivação, Hipótese, Variação proposta e Métrica). Para cada teste, indique o anúncio ou padrão que motivou a ação, a hipótese, uma variação inédita de copy, título, CTA ou criativo pronta para testar e a métrica para avaliar o resultado. Identifique a variação como proposta. Quando possível, mantenha as demais variáveis constantes.
@@ -32369,6 +32480,7 @@ Use a amostra como evidência. Não invente elementos visuais, métricas, preço
                             "data": _agora_usuario().strftime("%d/%m/%Y %H:%M"),
                             "relatorio": texto_estrategia,
                             "tipo": "estrategia",
+                            "referencias_por_id": True,
                             "empresa": nome,
                             "amostra_ad_ids": [str(ad.get("id") or "") for ad in amostra_ads],
                             "amostra_midias_repetidas": midias_repetidas,
@@ -32659,7 +32771,7 @@ setTimeout(syncH, 400);
                         st.session_state[chave_ind] = "Configure GEMINI_API_KEY nos secrets."
                     else:
                         _ph_ind = st.empty()
-                        _render_modal_redes_ia("gerando", f"Anúncio {j+1} — {nome}", 40, _ph_ind)
+                        _render_modal_redes_ia("gerando", f"{_rotulo_anuncio_analise(ad_ind)} — {nome}", 40, _ph_ind)
                         try:
                             import datetime as _dt_ads
                             _vids_ind = ad_ind.get("videos") or []
@@ -32679,6 +32791,8 @@ setTimeout(syncH, 400);
                             resp_ind = gerar_com_ia(f"""Você é especialista em mídia paga e copywriting.
 Analise este anúncio de "{nome}" e dê feedback estratégico em português.
 
+Identificação: {_rotulo_anuncio_analise(ad_ind)}.
+Ao citar o anúncio, use seu ID real no formato Anúncio ID IDENTIFICADOR.
 Registros adicionais com a mesma mídia: {repeticoes_ind}. Considere apenas como indício de distribuição.
 Formato: {ad_ind.get('formato','')}
 Plataformas: {', '.join(ad_ind.get('plataformas') or [])}
@@ -32701,7 +32815,7 @@ Use apenas os dados fornecidos. Não invente detalhes visuais, garantias, métri
                                 detalhes_atividade={
                                     'plataforma': 'Meta Ads',
                                     'empresa': nome,
-                                    'item': str(ad_ind.get("id") or j + 1),
+                                    'item': str(ad_ind.get("id") or ""),
                                 },
                             )
                             texto_relatorio_ind = resp_ind.text
@@ -32732,15 +32846,16 @@ Use apenas os dados fornecidos. Não invente detalhes visuais, garantias, métri
                             texto_relatorio_ind += _nota_base_analise_ads(base_individual)
                             st.session_state[chave_ind] = texto_relatorio_ind
                             st.session_state.ads_analises_salvas.append({
-                                "titulo": f"Anúncio {j+1} — {nome} — {_agora_usuario().strftime('%d/%m/%Y %H:%M')}",
+                                "titulo": f"{_rotulo_anuncio_analise(ad_ind)} — {nome} — {_agora_usuario().strftime('%d/%m/%Y %H:%M')}",
                                 "data": _agora_usuario().strftime("%d/%m/%Y %H:%M"),
                                 "relatorio": texto_relatorio_ind,
                                 "tipo": "anuncio_ind",
+                                "referencias_por_id": True,
                                 "empresa": nome,
                                 "amostra_ad_ids": [str(ad_ind.get("id") or "")],
                                 "ad_idx": j,
                             })
-                            _render_modal_redes_ia("concluido", f"Anúncio {j+1} — {nome}", 100, _ph_ind)
+                            _render_modal_redes_ia("concluido", f"{_rotulo_anuncio_analise(ad_ind)} — {nome}", 100, _ph_ind)
                             salvar_ads_analises()
                             st.session_state.ads_main_tab = "analise"
                             st.session_state.ads_analise_subtab = "anuncio_ind"
@@ -33579,13 +33694,14 @@ setTimeout(syncHeight, 200); setTimeout(syncHeight, 600); setTimeout(syncHeight,
             else:
                 import datetime as _dt_ads
                 usuario_comparativo = st.session_state.get("user")
-                prompt_comparativo = _prompt_comparativo_ads(
-                    _amostras_comparativo, "Meta Ads", usuario_comparativo.id if usuario_comparativo else None,
-                    empresa_referencia=((st.session_state.get("dados") or {}).get("minha_empresa") or {}).get("nome", ""),
-                    cobertura=_cobertura_comparativo,
-                )
                 _ph_comp_ads = st.empty()
                 try:
+                    _render_modal_redes_ia("gerando", "Análise comparativa", 40, _ph_comp_ads)
+                    prompt_comparativo = _prompt_comparativo_ads(
+                        _amostras_comparativo, "Meta Ads", usuario_comparativo.id if usuario_comparativo else None,
+                        empresa_referencia=((st.session_state.get("dados") or {}).get("minha_empresa") or {}).get("nome", ""),
+                        cobertura=_cobertura_comparativo,
+                    )
                     resp = gerar_com_ia(
                         prompt_comparativo,
                         titulo_atividade='Comparativo de anúncios · Meta Ads',
@@ -33594,6 +33710,9 @@ setTimeout(syncHeight, 200); setTimeout(syncHeight, 600); setTimeout(syncHeight,
                             'empresas': list(st.session_state.ads_cache),
                         },
                     )
+                    if isinstance(resp, _RespostaBloqueada):
+                        _ph_comp_ads.empty()
+                        st.rerun()
                     import datetime as _dt_ads2
                     st.session_state.ads_analises_salvas = st.session_state.get("ads_analises_salvas", [])
                     st.session_state.ads_analises_salvas.append({
@@ -33601,6 +33720,7 @@ setTimeout(syncHeight, 200); setTimeout(syncHeight, 600); setTimeout(syncHeight,
                         "data": _agora_usuario().strftime("%d/%m/%Y %H:%M"),
                         "relatorio": resp.text + _fontes_comparativo_ads(_amostras_comparativo, _cobertura_comparativo),
                         "tipo": "comparativo_ads",
+                        "referencias_por_id": True,
                         "empresas": list(_amostras_comparativo),
                         "amostra_ad_ids_por_empresa": {
                             empresa: [str(ad.get("id") or "") for ad in anuncios]
@@ -33608,7 +33728,9 @@ setTimeout(syncHeight, 200); setTimeout(syncHeight, 600); setTimeout(syncHeight,
                         },
                     })
                     salvar_ads_analises()
-                    import time as _t_comp_ads; _t_comp_ads.sleep(1.0)
+                    _render_modal_redes_ia("concluido", "Análise comparativa", 100, _ph_comp_ads)
+                    import time as _t_comp_ads
+                    _t_comp_ads.sleep(1.0)
                     _ph_comp_ads.empty()
                     st.session_state.ads_main_tab = "analise"
                     st.session_state.ads_analise_subtab = "comparativo_ads"
@@ -34051,7 +34173,7 @@ setTimeout(syncHeightTabs, 800);
                     nome_re = _r2.compile(rf"(?<!\w)({marcas})(?!\w)", _r2.I)
                     refs = _r2.compile(
                         rf"(?<!\w)({marcas})((?:</(?:em|strong)>)?\s*(?:\(|[—–:·-])?\s*"
-                        r"(?:<(?:em|strong)>)?)(an[úu]ncio\s*#?(\d+))", _r2.I,
+                        r"(?:<(?:em|strong)>)?)((?:an[úu]ncio\s+(?:ID\s*[:#]?\s*)?|ID\s*[:#]?\s*)#?([A-Z0-9_-]+))", _r2.I,
                     )
                     amostras = registro.get("amostra_ad_ids_por_empresa") or {}
 
@@ -34059,8 +34181,11 @@ setTimeout(syncHeightTabs, 800);
                         def trocar(m):
                             nome = nomes.get(m[1].casefold())
                             ids = amostras.get(nome) or []
-                            n = int(m[4])
-                            aid = ids[n - 1] if 1 <= n <= len(ids) else ""
+                            referencia = m[4]
+                            aid = referencia if referencia in ids else ""
+                            if not aid and not registro.get("referencias_por_id") and referencia.isascii() and referencia.isdigit():
+                                n = int(referencia)
+                                aid = ids[n - 1] if 1 <= n <= len(ids) else ""
                             ad = por_id.get(aid) or {}
                             if not ids and permitir_historico:
                                 texto = html_module.unescape(_r2.sub(r"<[^>]+>", " ", trecho))
@@ -34079,7 +34204,7 @@ setTimeout(syncHeightTabs, 800);
                                     aid, ad = next(iter(candidatos.items()))
                             if not aid:
                                 return m[0]
-                            return m[1] + m[2] + botao_id(aid, ad, m[3])
+                            return m[1] + m[2] + botao_id(aid, ad, f"ID {aid}")
 
                         return refs.sub(trocar, trecho)
 
@@ -34087,6 +34212,22 @@ setTimeout(syncHeightTabs, 800);
                     for i, trecho in enumerate(trechos_html):
                         trechos_html[i] = ligar_trecho(trecho, permitir_historico=bool(i % 2))
                     content = "".join(trechos_html)
+                    if registro.get("referencias_por_id"):
+                        ids_comparativo = {aid for ids in amostras.values() for aid in ids if aid}
+                        segmentos = _r2.split(r"(<button\b[^>]*>.*?</button>|<[^>]+>)", content, flags=_r2.S)
+
+                        def vincular_id_direto(m):
+                            aid = m[1]
+                            if aid in ids_comparativo:
+                                return botao_id(aid, por_id.get(aid) or {}, f"ID {aid}")
+                            return m[0]
+
+                        for i in range(0, len(segmentos), 2):
+                            segmentos[i] = _r2.sub(
+                                r"\b(?:an[úu]ncio\s+)?ID\s*[:#]?\s*([A-Z0-9_-]+)(?![\w-])",
+                                vincular_id_direto, segmentos[i], flags=_r2.I,
+                            )
+                        content = "".join(segmentos)
                     content = _r2.sub(rf"<em>({marcas})</em>", r"\1", content, flags=_r2.I)
                     partes = _r2.split(r"(<[^>]+>)", content)
                     for i in range(0, len(partes), 2):
@@ -34097,24 +34238,19 @@ setTimeout(syncHeightTabs, 800);
                     if comparativo:
                         return formatar_comparativo(content)
                     amostra = registro.get('amostra_ad_ids') or []
-                    prefixo = r'(?:an[úu]ncios?|ads?)\s*(?:n[º°.]?\s*)?'
                     referencia = _r2.compile(
-                        rf'\b{prefixo}(#?\d+(?:[ \t]*(?:,|;|e)[ \t]*(?:{prefixo})?#?\d+)*)',
+                        r"\b(?:an[úu]ncio\s+(?:ID\s*[:#]?\s*)?|ID\s*[:#]?\s*)#?([A-Z0-9_-]+)(?![\w-])",
                         _r2.I,
                     )
 
                     def formatar(match):
-                        numeros = [int(n) for n in _r2.findall(r'\d+', match[1])]
-                        rotulos = []
-                        for n in numeros:
-                            label = f'Anúncio {n}'
-                            aid = amostra[n - 1] if 1 <= n <= len(amostra) else ''
-                            ad = por_id.get(aid)
-                            if not ad:
-                                rotulos.append(label)
-                                continue
-                            rotulos.append(botao_id(aid, ad))
-                        return ', '.join(rotulos[:-1]) + (' e ' if len(rotulos) > 1 else '') + rotulos[-1]
+                        aid = match[1]
+                        if aid not in amostra:
+                            if registro.get("referencias_por_id") or not aid.isascii() or not aid.isdigit():
+                                return match[0]
+                            n = int(aid)
+                            aid = amostra[n - 1] if 1 <= n <= len(amostra) else ""
+                        return botao_id(aid, por_id.get(aid) or {}, f"ID {aid}") if aid else match[0]
 
                     fragments = _r2.split(r'(<[^>]+>)', content)
                     for i in range(0, len(fragments), 2):
@@ -34142,7 +34278,7 @@ setTimeout(syncHeightTabs, 800);
                     hdr_txt_clean, conteudo = sections[i2]
                     i2 += 1
                     if comparativo and hdr_txt_clean.casefold() == "leitura por empresa":
-                        conteudo = _cards_leitura_por_empresa(conteudo, empresas, ICON_SVG_ADS["clipboard"])
+                        conteudo = _cards_leitura_por_empresa(conteudo, empresas, ICON_SVG_ADS["clipboard"], _minha_empresa_analises())
                     priority = hdr_txt_clean.casefold() == 'prioridades de teste'
                     evidence = hdr_txt_clean.casefold() in ('evidência', 'evidências')
                     compact = priority or evidence or hdr_txt_clean.casefold() in ('diagnóstico', 'mensagem, formatos e cta')
@@ -34415,7 +34551,7 @@ setTimeout(syncHeightTabs, 800);
                     f'<div class="meta-individual-results">{conteudo}</div></div>'
                 )
             return (styles if lista_amostra or criativo_individual or scope_footer or 'meta-report-section' in html
-                    or 'meta-ad-citation' in html else '') + conteudo + lista_amostra + scope_footer + rodape_fontes
+                    or 'meta-ad-citation' in html else '') + _contexto_visual_empresas_relatorio(registro, _minha_empresa_analises()) + conteudo + lista_amostra + scope_footer + rodape_fontes
 
         relatorios_ads      = {str(i): _md_to_html_ads(a.get("relatorio",""), a, st.session_state.get("ads_cache")) for i, a in enumerate(analises_ads)}
         relatorios_ads_json = _json_analises.dumps(relatorios_ads, ensure_ascii=False)
@@ -37987,34 +38123,46 @@ html, body {{ background: transparent; overflow: hidden; height: 100%; }}
             else:
                 import datetime as _dt_gads_h
                 usuario_comparativo = st.session_state.get("user")
-                prompt_comparativo = _prompt_comparativo_ads(
-                    _amostras_comparativo, "Google Ads", usuario_comparativo.id if usuario_comparativo else None,
-                    empresa_referencia=((st.session_state.get("dados") or {}).get("minha_empresa") or {}).get("nome", ""),
-                    cobertura=_cobertura_comparativo,
-                )
+                _ph_comp_ads = st.empty()
                 try:
-                    with st.spinner("Gerando análise comparativa..."):
-                        resp_h = gerar_com_ia(
-                            prompt_comparativo,
-                            titulo_atividade='Comparativo de anúncios · Google Ads',
-                            detalhes_atividade={
-                                'plataforma': 'Google Ads',
-                                'empresas': list(st.session_state.gads_cache),
-                            },
-                        )
+                    _render_modal_redes_ia("gerando", "Análise comparativa", 40, _ph_comp_ads)
+                    prompt_comparativo = _prompt_comparativo_ads(
+                        _amostras_comparativo, "Google Ads", usuario_comparativo.id if usuario_comparativo else None,
+                        empresa_referencia=((st.session_state.get("dados") or {}).get("minha_empresa") or {}).get("nome", ""),
+                        cobertura=_cobertura_comparativo,
+                    )
+                    resp_h = gerar_com_ia(
+                        prompt_comparativo,
+                        titulo_atividade='Comparativo de anúncios · Google Ads',
+                        detalhes_atividade={
+                            'plataforma': 'Google Ads',
+                            'empresas': list(st.session_state.gads_cache),
+                        },
+                    )
+                    if isinstance(resp_h, _RespostaBloqueada):
+                        _ph_comp_ads.empty()
+                        st.rerun()
                     st.session_state.gads_analises_salvas = st.session_state.get("gads_analises_salvas", [])
                     st.session_state.gads_analises_salvas.append({
                         "titulo": f"Comparativo Geral — {_agora_usuario().strftime('%d/%m/%Y %H:%M')}",
                         "data": _agora_usuario().strftime("%d/%m/%Y %H:%M"),
                         "relatorio": resp_h.text + _fontes_comparativo_ads(_amostras_comparativo, _cobertura_comparativo),
                         "tipo": "comparativo_ads",
+                        "referencias_por_id": True,
+                        "amostra_ad_ids_por_empresa": {empresa: [str(ad.get("id") or "") for ad in anuncios]
+                            for empresa, anuncios in _amostras_comparativo.items()},
                         "empresas": list(_amostras_comparativo),
                     })
                     salvar_gads_analises()
+                    _render_modal_redes_ia("concluido", "Análise comparativa", 100, _ph_comp_ads)
+                    import time as _t_comp_ads
+                    _t_comp_ads.sleep(1.0)
+                    _ph_comp_ads.empty()
                     st.session_state.gads_main_tab = "analise"
                     st.session_state.gads_analise_subtab = "comparativo_ads"
                     st.rerun()
                 except Exception as e:
+                    _ph_comp_ads.empty()
                     st.toast(f"Erro ao gerar comparativo: {e}", icon="⚠️")
             st.rerun()
  
@@ -39555,7 +39703,7 @@ window.addEventListener('load', syncHeight);
                         parts = []
 
                         resumo_completo = "\n".join([
-                            f"- Anúncio {i+1}: Formato={a.get('formato','—')} | "
+                            f"- {_rotulo_anuncio_analise(a)}: Formato={a.get('formato','—')} | "
                             f"Plataformas={', '.join(a.get('plataformas') or [])} | "
                             f"Body={_truncar(a.get('body','') or '—', 120)} | "
                             f"CTA={a.get('cta','') or '—'} | "
@@ -39573,6 +39721,7 @@ Dados de criativos distintos:
 {resumo_completo}
 
 Repetições por criativo da amostra: {_resumo_repeticoes_ads(amostra_gads, repeticoes_gads)}.
+Ao citar um anúncio, use seu ID real no formato Anúncio ID IDENTIFICADOR, sem numerar a amostra.
 Use a frequência como indício de distribuição. Ela não comprova desempenho.
 
 Abaixo estão as imagens reais dos criativos e o Closed Caption dos vídeos (quando disponível):""")
@@ -39596,7 +39745,7 @@ Abaixo estão as imagens reais dos criativos e o Closed Caption dos vídeos (qua
                                     if not ct.startswith("image/"):
                                         ct = "image/jpeg"
                                     img_data = _b64.b64encode(r.content).decode("utf-8")
-                                    parts.append(f"\nAnúncio {i+1} ({a.get('formato','')}):")
+                                    parts.append(f"\n{_rotulo_anuncio_analise(a)} ({a.get('formato','')}):")
                                     parts.append({
                                         "inline_data": {
                                             "mime_type": ct,
@@ -39612,7 +39761,7 @@ Abaixo estão as imagens reais dos criativos e o Closed Caption dos vídeos (qua
                             legenda = str(anuncio.get("video_cc_raw") or "").strip()
                             if legenda:
                                 parts.append(
-                                    f"\nClosed Caption do vídeo do anúncio {i+1}: "
+                                    f"\nClosed Caption de {_rotulo_anuncio_analise(anuncio)}: "
                                     f"{_truncar(legenda, 600)}"
                                 )
                                 videos_com_cc += 1
@@ -39675,6 +39824,8 @@ Abaixo estão as imagens reais dos criativos e o Closed Caption dos vídeos (qua
                             "data": _agora_usuario().strftime("%d/%m/%Y %H:%M"),
                             "relatorio": texto_relatorio,
                             "tipo": "anuncio_completo",
+                            "referencias_por_id": True,
+                            "amostra_ad_ids": [str(ad.get("id") or "") for ad in amostra_gads],
                             "empresa": nome,
                         })
                         _render_modal_redes_ia("concluido", f"Anúncios — {nome}", 100, _ph_ads)
@@ -39696,7 +39847,7 @@ Abaixo estão as imagens reais dos criativos e o Closed Caption dos vídeos (qua
                     criativos_gads, repeticoes_gads = _amostra_ads_sem_midias_repetidas(gads_list)
                     amostra_gads = criativos_gads[:_LIMITE_AMOSTRA_GOOGLE_ADS]
                     resumo = "\n".join([
-                        f"- [{a['formato']}] Título: {_truncar(a.get('title',''),60) or '—'} | Copy: {_truncar(a.get('body',''),100) or '—'}"
+                        f"- {_rotulo_anuncio_analise(a)} [{a['formato']}] Título: {_truncar(a.get('title',''),60) or '—'} | Copy: {_truncar(a.get('body',''),100) or '—'}"
                         for a in amostra_gads
                     ])
                     n_vid = sum(1 for a in gads_list if "Vídeo" in a["formato"])
@@ -39715,6 +39866,7 @@ Amostra de criativos distintos:
 {resumo}
 
 Repetições por criativo da amostra: {_resumo_repeticoes_ads(amostra_gads, repeticoes_gads)}.
+Ao citar um anúncio, use seu ID real no formato Anúncio ID IDENTIFICADOR, sem numerar a amostra.
 Use a frequência como indício de distribuição. Ela não comprova desempenho.
 
 ---
@@ -39747,6 +39899,8 @@ Use a frequência como indício de distribuição. Ela não comprova desempenho.
                             "data": _agora_usuario().strftime("%d/%m/%Y %H:%M"),
                             "relatorio": texto_estrategia,
                             "tipo": "estrategia",
+                            "referencias_por_id": True,
+                            "amostra_ad_ids": [str(ad.get("id") or "") for ad in amostra_gads],
                             "empresa": nome,
                         })
                         _render_modal_redes_ia("concluido", f"Estratégia — {nome}", 100, _ph_ads)
@@ -40030,7 +40184,7 @@ setTimeout(syncH, 400);
                         st.session_state[chave_ind] = "Configure GEMINI_API_KEY nos secrets."
                     else:
                         _ph_ind = st.empty()
-                        _render_modal_redes_ia("gerando", f"Anúncio {j+1} — {nome}", 40, _ph_ind)
+                        _render_modal_redes_ia("gerando", f"{_rotulo_anuncio_analise(ad_ind)} — {nome}", 40, _ph_ind)
                         try:
                             import datetime as _dt_ads
                             _vids_ind = ad_ind.get("videos") or []
@@ -40039,6 +40193,8 @@ setTimeout(syncH, 400);
                             resp_ind = gerar_com_ia(f"""Você é especialista em mídia paga e copywriting.
 Analise este anúncio de "{nome}" e dê feedback estratégico em português.
 
+Identificação: {_rotulo_anuncio_analise(ad_ind)}.
+Ao citar o anúncio, use seu ID real no formato Anúncio ID IDENTIFICADOR.
 Registros adicionais com a mesma mídia: {repeticoes_ind}. Considere apenas como indício de distribuição.
 Formato: {ad_ind.get('formato','')}
 Plataformas: {', '.join(ad_ind.get('plataformas') or [])}
@@ -40058,7 +40214,7 @@ Closed Caption do vídeo (quando o anúncio é em vídeo): {_truncar(_transcrica
                                 detalhes_atividade={
                                     'plataforma': 'Google Ads',
                                     'empresa': nome,
-                                    'item': str(ad_ind.get("id") or j + 1),
+                                    'item': str(ad_ind.get("id") or ""),
                                 },
                             )
                             texto_relatorio_ind = resp_ind.text
@@ -40078,14 +40234,16 @@ Closed Caption do vídeo (quando o anúncio é em vídeo): {_truncar(_transcrica
                                 if not (a.get("tipo") == "anuncio_ind" and a.get("empresa") == nome and a.get("ad_idx") == j)
                             ]
                             st.session_state.gads_analises_salvas.append({
-                                "titulo": f"Anúncio {j+1} — {nome} — {_agora_usuario().strftime('%d/%m/%Y %H:%M')}",
+                                "titulo": f"{_rotulo_anuncio_analise(ad_ind)} — {nome} — {_agora_usuario().strftime('%d/%m/%Y %H:%M')}",
                                 "data": _agora_usuario().strftime("%d/%m/%Y %H:%M"),
                                 "relatorio": texto_relatorio_ind,
                                 "tipo": "anuncio_ind",
+                                "referencias_por_id": True,
+                                "amostra_ad_ids": [str(ad_ind.get("id") or "")],
                                 "empresa": nome,
                                 "ad_idx": j,
                             })
-                            _render_modal_redes_ia("concluido", f"Anúncio {j+1} — {nome}", 100, _ph_ind)
+                            _render_modal_redes_ia("concluido", f"{_rotulo_anuncio_analise(ad_ind)} — {nome}", 100, _ph_ind)
                             salvar_gads_analises()
                             st.session_state.gads_main_tab = "analise"
                             st.session_state.gads_analise_subtab = "anuncio_ind"
@@ -42007,13 +42165,14 @@ setTimeout(syncHeight, 200); setTimeout(syncHeight, 600); setTimeout(syncHeight,
             else:
                 import datetime as _dt_ads
                 usuario_comparativo = st.session_state.get("user")
-                prompt_comparativo = _prompt_comparativo_ads(
-                    _amostras_comparativo, "Google Ads", usuario_comparativo.id if usuario_comparativo else None,
-                    empresa_referencia=((st.session_state.get("dados") or {}).get("minha_empresa") or {}).get("nome", ""),
-                    cobertura=_cobertura_comparativo,
-                )
                 _ph_comp_ads = st.empty()
                 try:
+                    _render_modal_redes_ia("gerando", "Análise comparativa", 40, _ph_comp_ads)
+                    prompt_comparativo = _prompt_comparativo_ads(
+                        _amostras_comparativo, "Google Ads", usuario_comparativo.id if usuario_comparativo else None,
+                        empresa_referencia=((st.session_state.get("dados") or {}).get("minha_empresa") or {}).get("nome", ""),
+                        cobertura=_cobertura_comparativo,
+                    )
                     resp = gerar_com_ia(
                         prompt_comparativo,
                         titulo_atividade='Comparativo de anúncios · Google Ads',
@@ -42022,6 +42181,9 @@ setTimeout(syncHeight, 200); setTimeout(syncHeight, 600); setTimeout(syncHeight,
                             'empresas': list(st.session_state.gads_cache),
                         },
                     )
+                    if isinstance(resp, _RespostaBloqueada):
+                        _ph_comp_ads.empty()
+                        st.rerun()
                     import datetime as _dt_ads2
                     st.session_state.gads_analises_salvas = st.session_state.get("gads_analises_salvas", [])
                     st.session_state.gads_analises_salvas.append({
@@ -42029,10 +42191,15 @@ setTimeout(syncHeight, 200); setTimeout(syncHeight, 600); setTimeout(syncHeight,
                         "data": _agora_usuario().strftime("%d/%m/%Y %H:%M"),
                         "relatorio": resp.text + _fontes_comparativo_ads(_amostras_comparativo, _cobertura_comparativo),
                         "tipo": "comparativo_ads",
+                        "referencias_por_id": True,
+                        "amostra_ad_ids_por_empresa": {empresa: [str(ad.get("id") or "") for ad in anuncios]
+                            for empresa, anuncios in _amostras_comparativo.items()},
                         "empresas": list(_amostras_comparativo),
                     })
                     salvar_gads_analises()
-                    import time as _t_comp_ads; _t_comp_ads.sleep(1.0)
+                    _render_modal_redes_ia("concluido", "Análise comparativa", 100, _ph_comp_ads)
+                    import time as _t_comp_ads
+                    _t_comp_ads.sleep(1.0)
                     _ph_comp_ads.empty()
                     st.session_state.gads_main_tab = "analise"
                     st.session_state.gads_analise_subtab = "comparativo_ads"
@@ -42366,7 +42533,7 @@ setTimeout(syncHeightTabs, 800);
                         conteudo      = partes[i2 + 1] if i2 + 1 < len(partes) else ""
                         if (analise or {}).get("tipo") == "comparativo_ads" and hdr_txt_clean.casefold() == "leitura por empresa":
                             conteudo = _cards_leitura_por_empresa(
-                                conteudo, analise.get("empresas"), ICON_SVG_ADS["clipboard"],
+                                conteudo, analise.get("empresas"), ICON_SVG_ADS["clipboard"], _minha_empresa_analises(),
                             )
                         i2 += 1
                         icon_svg, icon_bg = _get_icon_for_title_ads(hdr_txt_clean)
@@ -42394,7 +42561,42 @@ setTimeout(syncHeightTabs, 800);
                 html
             )
             html = _wrap_section_ads(html)
-            return html + rodape_fontes
+            registro = analise or {}
+            if registro.get("referencias_por_id"):
+                ids = set(registro.get("amostra_ad_ids") or [])
+                for amostra_empresa in (registro.get("amostra_ad_ids_por_empresa") or {}).values():
+                    ids.update(amostra_empresa)
+                empresas = registro.get("empresas") or [registro.get("empresa")]
+                por_id = {}
+                for empresa in empresas:
+                    entrada = (st.session_state.get("gads_cache") or {}).get(empresa) or {}
+                    anuncios = entrada.get("data") if isinstance(entrada, dict) else entrada
+                    por_id.update({str(ad.get("id") or ""): ad for ad in anuncios or [] if isinstance(ad, dict)})
+
+                def vincular_id(match):
+                    aid = match[1]
+                    if aid not in ids:
+                        return match[0]
+                    url = str((por_id.get(aid) or {}).get("snapshot_url") or "")
+                    label = f"ID {escape(aid)}"
+                    if not url.startswith("https://adstransparency.google.com/"):
+                        return f"<strong>{label}</strong>"
+                    icone = ICON_SVG_ADS["search"].replace("<svg ", '<svg width="14" height="14" ', 1)
+                    return (
+                        f'<a class="gads-ad-citation" href="{escape(url, quote=True)}" target="_blank" rel="noopener noreferrer" '
+                        'style="display:inline-flex;align-items:center;gap:3px;color:#245b91;'
+                        'font-weight:700;text-decoration:none;white-space:nowrap;">'
+                        f'{icone}<span>{label}</span></a>'
+                    )
+
+                partes = _re.split(r"(<[^>]+>)", html)
+                for i in range(0, len(partes), 2):
+                    partes[i] = _re.sub(
+                        r"\b(?:an[úu]ncio\s+ID\s*[:#]?\s*|ID\s*[:#]?\s*)([A-Z0-9_-]+)(?![\w-])",
+                        vincular_id, partes[i], flags=_re.I,
+                    )
+                html = "".join(partes)
+            return _contexto_visual_empresas_relatorio(analise, _minha_empresa_analises()) + html + rodape_fontes
  
         relatorios_ads      = {str(i): _md_to_html_ads(a.get("relatorio",""), a) for i, a in enumerate(analises_ads)}
         relatorios_gads_json = _json_analises.dumps(relatorios_ads, ensure_ascii=False)
@@ -42906,6 +43108,7 @@ function enhanceAdsReport(root) {{
             clone.querySelectorAll('ul,ol').forEach(function(nested) {{ nested.remove(); }});
             var strong = clone.querySelector('strong');
             var title = strong ? (strong.textContent || '').replace(/:\s*$/, '').trim() : ('Destaque ' + (index + 1));
+            var temCitacao = !!clone.querySelector('.gads-ad-citation');
             if (strong) strong.remove();
             var body = (clone.textContent || '').replace(/^\s*:\s*/, '').replace(/\s+/g, ' ').trim();
             if (nestedDetails.length) body += (body ? ' • ' : '') + nestedDetails.join(' • ');
@@ -42966,6 +43169,12 @@ function enhanceAdsReport(root) {{
                 + '<div class="ebook-card-copy"><div class="ebook-card-title"></div><div class="ebook-card-text"></div></div>';
             card.querySelector('.ebook-card-title').textContent = title;
             card.querySelector('.ebook-card-text').textContent = body;
+            if (temCitacao) {{
+                if (strong && strong.querySelector('.gads-ad-citation'))
+                    card.querySelector('.ebook-card-title').replaceChildren(...strong.childNodes);
+                if (clone.querySelector('.gads-ad-citation'))
+                    card.querySelector('.ebook-card-text').replaceChildren(...clone.childNodes);
+            }}
             grid.appendChild(card);
         }});
         if (ACTIVE_TYPE === 'estrategia') {{
@@ -43791,7 +44000,7 @@ setHeight(false);
         </div>
         """, unsafe_allow_html=True)
     else:
-        def _md_to_html_insights(txt):
+        def _md_to_html_insights(txt, analise=None):
             if not txt:
                 return ""
             txt, rodape_base = _separar_base_analise(txt)
@@ -43947,11 +44156,11 @@ setHeight(false);
 
             html = _re_ins.sub(r'<p><strong>([^<]+?):?</strong></p>', r'<h3>\1</h3>', html)
             html = _wrap_section(html)
-            return html + rodape_base
+            return _contexto_visual_empresas_relatorio(analise, _minha_empresa_analises()) + html + rodape_base
 
         historico_rev = list(reversed(historico))
         abrir_insight_recente = st.session_state.pop("_abrir_insight_recente", False)
-        relatorios_ins = {str(i): _md_to_html_insights(a.get("relatorio", "")) for i, a in enumerate(historico)}
+        relatorios_ins = {str(i): _md_to_html_insights(a.get("relatorio", ""), a) for i, a in enumerate(historico)}
         relatorios_ins_json = _json_ins.dumps(relatorios_ins, ensure_ascii=False)
         relatorios_raw_ins = {str(i): a.get("relatorio", "") for i, a in enumerate(historico)}
         relatorios_raw_ins_json = _json_ins.dumps(relatorios_raw_ins, ensure_ascii=False)
@@ -47535,6 +47744,7 @@ Seja direto, objetivo e baseado nos dados fornecidos.
                         "relatorio": texto_com_base,
                         "tipo": "comparativo",
                         "perfis": [rr.get("handle","") for rr in ok],
+                        "empresas": [rr.get("nome") or rr.get("handle") for rr in ok],
                     })
  
                     _render_modal_redes_ia("concluido", "Comparativo Geral", 100, _ph_comp)
@@ -47669,7 +47879,7 @@ setTimeout(syncHeightTabs, 800);
         icon_ativo  = icons_map.get(subtab_analise, ICON_SVG["clipboard"])
         label_ativo = labels_map.get(subtab_analise, "")
 
-        def _md_to_html_redes(txt):
+        def _md_to_html_redes(txt, analise=None):
             if not txt: return ""
             txt, rodape_base = _separar_base_analise(txt)
             import re as _re
@@ -47825,9 +48035,9 @@ setTimeout(syncHeightTabs, 800);
                 html
             )
             html = _wrap_section(html)
-            return html + rodape_base
+            return _contexto_visual_empresas_relatorio(analise, _minha_empresa_analises()) + html + rodape_base
 
-        relatorios_redes      = {str(i): _md_to_html_redes(a.get("relatorio","")) for i, a in enumerate(analises_redes)}
+        relatorios_redes      = {str(i): _md_to_html_redes(a.get("relatorio",""), a) for i, a in enumerate(analises_redes)}
         relatorios_redes_json = _json_redes.dumps(relatorios_redes, ensure_ascii=False)
         relatorios_raw        = {str(i): a.get("relatorio","")                     for i, a in enumerate(analises_redes)}
         relatorios_raw_json   = _json_redes.dumps(relatorios_raw, ensure_ascii=False)

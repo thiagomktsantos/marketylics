@@ -2161,6 +2161,25 @@ def _comprimir_video(conteudo: bytes, content_type: str):
     except Exception:
         return conteudo, content_type, None
 
+_TRANSCRICAO_DESCARTADA = {
+    "sem_audio": "[[transcricao:sem_audio]]",
+    "sem_fala": "[[transcricao:sem_fala]]",
+}
+_MOTIVOS_DESCARTE_TRANSCRICAO = {
+    "Extração de áudio: o arquivo armazenado não tem faixa de áudio.": "sem_audio",
+    "Whisper: nenhuma fala identificada no áudio extraído.": "sem_fala",
+}
+
+
+class _VideoSemTranscricaoUtil(RuntimeError):
+    pass
+
+
+def _texto_transcricao_util(valor):
+    texto = str(valor or "").strip()
+    return "" if texto in _TRANSCRICAO_DESCARTADA.values() else texto
+
+
 def _transcrever_video_whisper(conteudo: bytes, *, diagnosticar: bool = False) -> str:
     """Extrai o áudio do vídeo (via ffmpeg) e transcreve localmente com o
     Whisper open-source (faster-whisper) — roda na CPU do próprio
@@ -2170,7 +2189,7 @@ def _transcrever_video_whisper(conteudo: bytes, *, diagnosticar: bool = False) -
     coleta/análise."""
     def falha(mensagem):
         if diagnosticar:
-            raise RuntimeError(mensagem)
+            raise (_VideoSemTranscricaoUtil if mensagem in _MOTIVOS_DESCARTE_TRANSCRICAO else RuntimeError)(mensagem)
         return ""
 
     _wm = whisper_model_ou_none()
@@ -2261,7 +2280,7 @@ def _consultar_transcricoes_por_hash(user_id, hashes):
             .not_.is_("transcricao", "null").neq("transcricao", "").execute()
         )
         for midia in resultado.data or []:
-            texto = str(midia.get("transcricao") or "").strip()
+            texto = _texto_transcricao_util(midia.get("transcricao"))
             if texto:
                 textos[midia["hash_conteudo"]] = texto
     return textos
@@ -2269,7 +2288,7 @@ def _consultar_transcricoes_por_hash(user_id, hashes):
 
 def _consultar_transcricoes_meta(user_id, urls, *, incluir_tentativas_vazias=False):
     if not user_id or not urls:
-        return {}, set()
+        return {}, set(), {}
     midias = []
     for inicio in range(0, len(urls), 30):
         for campo in ("url_cdn", "url_origem"):
@@ -2284,7 +2303,7 @@ def _consultar_transcricoes_meta(user_id, urls, *, incluir_tentativas_vazias=Fal
     hashes_pendentes = set()
     for midia in midias:
         chave = midia.get("hash_conteudo")
-        texto = str(midia.get("transcricao") or "").strip()
+        texto = _texto_transcricao_util(midia.get("transcricao"))
         if chave and texto:
             por_hash[chave] = texto
         elif chave:
@@ -2293,17 +2312,20 @@ def _consultar_transcricoes_meta(user_id, urls, *, incluir_tentativas_vazias=Fal
 
     textos = {}
     pendentes = set()
+    descartadas = {}
     for midia in midias:
-        texto = str(midia.get("transcricao") or "").strip() or por_hash.get(midia.get("hash_conteudo"))
+        texto = _texto_transcricao_util(midia.get("transcricao")) or por_hash.get(midia.get("hash_conteudo"))
         for url in (midia.get("url_cdn"), midia.get("url_origem")):
             if texto and url:
                 textos[url] = texto
+            elif url and midia.get("transcricao") in _TRANSCRICAO_DESCARTADA.values():
+                descartadas[url] = midia["transcricao"]
             elif url and (
                 midia.get("transcricao") is None
                 or (incluir_tentativas_vazias and midia.get("transcricao") == "")
             ):
                 pendentes.add(url)
-    return textos, pendentes - textos.keys()
+    return textos, pendentes - textos.keys(), descartadas
 
 
 def _pedir_transcricao_anuncio_meta(user_id, empresa, anuncio):
@@ -2326,6 +2348,7 @@ def _pedir_transcricao_anuncio_meta(user_id, empresa, anuncio):
         if not midias:
             raise RuntimeError("Nenhum arquivo armazenado foi encontrado para este anúncio.")
         falhas = []
+        descartes = {}
         for midia_id, url in midias.items():
             try:
                 resposta = _http_get(url, timeout=30)
@@ -2340,6 +2363,9 @@ def _pedir_transcricao_anuncio_meta(user_id, empresa, anuncio):
                 continue
             try:
                 texto = _transcrever_video_whisper(resposta.content, diagnosticar=True)
+            except _VideoSemTranscricaoUtil as erro:
+                descartes[midia_id] = _TRANSCRICAO_DESCARTADA[_MOTIVOS_DESCARTE_TRANSCRICAO[str(erro)]]
+                continue
             except RuntimeError as erro:
                 falhas.append(str(erro))
                 continue
@@ -2355,6 +2381,16 @@ def _pedir_transcricao_anuncio_meta(user_id, empresa, anuncio):
                 atualizar_atividade(atividade_id, "concluido", {**detalhes, "transcritas": 1})
                 return True, "Transcrição salva."
             falhas.append("Banco: a gravação não retornou o registro atualizado.")
+        for marcador in set(descartes.values()):
+            gravacao = (
+                supabase.table("midias").update({"transcricao": marcador})
+                .eq("user_id", user_id).in_("id", [i for i, v in descartes.items() if v == marcador])
+            )
+            _filtrar_transcricoes_pendentes(gravacao, True).execute()
+        if descartes and not falhas:
+            aviso = "Vídeo dispensado da transcrição: sem áudio ou sem fala identificada."
+            atualizar_atividade(atividade_id, "concluido", {**detalhes, "transcritas": 1, "aviso": aviso})
+            return True, aviso
         raise RuntimeError(" ".join(dict.fromkeys(falhas)))
     except Exception as erro:
         mensagem = str(erro) if isinstance(erro, RuntimeError) else f"Consulta das mídias: falha ({type(erro).__name__})."
@@ -2381,8 +2417,11 @@ def obter_transcricao_video(url_video: str, user_id: str = None) -> str:
     texto = ""
     try:
         res = supabase.table("midias").select("transcricao").eq("url_cdn", url_video).execute()
-        if res.data and (res.data[0].get("transcricao") or "").strip():
-            texto = res.data[0]["transcricao"].strip()
+        if res.data:
+            valor = res.data[0].get("transcricao")
+            if valor in _TRANSCRICAO_DESCARTADA.values():
+                return ""
+            texto = _texto_transcricao_util(valor)
     except Exception:
         pass
 
@@ -4125,6 +4164,7 @@ TIPO_RECUPERACAO_TRANSCRICAO = "transcricao_recuperacao_pcm"
 def verificar_transcricoes_pendentes_automaticamente(user_id: str):
     """Retoma o histórico após a correção do Whisper e enfileira vídeos novos."""
     empresas = {}
+    ids_sem_texto = set()
     cursor = None
     try:
         while True:
@@ -4137,6 +4177,7 @@ def verificar_transcricoes_pendentes_automaticamente(user_id: str):
                 consulta = consulta.gt("id", cursor)
             linhas = consulta.order("id").limit(500).execute().data or []
             for midia in linhas:
+                ids_sem_texto.add(str(midia["id"]))
                 empresa = midia.get("empresa")
                 if empresa:
                     tem_nova, tem_vazia = empresas.get(empresa, (False, False))
@@ -4154,6 +4195,25 @@ def verificar_transcricoes_pendentes_automaticamente(user_id: str):
         )
     except Exception:
         return
+
+    descartes_anteriores = {}
+    for atividade in atividades.data or []:
+        for falha in (atividade.get("detalhes") or {}).get("falhas_transcricao") or []:
+            midia_id = str(falha.get("midia_id") or "")
+            motivo = _MOTIVOS_DESCARTE_TRANSCRICAO.get(falha.get("motivo"))
+            if motivo and midia_id in ids_sem_texto:
+                descartes_anteriores.setdefault(motivo, set()).add(midia_id)
+    for motivo, ids in descartes_anteriores.items():
+        ids = sorted(ids)
+        for inicio in range(0, len(ids), 30):
+            try:
+                consulta = (
+                    supabase.table("midias").update({"transcricao": _TRANSCRICAO_DESCARTADA[motivo]})
+                    .eq("user_id", user_id).in_("id", ids[inicio:inicio + 30])
+                )
+                _filtrar_transcricoes_pendentes(consulta, True).execute()
+            except Exception:
+                continue
 
     recuperadas = set()
     abertas = {}
@@ -4220,6 +4280,7 @@ def _transcrever_pendentes_background(user_id: str, empresa: str, atividade_id: 
     _ids_tentados_neste_run = set()
     _ids_falharam = []
     sem_transcricao = 0
+    descartados = 0
     _erros_update_amostra = []  # guarda a mensagem real de até 3 falhas, pra diagnosticar a causa (RLS, coluna estourada, etc.) sem precisar de acesso a log de servidor
     import time
 
@@ -4251,6 +4312,7 @@ def _transcrever_pendentes_background(user_id: str, empresa: str, atividade_id: 
         transcritas = checkpoint.get("transcritas", 0)
         total = max(transcritas, checkpoint.get("total", total))
         sem_transcricao = checkpoint.get("sem_transcricao", 0)
+        descartados = checkpoint.get("descartados_transcricao", 0)
 
     def registrar_progresso(status, detalhes):
         if recuperacao:
@@ -4258,6 +4320,7 @@ def _transcrever_pendentes_background(user_id: str, empresa: str, atividade_id: 
                 **detalhes, "cursor_recuperacao": cursor_confirmado,
                 "sem_transcricao": sem_transcricao,
                 "falhas_transcricao": falhas_transcricao,
+                "descartados_transcricao": descartados,
             }
         gravado = atualizar_atividade(atividade_id, status, detalhes, preservar_data=recuperacao)
         if recuperacao and status == "concluido" and not gravado:
@@ -4334,6 +4397,7 @@ def _transcrever_pendentes_background(user_id: str, empresa: str, atividade_id: 
                 hash_video = midia.get("hash_conteudo")
                 texto = transcricoes_salvas.get(hash_video, "")
                 motivo_video = ""
+                descarte_video = ""
                 if not texto:
                     if recuperacao and whisper_model_ou_none() is None:
                         raise RuntimeError("Whisper indisponível para recuperar as transcrições.")
@@ -4350,7 +4414,9 @@ def _transcrever_pendentes_background(user_id: str, empresa: str, atividade_id: 
                             motivo_video = "Download do vídeo: arquivo vazio."
                         else:
                             try:
-                                texto = _transcrever_video_whisper(resp.content, diagnosticar=recuperacao)
+                                texto = _transcrever_video_whisper(resp.content, diagnosticar=True)
+                            except _VideoSemTranscricaoUtil as erro:
+                                descarte_video = _TRANSCRICAO_DESCARTADA[_MOTIVOS_DESCARTE_TRANSCRICAO[str(erro)]]
                             except RuntimeError as erro:
                                 motivo_video = str(erro)
                             except Exception as erro:
@@ -4359,7 +4425,7 @@ def _transcrever_pendentes_background(user_id: str, empresa: str, atividade_id: 
                         transcricoes_salvas[hash_video] = texto
                 try:
                     gravacao = (
-                        supabase.table("midias").update({"transcricao": texto or ""})
+                        supabase.table("midias").update({"transcricao": texto or descarte_video})
                         .eq("user_id", user_id).eq("id", midia["id"])
                     )
                     _filtrar_transcricoes_pendentes(gravacao, tentar_sem_texto).execute()
@@ -4370,8 +4436,9 @@ def _transcrever_pendentes_background(user_id: str, empresa: str, atividade_id: 
                     if len(_erros_update_amostra) < 3:
                         _erros_update_amostra.append(f"{midia['id']}: {_e_update}")
                 else:
-                    sem_transcricao += int(not texto)
-                    if recuperacao and not texto:
+                    descartados += int(bool(descarte_video))
+                    sem_transcricao += int(not texto and not descarte_video)
+                    if recuperacao and not texto and not descarte_video:
                         falhas_transcricao.append({
                             "ad_id": str(midia.get("ad_id") or ""),
                             "midia_id": str(midia["id"]),
@@ -4411,10 +4478,12 @@ def _transcrever_pendentes_background(user_id: str, empresa: str, atividade_id: 
                     "empresa": empresa,
                     "transcritas": transcritas,
                     "total": max(total, transcritas),
-                    **({"com_erro": {empresa: sem_transcricao},
-                        "aviso": f"{transcritas - sem_transcricao} de {transcritas} vídeos com transcrição. "
-                                    f"{sem_transcricao} ficaram sem texto."}
-                       if sem_transcricao else {}),
+                    **({"com_erro": {empresa: sem_transcricao}} if sem_transcricao else {}),
+                    **({"aviso": (
+                        f"{transcritas - sem_transcricao - descartados} de {transcritas} vídeos com transcrição."
+                        + (f" {descartados} descartados por falta de áudio ou fala." if descartados else "")
+                        + (f" {sem_transcricao} ficaram sem texto por outras falhas." if sem_transcricao else "")
+                    )} if descartados or sem_transcricao else {}),
                 })
     except Exception as e:
         if atividade_id:
@@ -20900,7 +20969,7 @@ def _suporte_inventario_midias(user_id: str) -> list:
                         _vistos.add(_chave)
                         _salva = bool(R2_PUBLIC_BASE and _url.startswith(R2_PUBLIC_BASE))
                         _m = _por_cdn.get(_url) or _por_origem.get(_url) or {}
-                        _trans = _m.get("transcricao")
+                        _trans = _texto_transcricao_util(_m.get("transcricao"))
                         _ocr = _m.get("ocr_texto")
                         _empresa_norm = _empresa or "Sem empresa"
                         _formato_ad = ""
@@ -20955,7 +21024,7 @@ def _suporte_inventario_midias(user_id: str) -> list:
             continue
         _orig = _m.get("url_origem") or ""
         _tipo = _m.get("tipo") or ("video" if ("video" in (_m.get("mime_type") or "")) else "imagem")
-        _trans = _m.get("transcricao")
+        _trans = _texto_transcricao_util(_m.get("transcricao"))
         _ocr = _m.get("ocr_texto")
         _empresa_norm = _m.get("empresa") or "Sem empresa"
         _ad_id_norm = str(_m.get("ad_id") or "")
@@ -29067,13 +29136,16 @@ elif st.session_state.pagina == "ads":
             or "video" in str(ad.get("formato") or "").casefold()
         }
         urls = list(dict.fromkeys(url for fontes in videos.values() for url in fontes))
-        textos, _ = _consultar_transcricoes_meta(user_id, urls)
+        textos, pendentes, descartadas = _consultar_transcricoes_meta(user_id, urls, incluir_tentativas_vazias=True)
         prontas = {}
+        dispensadas = set()
         for i, fontes in videos.items():
             texto = next((textos[url] for url in fontes if url in textos), "")
             if texto:
                 prontas[i] = texto
-        return len(videos), prontas
+            elif any(url in descartadas for url in fontes) and not any(url in pendentes for url in fontes):
+                dispensadas.add(i)
+        return len(videos), prontas, dispensadas
 
     def _meta_gallery_images(ad):
         images = ad.get("images") or []
@@ -31561,13 +31633,13 @@ window.addEventListener('load', syncHeight);
                 else:
                     amostra_ads, midias_repetidas = _meta_amostra_sem_midias_repetidas(ads_list)
                     try:
-                        _total_videos_meta, _transcricoes_meta = _meta_verificar_transcricoes(
+                        _total_videos_meta, _transcricoes_meta, _dispensadas_meta = _meta_verificar_transcricoes(
                             amostra_ads, _uid_meta,
                         )
                     except Exception:
                         st.error("Não foi possível verificar as transcrições. Tente analisar novamente.")
                     else:
-                        _faltam_meta = _total_videos_meta - len(_transcricoes_meta)
+                        _faltam_meta = _total_videos_meta - len(_transcricoes_meta) - len(_dispensadas_meta)
                         if not _faltam_meta:
                             _analise_meta_liberada = True
                         else:
@@ -31758,6 +31830,8 @@ Use todos os criativos distintos fornecidos como evidência. Não invente elemen
                             f" Transcrição de áudio disponível para {vids_transcritos} de "
                             f"{_total_videos_meta} anúncios de vídeo da amostra."
                         )
+                    if _dispensadas_meta:
+                        _nota_escopo += f" Vídeos sem áudio ou fala identificada: {len(_dispensadas_meta)}."
                     if imagens_indisponiveis:
                         _nota_escopo += (
                             f" Falhas ao carregar imagem para avaliação visual: {imagens_indisponiveis}."
@@ -32136,9 +32210,9 @@ setTimeout(syncH, 400);
                             ) if _vids_ind else False
                             _usuario_ind = st.session_state.get("user")
                             _uid_ind = _usuario_ind.id if _usuario_ind else None
-                            _, _transcricoes_ind = _meta_verificar_transcricoes([ad_ind], _uid_ind)
+                            _, _transcricoes_ind, _dispensadas_ind = _meta_verificar_transcricoes([ad_ind], _uid_ind)
                             _transcricao_ind = _transcricoes_ind.get(0, "")
-                            if not _transcricao_ind:
+                            if not _transcricao_ind and not _dispensadas_ind:
                                 for _url_ind in dict.fromkeys(_vids_ind):
                                     _transcricao_ind = obter_transcricao_video(_url_ind, _uid_ind)
                                     if _transcricao_ind:
@@ -32171,7 +32245,7 @@ Use apenas os dados fornecidos. Não invente detalhes visuais, garantias, métri
                                 },
                             )
                             texto_relatorio_ind = resp_ind.text
-                            if _vids_ind and not _transcricao_ind:
+                            if _vids_ind and not _transcricao_ind and not _dispensadas_ind:
                                 if _migracao_em_andamento_ind:
                                     texto_relatorio_ind += (
                                         "\n\n---\n_⏳ Este anúncio tem vídeo, mas a migração de mídia "
@@ -32462,11 +32536,11 @@ Use apenas os dados fornecidos. Não invente detalhes visuais, garantias, métri
                     _uid_transc_cards, nome, somente_recuperacao=True,
                 )
                 try:
-                    _mapa_transcricoes, _urls_transcricao_pendente = _consultar_transcricoes_meta(
+                    _mapa_transcricoes, _urls_transcricao_pendente, _urls_transcricao_descartada = _consultar_transcricoes_meta(
                         _uid_transc_cards, _urls_video_cards, incluir_tentativas_vazias=_recuperacao_transc_ativa,
                     )
                 except Exception:
-                    _mapa_transcricoes, _urls_transcricao_pendente = {}, set()
+                    _mapa_transcricoes, _urls_transcricao_pendente, _urls_transcricao_descartada = {}, set(), {}
                 if (
                     _urls_transcricao_pendente and not _recuperacao_transc_ativa
                     and not _transcricao_video_ativa_para_cards(_uid_transc_cards, nome)
@@ -32627,6 +32701,20 @@ Use apenas os dados fornecidos. Não invente detalhes visuais, garantias, métri
                 font-size:9px;font-weight:700;padding:3px 8px;border-radius:20px;z-index:3;
                 cursor:help;display:flex;align-items:center;gap:4px">
         {_SVG_ICONE_TRANSCRICAO_PENDENTE} Transcrevendo…
+    </div>"""
+                        elif any(url in _urls_transcricao_descartada for url in videos):
+                            _sem_fala = any(
+                                _urls_transcricao_descartada.get(url) == _TRANSCRICAO_DESCARTADA["sem_fala"]
+                                for url in videos
+                            )
+                            _rotulo_descarte = "Sem fala identificada" if _sem_fala else "Sem áudio"
+                            transcricao_badge_html = f"""
+    <div title="Vídeo dispensado da transcrição automática"
+         onclick="event.stopPropagation()"
+         style="position:absolute;top:8px;right:8px;background:#f1f5f9;color:#475569;
+                border:1px solid #dce4eb;border-radius:6px;padding:4px 8px;z-index:3;
+                font-size:10px;font-weight:700;cursor:help">
+        {_rotulo_descarte}
     </div>"""
                         else:
                             indice_transc = _indices_meta_transc[id(ad)]
@@ -40013,7 +40101,7 @@ Transcrição do áudio do vídeo (quando o anúncio é em vídeo): {_truncar(_t
                         except Exception:
                             pass
                     for _row in _linhas_transc.values():
-                        _val_transc = str(_row.get("transcricao") or "").strip()
+                        _val_transc = _texto_transcricao_util(_row.get("transcricao"))
                         for _campo_alias_transc in ("url_cdn", "url_origem"):
                             _url_alias_transc = str(_row.get(_campo_alias_transc) or "").strip()
                             if not _url_alias_transc:

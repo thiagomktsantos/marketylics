@@ -42741,7 +42741,14 @@ setTimeout(syncHeightTabs, 800);
                 while i2 < len(sections):
                     hdr_txt_clean, conteudo = sections[i2]
                     i2 += 1
-                    priority = comparativo and hdr_txt_clean.casefold().rstrip(":") == "prioridades de teste"
+                    priority = comparativo and hdr_txt_clean.casefold().rstrip(":") in {
+                        "prioridades de teste", "próximos testes", "testes recomendados", "testes prioritários",
+                    }
+                    if comparativo and test_heading.match(hdr_txt_clean):
+                        # Relatórios salvos também podem começar pelos subtítulos dos testes.
+                        i2 -= 1
+                        hdr_txt_clean, conteudo = "Prioridades de teste", ""
+                        priority = True
                     if priority:
                         while i2 < len(sections) and test_heading.match(sections[i2][0]):
                             test_title, test_content = sections[i2]
@@ -42750,7 +42757,12 @@ setTimeout(syncHeightTabs, 800);
                                 field_title, field_content = sections[i2]
                                 if not any(field_title.casefold().startswith(field) for field in field_icons):
                                     break
-                                test_content += f'<p><strong>{field_title}</strong></p>{field_content}'
+                                label = field_title.rstrip(":").rstrip()
+                                first_paragraph = _r2.match(r'<p>(.*?)</p>', field_content.lstrip(), _r2.S)
+                                if first_paragraph:
+                                    field_content = field_content.lstrip()[first_paragraph.end():]
+                                description = first_paragraph[1] if first_paragraph else ""
+                                test_content += f'<p><strong>{label}</strong> {description}</p>{field_content}'
                                 i2 += 1
                             conteudo += render_test(test_title, test_content)
                         if not conteudo.strip():
@@ -42835,6 +42847,12 @@ setTimeout(syncHeightTabs, 800);
             else:
                 html = _normalizar_ordinais_soltos_ads(html, {}, [], str)
             estilos_citacoes = """<style>
+.meta-report-section.sec-card { position:relative; overflow:hidden; margin:0 0 14px; padding:0; background:#fff; border:1px solid #dce6ef; border-radius:12px; }
+.meta-report-section .sec-icon-wrap { position:absolute; top:12px; left:16px; width:28px; height:28px; display:grid; place-items:center; border-radius:7px; background:#e5eff9 !important; color:#245b91 !important; }
+.meta-report-section .sec-icon-wrap svg { width:16px; height:16px; }
+.meta-report-section .sec-title { display:flex; align-items:center; min-height:52px; margin:0; padding:10px 16px 10px 55px; background:#f4f8fc; border:0; border-bottom:1px solid #e3ecf4; border-radius:0; font-size:13px; font-weight:800; letter-spacing:.035em; color:#173653 !important; }
+.meta-report-section .sec-divider { display:none; }
+.meta-report-section .sec-content { padding:14px 16px; line-height:1.6; }
 .meta-report-section .meta-test { overflow:hidden; margin:0; border:1px solid #d9e5f2; border-radius:10px; background:#fff; }
 .meta-report-section .meta-test + .meta-test { margin-top:12px; }
 .meta-report-section .meta-test h4 { display:flex; align-items:center; margin:0; padding:10px 14px; background:#eef5fc; border-bottom:1px solid #dce8f4; color:#173653; font-size:14px; }

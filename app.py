@@ -4244,6 +4244,7 @@ def _transcrever_pendentes_background(user_id: str, empresa: str, atividade_id: 
                 cadencia_adquirida = False
                 trava_cadencia.release()
     checkpoint = checkpoint or {}
+    falhas_transcricao = list(checkpoint.get("falhas_transcricao") or [])
     cursor_confirmado = checkpoint.get("cursor_recuperacao")
     cursor_recuperacao = cursor_confirmado
     if cursor_confirmado is not None:
@@ -4256,6 +4257,7 @@ def _transcrever_pendentes_background(user_id: str, empresa: str, atividade_id: 
             detalhes = {
                 **detalhes, "cursor_recuperacao": cursor_confirmado,
                 "sem_transcricao": sem_transcricao,
+                "falhas_transcricao": falhas_transcricao,
             }
         gravado = atualizar_atividade(atividade_id, status, detalhes, preservar_data=recuperacao)
         if recuperacao and status == "concluido" and not gravado:
@@ -4265,7 +4267,7 @@ def _transcrever_pendentes_background(user_id: str, empresa: str, atividade_id: 
             liberar_lote()
             _query = (
                 supabase.table("midias")
-                .select("id, url_cdn, hash_conteudo")
+                .select("id, ad_id, url_cdn, hash_conteudo")
                 .eq("user_id", user_id)
                 .eq("empresa", empresa)
                 .eq("tipo", "video")
@@ -4296,7 +4298,7 @@ def _transcrever_pendentes_background(user_id: str, empresa: str, atividade_id: 
                 cursor_recuperacao = pendentes[-1]["id"]
                 ids_lote = [midia["id"] for midia in pendentes]
                 consulta_lote = (
-                    supabase.table("midias").select("id, url_cdn, hash_conteudo")
+                    supabase.table("midias").select("id, ad_id, url_cdn, hash_conteudo")
                     .eq("user_id", user_id).in_("id", ids_lote)
                 )
                 pendentes = _filtrar_transcricoes_pendentes(
@@ -4331,15 +4333,28 @@ def _transcrever_pendentes_background(user_id: str, empresa: str, atividade_id: 
                     _ids_tentados_neste_run.add(midia["id"])
                 hash_video = midia.get("hash_conteudo")
                 texto = transcricoes_salvas.get(hash_video, "")
+                motivo_video = ""
                 if not texto:
                     if recuperacao and whisper_model_ou_none() is None:
                         raise RuntimeError("Whisper indisponível para recuperar as transcrições.")
                     try:
                         resp = _http_get(midia["url_cdn"], timeout=30)
                         resp.raise_for_status()
-                        texto = _transcrever_video_whisper(resp.content, diagnosticar=recuperacao)
-                    except Exception:
-                        pass
+                    except Exception as erro:
+                        codigo = getattr(getattr(erro, "response", None), "status_code", None)
+                        motivo_video = f"Download do vídeo: HTTP {codigo}." if codigo else (
+                            f"Download do vídeo: falha ({type(erro).__name__})."
+                        )
+                    else:
+                        if not resp.content:
+                            motivo_video = "Download do vídeo: arquivo vazio."
+                        else:
+                            try:
+                                texto = _transcrever_video_whisper(resp.content, diagnosticar=recuperacao)
+                            except RuntimeError as erro:
+                                motivo_video = str(erro)
+                            except Exception as erro:
+                                motivo_video = f"Transcrição: falha ({type(erro).__name__})."
                     if texto and hash_video:
                         transcricoes_salvas[hash_video] = texto
                 try:
@@ -4356,6 +4371,12 @@ def _transcrever_pendentes_background(user_id: str, empresa: str, atividade_id: 
                         _erros_update_amostra.append(f"{midia['id']}: {_e_update}")
                 else:
                     sem_transcricao += int(not texto)
+                    if recuperacao and not texto:
+                        falhas_transcricao.append({
+                            "ad_id": str(midia.get("ad_id") or ""),
+                            "midia_id": str(midia["id"]),
+                            "motivo": (motivo_video or "Nenhuma transcrição retornada.")[:240],
+                        })
                 transcritas += 1
                 if recuperacao:
                     cursor_confirmado = midia["id"]
@@ -50425,6 +50446,11 @@ html, body { background: transparent; overflow: hidden; }
                 _tempo_safe = _tempo_relativo(_a.get("criado_em", ""))
 
                 _detalhes_dict_ativ = _a.get("detalhes") or {}
+                _falhas_transc_ativ = _detalhes_dict_ativ.get("falhas_transcricao") or []
+                _total_sem_transc_ativ = _detalhes_dict_ativ.get("sem_transcricao") or 0
+                _resumo_transc_ativ = (
+                    _a.get("tipo") == TIPO_RECUPERACAO_TRANSCRICAO and _total_sem_transc_ativ > 0
+                )
                 _anuncios_erro_ativ = _detalhes_dict_ativ.get("anuncios_com_erro") or []
                 if not _anuncios_erro_ativ and _a.get("tipo") == "coleta_ads_google":
                     _anuncios_erro_ativ = [
@@ -50461,6 +50487,7 @@ html, body { background: transparent; overflow: hidden; }
                     or bool(_erros_ocr_ativ)
                     or bool(_ocr_ok_detalhados_ativ)
                     or bool(_ids_ads_ocr_ativ)
+                    or _resumo_transc_ativ
                 )
 
                 _mais_info_html = ""
@@ -50469,6 +50496,25 @@ html, body { background: transparent; overflow: hidden; }
                         return str(v or "").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
                     _secoes_resultado_html = []
+                    if _resumo_transc_ativ:
+                        itens_transcricao = "".join(
+                            '<li class="notif-erro-ocr-item">'
+                            + (f'<div><strong>Anúncio:</strong> {_esc_notif(falha.get("ad_id"))}</div>'
+                               if falha.get("ad_id") else
+                               f'<div><strong>Mídia:</strong> {_esc_notif(falha.get("midia_id"))}</div>')
+                            + f'<div><strong>Motivo:</strong> {_esc_notif(falha.get("motivo"))}</div></li>'
+                            for falha in _falhas_transc_ativ
+                        )
+                        sem_detalhes = _total_sem_transc_ativ - len(_falhas_transc_ativ)
+                        nota_transcricao = (
+                            f'<div class="notif-mais-info-nota">{sem_detalhes} vídeo(s) da versão anterior '
+                            'sem motivo individual registrado.</div>' if sem_detalhes > 0 else ""
+                        )
+                        _secoes_resultado_html.append(
+                            '<div class="notif-resultado-titulo notif-resultado-erro">'
+                            f'Vídeos sem transcrição ({_total_sem_transc_ativ})</div>'
+                            f'<ul class="notif-mais-info-list">{itens_transcricao}</ul>{nota_transcricao}'
+                        )
                     if _ids_ads_ocr_ativ:
                         _ids_ads_html_ativ = "".join(
                             '<li class="notif-resultado-ok-item">'

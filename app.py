@@ -2224,7 +2224,14 @@ def _transcrever_video_whisper(conteudo: bytes, *, diagnosticar: bool = False) -
                 stderr = resultado.stderr or b""
                 if b"does not contain any stream" in stderr or b"matches no streams" in stderr:
                     return falha("Extração de áudio: o arquivo armazenado não tem faixa de áudio.")
-                return falha(f"Extração de áudio: FFmpeg não conseguiu ler a faixa (código {resultado.returncode}).")
+                mensagem = f"Extração de áudio: FFmpeg não conseguiu ler a faixa (código {resultado.returncode})."
+                if diagnosticar:
+                    detalhe = stderr.decode("utf-8", errors="replace")
+                    detalhe = detalhe.replace(entrada, "arquivo de vídeo").replace(audio, "arquivo de áudio")
+                    linhas = [" ".join(linha.split()) for linha in detalhe.splitlines() if linha.strip()]
+                    if linhas:
+                        mensagem += " " + " / ".join(linhas[-2:])[-(239 - len(mensagem)):]
+                return falha(mensagem)
 
             # O FFmpeg já gerou PCM mono a 16 kHz. Entregar o array ao
             # Whisper evita uma segunda decodificação pelo PyAV.
@@ -4439,10 +4446,16 @@ def _transcrever_pendentes_background(user_id: str, empresa: str, atividade_id: 
                     descartados += int(bool(descarte_video))
                     sem_transcricao += int(not texto and not descarte_video)
                     if recuperacao and not texto and not descarte_video:
+                        anuncio_id = str(midia.get("ad_id") or "").strip()
+                        motivo = (motivo_video or "Nenhuma transcrição retornada.")[:240]
+                        print(
+                            f"[TRANSCRICAO-FALHA] anúncio={anuncio_id or 'indisponível'} "
+                            f"mídia={midia['id']} {motivo}", flush=True,
+                        )
                         falhas_transcricao.append({
-                            "ad_id": str(midia.get("ad_id") or ""),
+                            "ad_id": anuncio_id,
                             "midia_id": str(midia["id"]),
-                            "motivo": (motivo_video or "Nenhuma transcrição retornada.")[:240],
+                            "motivo": motivo,
                         })
                 transcritas += 1
                 if recuperacao:
@@ -50585,14 +50598,24 @@ html, body { background: transparent; overflow: hidden; }
 
                     _secoes_resultado_html = []
                     if _resumo_transc_ativ:
-                        itens_transcricao = "".join(
-                            '<li class="notif-erro-ocr-item">'
-                            + (f'<div><strong>Anúncio:</strong> {_esc_notif(falha.get("ad_id"))}</div>'
-                               if falha.get("ad_id") else
-                               f'<div><strong>Mídia:</strong> {_esc_notif(falha.get("midia_id"))}</div>')
-                            + f'<div><strong>Motivo:</strong> {_esc_notif(falha.get("motivo"))}</div></li>'
-                            for falha in _falhas_transc_ativ
-                        )
+                        itens_transcricao = []
+                        for falha in _falhas_transc_ativ:
+                            anuncio_id = str(falha.get("ad_id") or "").strip()
+                            if anuncio_id:
+                                referencia = f'<strong>ID do anúncio:</strong> {_esc_notif(anuncio_id)}'
+                                if re.fullmatch(r"[0-9]+", anuncio_id):
+                                    referencia += (
+                                        f' · <a href="https://www.facebook.com/ads/library/?id={anuncio_id}" '
+                                        'target="_blank" rel="noopener noreferrer" '
+                                        'onclick="event.stopPropagation()">Ver no Ad Library</a>'
+                                    )
+                            else:
+                                referencia = f'<strong>ID da mídia:</strong> {_esc_notif(falha.get("midia_id"))}'
+                            itens_transcricao.append(
+                                '<li class="notif-erro-ocr-item">'
+                                f'<div>{referencia}</div>'
+                                f'<div><strong>Motivo:</strong> {_esc_notif(falha.get("motivo"))}</div></li>'
+                            )
                         sem_detalhes = _total_sem_transc_ativ - len(_falhas_transc_ativ)
                         nota_transcricao = (
                             f'<div class="notif-mais-info-nota">{sem_detalhes} vídeo(s) da versão anterior '
@@ -50601,7 +50624,7 @@ html, body { background: transparent; overflow: hidden; }
                         _secoes_resultado_html.append(
                             '<div class="notif-resultado-titulo notif-resultado-erro">'
                             f'Vídeos sem transcrição ({_total_sem_transc_ativ})</div>'
-                            f'<ul class="notif-mais-info-list">{itens_transcricao}</ul>{nota_transcricao}'
+                            f'<ul class="notif-mais-info-list">{"".join(itens_transcricao)}</ul>{nota_transcricao}'
                         )
                     if _ids_ads_ocr_ativ:
                         _ids_ads_html_ativ = "".join(

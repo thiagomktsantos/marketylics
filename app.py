@@ -2194,7 +2194,7 @@ def _transcrever_video_whisper(conteudo: bytes, *, diagnosticar: bool = False) -
 
             cmd = [
                 "ffmpeg", "-y", "-i", entrada,
-                "-vn", "-ac", "1", "-ar", "16000",
+                "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le",
                 audio,
             ]
             with _recurso_cpu_pesada("ffmpeg-extracao-audio-whisper"):
@@ -2207,12 +2207,23 @@ def _transcrever_video_whisper(conteudo: bytes, *, diagnosticar: bool = False) -
                     return falha("Extração de áudio: o arquivo armazenado não tem faixa de áudio.")
                 return falha(f"Extração de áudio: FFmpeg não conseguiu ler a faixa (código {resultado.returncode}).")
 
+            # O FFmpeg já gerou PCM mono a 16 kHz. Entregar o array ao
+            # Whisper evita uma segunda decodificação pelo PyAV.
+            import wave
+            import numpy as np
+
+            with wave.open(audio, "rb") as wav:
+                amostras = np.frombuffer(wav.readframes(wav.getnframes()), dtype="<i2")
+            if not amostras.size:
+                return falha("Extração de áudio: a faixa está vazia.")
+            audio_pcm = amostras.astype(np.float32) / np.float32(32768)
+
             def _transcrever_sync():
                 with _recurso_cpu_pesada("whisper-inferencia"):
-                    segmentos, _info = _wm.transcribe(audio, language="pt", vad_filter=True)
+                    segmentos, _info = _wm.transcribe(audio_pcm, language="pt", vad_filter=True)
                     texto = " ".join(s.text.strip() for s in segmentos).strip()
                     if diagnosticar and not texto:
-                        segmentos, _info = _wm.transcribe(audio, language="pt", vad_filter=False)
+                        segmentos, _info = _wm.transcribe(audio_pcm, language="pt", vad_filter=False)
                         texto = " ".join(s.text.strip() for s in segmentos).strip()
                     return texto
 

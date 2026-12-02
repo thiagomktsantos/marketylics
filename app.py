@@ -463,6 +463,28 @@ def _contexto_visual_empresas_relatorio(registro, minha_empresa):
     return '<div style="display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px;">' + "".join(itens) + '</div>'
 
 
+def _icone_assunto_evidencia_ads(conteudo):
+    from html import unescape
+
+    texto = remover_acentos(unescape(re.sub(r"<[^>]+>", " ", conteudo))).casefold()
+    interpretacao = re.split(r"\(fonte\s*:[^)]*\)", texto)[-1]
+    assuntos = (
+        ("users", r"\b(?:prova social|comunidade|depoimentos?|milhoes de fas|base de usuarios)\b"),
+        ("shield", r"\b(?:seguranca|fraudes?|antifraude|golpes?|verificad[oa]s?|pagamentos? protegid[oa]s?)\b"),
+        ("clock", r"\b(?:urgencia|escassez|ultimos ingressos|esgotad[oa]s?|prazo|abandono|retargeting)\b"),
+        ("layers", r"\b(?:centraliz\w*|mercado informal|grupos de redes sociais|carross[eé]is|carrossel)\b"),
+        ("target", r"\b(?:cta|chamada para acao|conversao)\b"),
+        ("lightbulb", r"\b(?:beneficios?|facilidade|conveniencia|argumentos? funcionais)\b"),
+        ("megaphone", r"\b(?:copy|tom de voz|mensagem|linguagem|bilingue)\b"),
+        ("image", r"\b(?:imagem|imagens|fotografia|formato visual)\b"),
+    )
+    for trecho in (interpretacao, texto):
+        for icone, padrao in assuntos:
+            if re.search(padrao, trecho):
+                return icone
+    return "quote"
+
+
 def _cards_leitura_por_empresa(conteudo, empresas, icone, minha_empresa=None):
     from html import escape, unescape
 
@@ -504,15 +526,29 @@ def _cards_leitura_por_empresa(conteudo, empresas, icone, minha_empresa=None):
 
     def render_card(nome, paragrafos):
         minha = _papel_empresa_analise(nome, minha_empresa)
-        fundo, cor = ("#e1f5eb", "#16613f") if minha else ("#e7f1fb", "#245b91")
-        etiqueta = '<small style="font-size:11px;">Minha empresa</small>' if minha else ""
+        fundo, cor, borda = ("#eaf6ef", "#125839", "#b3d9c3") if minha else ("#f0f5fa", "#234667", "#dce7f0")
+        etiqueta = "Minha empresa" if minha else ("Concorrente" if minha_empresa.get("nome") else "")
+        cor_etiqueta = "#145a3b" if minha else "#e0ebf6"
+        texto_etiqueta = "#fff" if minha else "#234667"
+        destaque = "grid-column:1/-1;border-top:3px solid #20845a;" if minha else ""
+        selo = (
+            f'<span style="display:inline-flex;align-items:center;gap:6px;flex:none;padding:5px 10px;'
+            f'border-radius:999px;background:{cor_etiqueta};color:{texto_etiqueta};'
+            f'font-size:11px;font-weight:750;line-height:1.15;">'
+            + ('<span aria-hidden="true" style="width:6px;height:6px;border-radius:50%;background:currentColor;"></span>' if minha else '')
+            + f'{etiqueta}</span>'
+        ) if etiqueta else ""
         return (
-            '<article class="leitura-empresa-card" style="min-width:0;overflow:hidden;border:1px solid #dce7f0;'
-            'border-radius:12px;background:#fff;">'
-            '<div style="display:grid;justify-items:center;gap:4px;padding:10px;'
-            f'background:{fundo};color:{cor};text-align:center;font-weight:700;">'
-            f'<span aria-hidden="true" style="display:flex;">{icone}</span><span>{escape(nome)}</span>{etiqueta}</div>'
-            '<div style="padding:14px 16px 8px;line-height:1.6;overflow-wrap:anywhere;">'
+            f'<article class="leitura-empresa-card" style="min-width:0;overflow:hidden;border:1px solid {borda};'
+            f'border-radius:14px;background:#fff;{destaque}">'
+            '<header style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;'
+            f'gap:8px 12px;padding:13px 16px;background:{fundo};color:{cor};border-bottom:1px solid {borda};">'
+            '<div style="display:flex;align-items:center;gap:10px;min-width:0;">'
+            f'<span aria-hidden="true" style="display:grid;place-items:center;width:38px;height:38px;flex:0 0 38px;'
+            f'border-radius:9px;background:#fff;color:{cor};">{icone}</span>'
+            f'<strong style="color:{cor};font-size:{19 if minha else 15}px;line-height:1.2;overflow-wrap:anywhere;">'
+            f'{escape(nome)}</strong></div>{selo}</header>'
+            '<div style="padding:16px 17px 10px;line-height:1.65;overflow-wrap:anywhere;">'
             + "".join(paragrafos) + '</div></article>'
         )
 
@@ -523,7 +559,7 @@ def _cards_leitura_por_empresa(conteudo, empresas, icone, minha_empresa=None):
     return (
         "".join(demais)
         + '<div class="leitura-empresa-grade" style="display:grid;gap:12px;'
-        'grid-template-columns:repeat(auto-fit,minmax(min(100%,max(350px,calc((100% - 12px)/2))),1fr));">'
+        'grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));">'
         + grade + '</div>'
     )
 
@@ -33771,6 +33807,10 @@ setTimeout(syncHeight, 200); setTimeout(syncHeight, 600); setTimeout(syncHeight,
             "lightbulb": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6"/><path d="M10 22h4"/><path d="M15.09 14c.18-.98.65-1.74 1.41-2.5A4.65 4.65 0 0 0 18 8 6 6 0 0 0 6 8c0 1 .23 2.23 1.5 3.5A4.61 4.61 0 0 1 8.91 14"/></svg>',
             "compass":   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>',
             "rocket":    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"/><path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"/><path d="M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0"/><path d="M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5"/></svg>',
+            "layers": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 9 5-9 5-9-5 9-5ZM3 12l9 5 9-5M3 16l9 5 9-5"/></svg>',
+            "shield": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 20 6v6c0 5-3.4 8-8 9-4.6-1-8-4-8-9V6l8-3Z"/><path d="m9 12 2 2 4-4"/></svg>',
+            "users": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
+            "quote": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21c3 0 7-1 7-8V5H4v8h4c0 4-2 5-5 5v3ZM14 21c3 0 7-1 7-8V5h-6v8h4c0 4-2 5-5 5v3Z"/></svg>',
             "clipboard": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg>',
             "clock":     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>',
         }
@@ -34176,16 +34216,31 @@ setTimeout(syncHeightTabs, 800);
                         r"(?:<(?:em|strong)>)?)((?:an[úu]ncio\s+(?:ID\s*[:#]?\s*)?|ID\s*[:#]?\s*)#?([A-Z0-9_-]+))", _r2.I,
                     )
                     amostras = registro.get("amostra_ad_ids_por_empresa") or {}
+                    ordinais_confirmados = {}
+
+                    def id_por_posicao(nome, referencia):
+                        ids = amostras.get(nome) or []
+                        if referencia in ids:
+                            return referencia
+                        if referencia.isascii() and referencia.isdigit() and len(referencia) <= 2:
+                            posicao = int(referencia)
+                            if 1 <= posicao <= len(ids):
+                                return ids[posicao - 1]
+                        return ""
+
+                    def eh_ordinal(referencia):
+                        return (
+                            referencia.isascii() and referencia.isdigit()
+                            and len(referencia) <= 2
+                            and 1 <= int(referencia) <= _LIMITE_ANUNCIOS_COMPARATIVO
+                        )
 
                     def ligar_trecho(trecho, permitir_historico=False):
                         def trocar(m):
                             nome = nomes.get(m[1].casefold())
                             ids = amostras.get(nome) or []
                             referencia = m[4]
-                            aid = referencia if referencia in ids else ""
-                            if not aid and not registro.get("referencias_por_id") and referencia.isascii() and referencia.isdigit():
-                                n = int(referencia)
-                                aid = ids[n - 1] if 1 <= n <= len(ids) else ""
+                            aid = id_por_posicao(nome, referencia)
                             ad = por_id.get(aid) or {}
                             if not ids and permitir_historico:
                                 texto = html_module.unescape(_r2.sub(r"<[^>]+>", " ", trecho))
@@ -34202,16 +34257,41 @@ setTimeout(syncHeightTabs, 800);
                                         candidatos[str(candidato["id"])] = candidato
                                 if len(candidatos) == 1:
                                     aid, ad = next(iter(candidatos.items()))
+                                    if eh_ordinal(referencia):
+                                        ordinais_confirmados.setdefault((nome, referencia), set()).add(aid)
                             if not aid:
+                                if eh_ordinal(referencia):
+                                    return m[1] + m[2] + "anúncio sem ID confirmado"
                                 return m[0]
                             return m[1] + m[2] + botao_id(aid, ad, f"ID {aid}")
 
                         return refs.sub(trocar, trecho)
 
-                    trechos_html = _r2.split(r"(<li(?:\s[^>]*)?>.*?</li>)", content, flags=_r2.S)
+                    trechos_html = _r2.split(r"(<(?:p|li)(?:\s[^>]*)?>.*?</(?:p|li)>)", content, flags=_r2.S)
                     for i, trecho in enumerate(trechos_html):
                         trechos_html[i] = ligar_trecho(trecho, permitir_historico=bool(i % 2))
                     content = "".join(trechos_html)
+                    refs_inversas = _r2.compile(
+                        r"\b(an[úu]ncio\s+(?:ID\s*[:#]?\s*)?#?([A-Z0-9_-]+))"
+                        r"((?:</(?:b|em|strong)>)?\s+(?:da|do|de)\s+(?:<(?:b|em|strong)>)*"
+                        rf"({marcas})(?!\w))", _r2.I,
+                    )
+
+                    def ligar_ref_inversa(m):
+                        nome = nomes[m[4].casefold()]
+                        referencia = m[2]
+                        aid = id_por_posicao(nome, referencia)
+                        if not aid:
+                            confirmados = ordinais_confirmados.get((nome, referencia), set())
+                            if len(confirmados) == 1:
+                                aid = next(iter(confirmados))
+                        if aid:
+                            return botao_id(aid, por_id.get(aid) or {}, f"ID {aid}") + m[3]
+                        if eh_ordinal(referencia):
+                            return "anúncio sem ID confirmado" + m[3]
+                        return m[0]
+
+                    content = refs_inversas.sub(ligar_ref_inversa, content)
                     if registro.get("referencias_por_id"):
                         ids_comparativo = {aid for ids in amostras.values() for aid in ids if aid}
                         segmentos = _r2.split(r"(<button\b[^>]*>.*?</button>|<[^>]+>)", content, flags=_r2.S)
@@ -34295,10 +34375,16 @@ setTimeout(syncHeightTabs, 800);
                             conteudo += render_test(test_title, test_content)
                         if not conteudo.strip():
                             continue
+                    elif evidence:
+                        conteudo = _r2.sub(
+                            r'<(p|li)>((?:(?!</?(?:p|li|ul|ol)\b).)*?)</\1>',
+                            lambda m: f'<{m[1]} class="meta-finding meta-illustrated-finding">'
+                            + content_icon(_icone_assunto_evidencia_ads(m[2]))
+                            + f'<span>{m[2]}</span></{m[1]}>',
+                            conteudo, flags=_r2.S,
+                        )
                     elif compact:
                         icons = iter(('megaphone', 'image', 'target') if hdr_txt_clean.casefold() != 'diagnóstico' else ('diagnostic',))
-                        if evidence:
-                            icons = iter(('image',))
                         conteudo = _r2.sub(
                             r'<p>(.*?)</p>',
                             lambda match: '<p class="meta-finding meta-illustrated-finding">' + content_icon(
@@ -35142,6 +35228,7 @@ function enhanceAdsReport(root) {{
     }}
     root.querySelectorAll('hr').forEach(function(hr) {{ hr.remove(); }});
     root.querySelectorAll('.sec-content:not(.test-priorities)').forEach(function(section) {{
+        if (section.querySelector('li.meta-illustrated-finding')) return;
         if (ACTIVE_TYPE !== 'comparativo_ads' && section.querySelector('li .meta-ad-citation')) return;
         var allItems = Array.from(section.querySelectorAll('li'));
         var items = ACTIVE_TYPE === 'estrategia'

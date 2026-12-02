@@ -2255,6 +2255,47 @@ def _consultar_transcricoes_meta(user_id, urls):
     return textos, pendentes - textos.keys()
 
 
+def _pedir_transcricao_anuncio_meta(user_id, empresa, anuncio):
+    urls = list(dict.fromkeys(url for url in (anuncio.get("videos") or []) if isinstance(url, str) and url))
+    detalhes = {"empresa": empresa, "ad_id": str(anuncio.get("id") or ""), "transcritas": 0, "total": 1}
+    atividade_id = criar_atividade(
+        user_id, "transcricao_video_individual",
+        f"{empresa} · Transcrição do anúncio {detalhes['ad_id']}", detalhes, status="em_andamento",
+    )
+    if not atividade_id:
+        return False, "Não foi possível registrar a tentativa em Atividades."
+    try:
+        midias = {}
+        for campo in ("url_cdn", "url_origem"):
+            resultado = (
+                supabase.table("midias").select("id, url_cdn")
+                .eq("user_id", user_id).eq("tipo", "video").in_(campo, urls).execute()
+            )
+            midias.update({m["id"]: m["url_cdn"] for m in resultado.data or [] if m.get("url_cdn")})
+        if not midias:
+            raise RuntimeError("Nenhum arquivo armazenado foi encontrado para este anúncio.")
+        for midia_id, url in midias.items():
+            try:
+                resposta = _http_get(url, timeout=30)
+                resposta.raise_for_status()
+                texto = _transcrever_video_whisper(resposta.content)
+            except Exception:
+                continue
+            if not texto:
+                continue
+            salvo = (
+                supabase.table("midias").update({"transcricao": texto})
+                .eq("user_id", user_id).eq("id", midia_id).execute()
+            )
+            if salvo.data:
+                atualizar_atividade(atividade_id, "concluido", {**detalhes, "transcritas": 1})
+                return True, "Transcrição salva."
+        raise RuntimeError("A tentativa terminou sem uma transcrição salva.")
+    except Exception as erro:
+        atualizar_atividade(atividade_id, "erro", {**detalhes, "aviso": str(erro)})
+        return False, str(erro)
+
+
 def obter_transcricao_video(url_video: str, user_id: str = None) -> str:
     """Devolve a transcrição do vídeo (texto falado, via Whisper), pra
     usar nas análises de IA no lugar de mandar o vídeo em si.
@@ -4007,39 +4048,19 @@ def _contar_transcricoes_pendentes(user_id: str, empresa: str, *, tentar_sem_tex
         return 0
 
 def verificar_transcricoes_pendentes_automaticamente(user_id: str):
-    """Alimenta a fila com mídias novas e reprocessa tentativas vazias com intervalo."""
-    from datetime import datetime, timedelta, timezone
-
-    limite = (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat()
+    """Enfileira vídeos novos. Tentativas sem texto ficam disponíveis para Refazer."""
     try:
-        atividades = (
-            supabase.table("atividades").select("detalhes")
-            .eq("user_id", user_id).eq("tipo", "transcricao_video")
-            .gte("criado_em", limite).execute()
+        resultado = (
+            supabase.table("midias").select("empresa")
+            .eq("user_id", user_id).eq("tipo", "video")
+            .is_("transcricao", "null").order("id").limit(2000).execute()
         )
-        midias = _filtrar_transcricoes_pendentes(
-            supabase.table("midias").select("empresa, transcricao")
-            .eq("user_id", user_id).eq("tipo", "video"),
-            tentar_sem_texto=True,
-        ).order("id").limit(2000).execute()
     except Exception:
         return
 
-    empresas_recentes = {
-        (atividade.get("detalhes") or {}).get("empresa")
-        for atividade in atividades.data or []
-    }
-    empresas = {}
-    for midia in midias.data or []:
-        empresa = midia.get("empresa")
-        if empresa:
-            empresas[empresa] = empresas.get(empresa, False) or midia.get("transcricao") is None
-    for empresa, tem_video_novo in empresas.items():
-        tentar_sem_texto = empresa not in empresas_recentes
-        if tem_video_novo or tentar_sem_texto:
-            iniciar_transcricao_pendente_background(
-                user_id, empresa, tentar_sem_texto=tentar_sem_texto,
-            )
+    empresas = dict.fromkeys(midia["empresa"] for midia in resultado.data or [] if midia.get("empresa"))
+    for empresa in empresas:
+        iniciar_transcricao_pendente_background(user_id, empresa)
 
 
 def _transcrever_pendentes_background(user_id: str, empresa: str, atividade_id: str = None, tentar_sem_texto: bool = False):
@@ -4150,11 +4171,13 @@ def _transcrever_pendentes_background(user_id: str, empresa: str, atividade_id: 
                     ),
                 })
             else:
-                atualizar_atividade(atividade_id, "concluido", {
+                status_final = "concluido_com_erro" if sem_transcricao else "concluido"
+                atualizar_atividade(atividade_id, status_final, {
                     "empresa": empresa,
                     "transcritas": transcritas,
                     "total": max(total, transcritas),
-                    **({"aviso": f"{sem_transcricao} de {transcritas} vídeos terminaram sem transcrição disponível."}
+                    **({"aviso": f"{transcritas - sem_transcricao} de {transcritas} vídeos com transcrição. "
+                                    f"{sem_transcricao} ficaram sem texto."}
                        if sem_transcricao else {}),
                 })
     except Exception as e:
@@ -11317,7 +11340,7 @@ def atualizar_atividade(atividade_id: str, status: str, detalhes: dict = None):
             _detalhes_db["status_visual"] = "na_fila"
         payload["detalhes"] = _detalhes_db
 
-    _eh_terminal = status in ("concluido", "erro")
+    _eh_terminal = status in ("concluido", "concluido_com_erro", "erro")
     try:
         _supabase_resiliente(
             lambda: supabase.table("atividades").update(payload)
@@ -11712,6 +11735,10 @@ _TIPO_ATIVIDADE_LABELS = {
         "M12,14A3,3 0 0,0 15,11V5A3,3 0 0,0 12,2A3,3 0 0,0 9,5V11A3,3 0 0,0 12,14M19,11H17.7C17.7,14 15.19,15.9 12,15.9C8.81,15.9 6.3,14 6.3,11H5C5,14.41 7.72,17.23 11,17.72V21H13V17.72C16.28,17.23 19,14.41 19,11Z",
         "#8b5cf6", "Transcrevendo áudio dos vídeos de anúncios",
     ),
+    "transcricao_video_individual": (
+        "M12,14A3,3 0 0,0 15,11V5A3,3 0 0,0 12,2A3,3 0 0,0 9,5V11A3,3 0 0,0 12,14M19,11H17.7C17.7,14 15.19,15.9 12,15.9C8.81,15.9 6.3,14 6.3,11H5C5,14.41 7.72,17.23 11,17.72V21H13V17.72C16.28,17.23 19,14.41 19,11Z",
+        "#8b5cf6", "Transcrição de anúncio",
+    ),
     "cc_youtube": (
         "M4,5H20V19H4V5M10,9V15L15,12L10,9Z",
         "#ef4444", "Verificando CC dos vídeos do Google Ads",
@@ -12013,6 +12040,7 @@ def _tempo_relativo(iso_str: str) -> str:
 _PARES_PROGRESSO_POR_TIPO = {
     "migracao_midia":        ("migradas", "total"),
     "transcricao_video":     ("transcritas", "total"),
+    "transcricao_video_individual": ("transcritas", "total"),
     "cc_youtube":             ("verificados", "total"),
     "reprocessamento_midia": ("processadas", "total"),
     "reconciliacao_midia":   ("corrigidos", "verificados"),
@@ -18763,7 +18791,7 @@ def reparar_e_refazer_migracao(user_id: str, empresa: str, atividade_id: str, pl
         "refazer_disparado": ok,
     }
 
-def refazer_transcricao_video(user_id: str, empresa: str, atividade_id: str) -> bool:
+def refazer_transcricao_video(user_id: str, empresa: str, atividade_id: str, *, tentar_sem_texto: bool = False) -> bool:
     """Equivalente a refazer_migracao_midia, mas pra atividades
     `transcricao_video`: usado pelo botão "🔄 Refazer" no sino quando uma
     atividade de transcrição terminou como 'erro'. Reaproveita a MESMA
@@ -18772,18 +18800,17 @@ def refazer_transcricao_video(user_id: str, empresa: str, atividade_id: str) -> 
     — o que evita ficar "girando" no botão sem fazer diferença nenhuma."""
     if not user_id or not empresa:
         return False
-    total = _contar_transcricoes_pendentes(user_id, empresa)
+    total = _contar_transcricoes_pendentes(user_id, empresa, tentar_sem_texto=tentar_sem_texto)
     if not total:
-        atualizar_atividade(atividade_id, "concluido", {"empresa": empresa, "transcritas": 0, "total": 0})
         return False
     with _lock_transcricao_pendente:
         if (user_id, empresa) in _transcricoes_empresa_ativas_agora:
             return True
         _transcricoes_empresa_ativas_agora.add((user_id, empresa))
-    atualizar_atividade(atividade_id, "em_andamento", {"empresa": empresa, "transcritas": 0, "total": total})
+    atualizar_atividade(atividade_id, "na_fila", {"empresa": empresa, "transcritas": 0, "total": total})
     threading.Thread(
-        target=_transcrever_pendentes_background,
-        args=(user_id, empresa, atividade_id),
+        target=_transcrever_pendentes_na_fila_global,
+        args=(user_id, empresa, atividade_id, tentar_sem_texto),
         daemon=True,
     ).start()
     return True
@@ -31257,7 +31284,7 @@ window.addEventListener('load', syncHeight);
                         else:
                             _em_migracao_meta = migracao_midia_em_andamento(_uid_meta, nome)
                             _fila_meta = not _retomar_analise_meta and iniciar_transcricao_pendente_background(
-                                _uid_meta, nome, tentar_sem_texto=True,
+                                _uid_meta, nome,
                             )
                             if _fila_meta or (_em_migracao_meta and not _retomar_analise_meta):
                                 st.session_state[_chave_espera_meta] = "transcricao" if _fila_meta else "migracao"
@@ -31274,7 +31301,7 @@ window.addEventListener('load', syncHeight);
                     with _lock_transcricao_pendente:
                         em_execucao = (_uid_meta, nome) in _transcricoes_empresa_ativas_agora
                     if etapa == "migracao" and not migracao_midia_em_andamento(_uid_meta, nome):
-                        if iniciar_transcricao_pendente_background(_uid_meta, nome, tentar_sem_texto=True):
+                        if iniciar_transcricao_pendente_background(_uid_meta, nome):
                             st.session_state[_chave_espera_meta] = "transcricao"
                             em_execucao = True
                         else:
@@ -31577,6 +31604,12 @@ Use a amostra como evidência. Não invente elementos visuais, métricas, preço
                     overflow:hidden !important; margin:0 !important; padding:0 !important;
                 }}
                 """)
+            ia_ind_ghost_css.append("""
+                [class*="st-key-btn_transcricao_meta_"],
+                .stElementContainer:has([class*="st-key-btn_transcricao_meta_"]) {
+                    display: none !important;
+                }
+            """)
             if ia_ind_ghost_css:
                 st.markdown(f"<style>{''.join(ia_ind_ghost_css)}</style>", unsafe_allow_html=True)
 
@@ -31787,7 +31820,18 @@ setTimeout(syncH, 400);
 </script>
 """, height=150, scrolling=False)
 
+            _indices_meta_transc = {id(ad): indice for indice, ad in enumerate(ads_list)}
             for j, ad_ind in enumerate(ads_list):
+                if ad_ind.get("videos") and st.button(
+                    "Pedir transcrição", key=f"btn_transcricao_meta_{sk}_{j}",
+                ):
+                    usuario = st.session_state.get("user")
+                    if usuario:
+                        with st.spinner("Tentando transcrever este vídeo…"):
+                            ok, mensagem = _pedir_transcricao_anuncio_meta(usuario.id, nome, ad_ind)
+                        st.toast(mensagem, icon="✅" if ok else "⚠️")
+                        if ok:
+                            st.rerun()
                 if st.button(f"ia_ind_{sk}_{j}", key=f"btn_ia_ind_{sk}_{j}"):
                     chave_ind = f"ia_ad_result_{sk}_{j}"
                     if gemini_model is None:
@@ -32290,7 +32334,14 @@ Use apenas os dados fornecidos. Não invente detalhes visuais, garantias, métri
         {_SVG_ICONE_TRANSCRICAO_PENDENTE} Transcrevendo…
     </div>"""
                         else:
-                            transcricao_badge_html = ""
+                            indice_transc = _indices_meta_transc[id(ad)]
+                            transcricao_badge_html = f"""
+    <button type="button" onclick="pedirTranscricaoMeta(event, {indice_transc})"
+            style="position:absolute;top:8px;right:8px;background:#fff;color:#0f172a;
+                   border:1px solid #dce4eb;border-radius:6px;padding:4px 8px;z-index:3;
+                   font-size:10px;font-weight:700;cursor:pointer">
+        Pedir transcrição
+    </button>"""
 
                         media_block = f"""
 <div class="media-block video-thumb-block" style="position:relative;background:#000;cursor:pointer"
@@ -32595,6 +32646,15 @@ function toggleDebug(uid) {{
     if (!el) return;
     el.style.display = (el.style.display === 'none' || el.style.display === '') ? 'block' : 'none';
     setTimeout(syncHeight, 50);
+}}
+function pedirTranscricaoMeta(event, j) {{
+    event.stopPropagation();
+    var botao = window.parent.document.querySelector('.st-key-btn_transcricao_meta_{sk}_' + j + ' button');
+    if (botao) {{
+        event.currentTarget.disabled = true;
+        event.currentTarget.textContent = 'Solicitando…';
+        botao.click();
+    }}
 }}
 function analisarAd(uid, j) {{
     var key = 'btn_ia_ind_{sk}_' + j;
@@ -49910,7 +49970,7 @@ html, body { background: transparent; overflow: hidden; }
                 if _filtro_status_notif == "erro":
                     return _status_a == "erro"
                 if _filtro_status_notif == "concluido_com_erro":
-                    return _status_a == "concluido" and _com_erro_a
+                    return _status_a == "concluido_com_erro" or (_status_a == "concluido" and _com_erro_a)
                 if _filtro_status_notif == "concluido":
                     return _status_a == "concluido" and not _com_erro_a
                 return True
@@ -50049,7 +50109,13 @@ html, body { background: transparent; overflow: hidden; }
                 _pode_refazer = (
                     _a.get("tipo") in ("migracao_midia", "transcricao_video", "ocr_gads")
                     and bool(_empresa_ativ)
-                    and _a.get("status") == "erro"
+                    and (
+                        _a.get("status") == "erro"
+                        or (
+                            _a.get("tipo") == "transcricao_video"
+                            and _a.get("status") == "concluido_com_erro"
+                        )
+                    )
                 ) or _pode_refazer_redes or _pode_refazer_gads_incompletos or _pode_refazer_retentativa
                 _pode_reparar = (
                     _a.get("tipo") == "migracao_midia"
@@ -50796,7 +50862,9 @@ html, body { background: transparent; overflow: hidden; }
                     if not _empresa_ref and _tipo_ref == "migracao_midia":
                         _empresa_ref = _extrair_empresa_do_titulo_migracao(_atividade_ref.get("titulo") or "")
                     if _tipo_ref == "transcricao_video":
-                        if _empresa_ref and refazer_transcricao_video(st.session_state.user.id, _empresa_ref, _rid):
+                        if _empresa_ref and refazer_transcricao_video(
+                            st.session_state.user.id, _empresa_ref, _rid, tentar_sem_texto=True,
+                        ):
                             st.toast(f"Refazendo a transcrição de {_empresa_ref}...", icon="🔄")
                         else:
                             st.toast(f"Nenhum vídeo de {_empresa_ref} pendente de transcrição.", icon="⚠️")

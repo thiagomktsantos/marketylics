@@ -43246,6 +43246,24 @@ body { padding-bottom:8px; }
 .ebook-card-text :is(ul,ol) { margin:8px 0 0; padding-left:20px; }
 .sec-content .ebook-card-text :is(ul,ol) > li { padding:0; border:0; background:none; box-shadow:none; margin:4px 0; list-style:revert; }
 .sec-content .ebook-card-text :is(ul,ol) > li::before { content:none; }
+.gads-strategy-card .ebook-card-text { max-width:none; }
+.sec-content .gads-strategy-card .ebook-card-text > :is(ul,ol) {
+    display:block; max-width:none; padding:0; margin:8px 0 0;
+}
+.sec-content .gads-strategy-card .ebook-card-text > :is(ul,ol) > li {
+    min-width:0; list-style:none; overflow-wrap:anywhere;
+}
+.gads-strategy-formats .gads-strategy-card .ebook-card-text > :is(ul,ol) > li + li {
+    padding-top:12px; margin-top:12px; border-top:1px solid #dbe6ef;
+}
+@media (min-width:900px) {
+    .sec-content.gads-strategy-formats .gads-strategy-card .ebook-card-text > :is(ul,ol):has(> li:nth-child(2):last-child) {
+        display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0;
+    }
+    .sec-content.gads-strategy-formats .gads-strategy-card .ebook-card-text > :is(ul,ol) > li:nth-child(2):last-child {
+        border-top:0; border-left:1px solid #dbe6ef; padding:0 0 0 16px; margin:4px 0 4px 16px;
+    }
+}
 .card-row hr, .sec-content > hr { display:none !important; }
 .ebook-grid {
     display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr));
@@ -43532,6 +43550,8 @@ function enhanceAdsReport(root) {{
     root.querySelectorAll('hr').forEach(function(hr) {{ hr.remove(); }});
     root.querySelectorAll('.sec-content:not(.test-priorities):not(.gads-message-section)').forEach(function(section) {{
         if (ACTIVE_TYPE === 'estrategia') {{
+            var tituloSecao = section.closest('.sec-card').querySelector('.sec-title').textContent;
+            if (/an[áa]lise de formatos/i.test(tituloSecao)) section.classList.add('gads-strategy-formats');
             section.querySelectorAll('ul > ul, ul > ol, ol > ul, ol > ol').forEach(function(list) {{
                 var parentItem = list.previousElementSibling;
                 if (parentItem && parentItem.tagName === 'LI') parentItem.appendChild(list);
@@ -43636,6 +43656,7 @@ function enhanceAdsReport(root) {{
             else if (/valor|confian|benef[íi]cio/.test(lowered)) {{ type='value'; icon='star'; kicker='Proposta de valor'; }}
             var card = document.createElement('article');
             card.className = 'ebook-card ' + type;
+            if (ACTIVE_TYPE === 'estrategia') card.classList.add('gads-strategy-card');
             card.innerHTML = '<div class="ebook-card-head"><div class="ebook-card-icon">' + reportIcon(icon) + '</div>'
                 + '<div class="ebook-card-kicker">' + kicker + '</div></div>'
                 + '<div class="ebook-card-copy"><div class="ebook-card-title"></div><div class="ebook-card-text"></div></div>';

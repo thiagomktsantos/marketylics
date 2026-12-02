@@ -1853,7 +1853,7 @@ def get_whisper_model():
     def _carregar():
         from faster_whisper import WhisperModel
         tamanho_modelo = st.secrets.get("WHISPER_MODEL_SIZE", "base")
-        return WhisperModel(tamanho_modelo, device="cpu", compute_type="int8")
+        return WhisperModel(tamanho_modelo, device="cpu", compute_type="int8", cpu_threads=1, num_workers=1)
 
     _timeout_carregar = _tempo_limite_whisper("WHISPER_LOAD_TIMEOUT_SEGUNDOS", 90.0)
     try:
@@ -2194,7 +2194,7 @@ def _transcrever_video_whisper(conteudo: bytes, *, diagnosticar: bool = False) -
 
             cmd = [
                 "ffmpeg", "-y", "-i", entrada,
-                "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le",
+                "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", "-threads", "1",
                 audio,
             ]
             with _recurso_cpu_pesada("ffmpeg-extracao-audio-whisper"):
@@ -4114,6 +4114,11 @@ def _contar_transcricoes_pendentes(user_id: str, empresa: str, *, tentar_sem_tex
     except Exception:
         return 0
 
+@st.cache_resource
+def _controle_cadencia_recuperacao():
+    return threading.Lock(), [0.0]
+
+
 TIPO_RECUPERACAO_TRANSCRICAO = "transcricao_recuperacao_pcm"
 
 
@@ -4216,7 +4221,28 @@ def _transcrever_pendentes_background(user_id: str, empresa: str, atividade_id: 
     _ids_falharam = []
     sem_transcricao = 0
     _erros_update_amostra = []  # guarda a mensagem real de até 3 falhas, pra diagnosticar a causa (RLS, coluna estourada, etc.) sem precisar de acesso a log de servidor
+    import time
+
     ticket_recuperacao = None
+    cadencia_adquirida = False
+    inicio_lote = None
+    if recuperacao:
+        trava_cadencia, proximo_lote = _controle_cadencia_recuperacao()
+
+    def liberar_lote():
+        nonlocal ticket_recuperacao, cadencia_adquirida, inicio_lote
+        try:
+            if ticket_recuperacao is not None:
+                _sair_fila_acao_pesada(ticket_recuperacao)
+                ticket_recuperacao = None
+        finally:
+            if cadencia_adquirida:
+                if inicio_lote is not None:
+                    pausa = max(5.0, min(30.0, time.monotonic() - inicio_lote))
+                    proximo_lote[0] = time.monotonic() + pausa
+                inicio_lote = None
+                cadencia_adquirida = False
+                trava_cadencia.release()
     checkpoint = checkpoint or {}
     cursor_confirmado = checkpoint.get("cursor_recuperacao")
     cursor_recuperacao = cursor_confirmado
@@ -4231,12 +4257,12 @@ def _transcrever_pendentes_background(user_id: str, empresa: str, atividade_id: 
                 **detalhes, "cursor_recuperacao": cursor_confirmado,
                 "sem_transcricao": sem_transcricao,
             }
-        atualizar_atividade(atividade_id, status, detalhes, preservar_data=recuperacao)
+        gravado = atualizar_atividade(atividade_id, status, detalhes, preservar_data=recuperacao)
+        if recuperacao and status == "concluido" and not gravado:
+            raise RuntimeError("Não foi possível fechar a atividade no banco.")
     try:
         while True:
-            if ticket_recuperacao is not None:
-                _sair_fila_acao_pesada(ticket_recuperacao)
-                ticket_recuperacao = None
+            liberar_lote()
             _query = (
                 supabase.table("midias")
                 .select("id, url_cdn, hash_conteudo")
@@ -4251,7 +4277,7 @@ def _transcrever_pendentes_background(user_id: str, empresa: str, atividade_id: 
                 _query = _query.order("id")
             elif _ids_tentados_neste_run:
                 _query = _query.not_.in_("id", list(_ids_tentados_neste_run))
-            res = _query.limit(3 if recuperacao else 5).execute()
+            res = _query.limit(1 if recuperacao else 5).execute()
             pendentes = res.data or []
             if not pendentes:
                 break
@@ -4260,7 +4286,13 @@ def _transcrever_pendentes_background(user_id: str, empresa: str, atividade_id: 
                     "empresa": empresa, "transcritas": transcritas, "total": total,
                     "aviso": "Aguardando a vez do próximo lote de transcrições.",
                 })
+                trava_cadencia.acquire()
+                cadencia_adquirida = True
+                espera = proximo_lote[0] - time.monotonic()
+                if espera > 0:
+                    time.sleep(espera)
                 ticket_recuperacao = _entrar_fila_acao_pesada("RECUPERAÇÃO DE TRANSCRIÇÕES", empresa)
+                inicio_lote = time.monotonic()
                 cursor_recuperacao = pendentes[-1]["id"]
                 ids_lote = [midia["id"] for midia in pendentes]
                 consulta_lote = (
@@ -4353,12 +4385,13 @@ def _transcrever_pendentes_background(user_id: str, empresa: str, atividade_id: 
                     ),
                 })
             else:
-                status_final = "concluido_com_erro" if sem_transcricao else "concluido"
-                registrar_progresso(status_final, {
+                # Mantém o estado terminal padrão do banco e sinaliza as ressalvas nos detalhes.
+                registrar_progresso("concluido", {
                     "empresa": empresa,
                     "transcritas": transcritas,
                     "total": max(total, transcritas),
-                    **({"aviso": f"{transcritas - sem_transcricao} de {transcritas} vídeos com transcrição. "
+                    **({"com_erro": {empresa: sem_transcricao},
+                        "aviso": f"{transcritas - sem_transcricao} de {transcritas} vídeos com transcrição. "
                                     f"{sem_transcricao} ficaram sem texto."}
                        if sem_transcricao else {}),
                 })
@@ -4372,8 +4405,7 @@ def _transcrever_pendentes_background(user_id: str, empresa: str, atividade_id: 
                 "total": max(total, transcritas),
             })
     finally:
-        if ticket_recuperacao is not None:
-            _sair_fila_acao_pesada(ticket_recuperacao)
+        liberar_lote()
         with _lock_transcricao_pendente:
             _transcricoes_empresa_ativas_agora.discard(_chave_ativa)
 
@@ -11534,7 +11566,7 @@ def criar_atividade(user_id: str, tipo: str, titulo: str, detalhes: dict = None,
         print(f"[OCR-DEBUG] criar_atividade EXCEÇÃO tipo={tipo!r} titulo={titulo!r}: {e!r}", flush=True)
         return None
 
-def atualizar_atividade(atividade_id: str, status: str, detalhes: dict = None, *, preservar_data: bool = False):
+def atualizar_atividade(atividade_id: str, status: str, detalhes: dict = None, *, preservar_data: bool = False) -> bool:
     """Atualiza o status de uma atividade (concluido/erro/na_fila/em_andamento).
 
     Statuses terminais ("concluido"/"erro") tentam de novo com backoff
@@ -11553,7 +11585,7 @@ def atualizar_atividade(atividade_id: str, status: str, detalhes: dict = None, *
     roda várias vezes por segundo.
     """
     if not atividade_id:
-        return
+        return False
     import time
     _status_db = "pendente" if status == "na_fila" else status
     payload = {"status": _status_db}
@@ -11577,9 +11609,10 @@ def atualizar_atividade(atividade_id: str, status: str, detalhes: dict = None, *
             tentativas=5 if _eh_terminal else 2,
             backoff=(1, 2, 4, 8, 15),
         )
-        return
+        return True
     except Exception as exc:
         print(f"[SUPABASE] falha final ao atualizar atividade {atividade_id!r}: {exc!r}", flush=True)
+        return False
 
 def excluir_atividade(atividade_id: str, user_id: str = None) -> bool:
     """Remove uma atividade do sino de notificações. Usado pelo botão de

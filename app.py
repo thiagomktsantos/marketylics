@@ -20623,7 +20623,7 @@ html, body {{ background:transparent; font-family:'DM Sans',sans-serif; overflow
 }})();
 </script>"""
     with _ph:
-        components.html(html_modal, height=600, scrolling=False)
+        components.html(html_modal, height=0, scrolling=False)
 
 
  
@@ -43158,7 +43158,7 @@ body { padding-bottom:8px; }
 <script>
 var RELS     = {relatorios_gads_json};
 var RELS_RAW = {relatorios_raw_json};
-var ACTIVE_TYPE = { _json_analises.dumps(subtab_ads_ativa, ensure_ascii=False) };
+var ACTIVE_TYPE = { _json_analises.dumps(subtab_gads_ativa, ensure_ascii=False) };
 
 function reportIcon(name) {{
     var paths = {{

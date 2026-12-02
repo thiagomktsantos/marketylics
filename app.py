@@ -490,6 +490,34 @@ def _empresas_no_relatorio(registro, minha_empresa):
     return sorted(normalizadas.values(), key=lambda nome: not _papel_empresa_analise(nome, minha_empresa))
 
 
+def _titulo_relatorio_analise(registro, secao, minha_empresa):
+    tipo = registro.get("tipo")
+    if secao in ("Meta Ads", "Google Ads"):
+        rotulo = {
+            "anuncio_completo": "Análise de Anúncios",
+            "anuncio_ind": "Análise do anúncio",
+            "estrategia": "Análise Estratégica",
+            "comparativo_ads": "Análise Comparativa",
+        }.get(tipo, "Análise")
+        ids = registro.get("amostra_ad_ids") or []
+        if tipo == "anuncio_ind" and ids and ids[0]:
+            rotulo += f" {ids[0]}"
+    elif secao == "Redes Sociais":
+        rotulo = {
+            "bio": "Análise de Perfil", "postagem": "Análise de Postagens",
+            "criativos": "Análise de Criativos", "copy": "Análise de Copy",
+            "geral_perfil": "Análise Geral", "comparativo": "Análise Comparativa",
+        }.get(tipo, "Análise")
+        if tipo == "postagem" and isinstance(registro.get("post_idx"), int):
+            rotulo = f"Análise da postagem {registro['post_idx'] + 1}"
+    elif secao == "Confronto de Sites":
+        rotulo = "Análise Individual" if tipo == "individual" else "Análise Comparativa"
+    else:
+        rotulo = "Análise"
+    empresas = _empresas_no_relatorio(registro, minha_empresa)
+    return " — ".join(filter(None, (rotulo, secao, ", ".join(empresas))))
+
+
 def _contexto_visual_empresas_relatorio(registro, minha_empresa):
     from html import escape
 
@@ -624,7 +652,7 @@ def _cards_leitura_por_empresa(conteudo, empresas, icone, minha_empresa=None):
     return (
         "".join(demais)
         + '<div class="leitura-empresa-grade" style="display:grid;gap:12px;'
-        'grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));">'
+        'grid-template-columns:repeat(auto-fit,minmax(min(100%,max(320px,calc((100% - 12px) / 2))),1fr));">'
         + grade + '</div>'
     )
 
@@ -15268,6 +15296,17 @@ def salvar_ads_analises():
     except Exception as e:
         st.toast(f"Erro ao salvar análises de ads: {e}", icon="⚠️")
 
+def _sitelinks_para_analise_gads(anuncio):
+    estruturado = anuncio.get("ocr_estruturado")
+    sitelinks = estruturado.get("sitelinks") if isinstance(estruturado, dict) else None
+    titulos = (
+        str(item.get("titulo") or "").strip()
+        for item in (sitelinks or [])
+        if isinstance(item, dict)
+    )
+    return ", ".join(dict.fromkeys(titulo for titulo in titulos if titulo)) or "não coletados"
+
+
 def _formato_contagem_gads(anuncio):
     formato = str(anuncio.get("formato") or "").casefold()
     for termos, chave in (
@@ -28179,15 +28218,18 @@ html, body {{ background:transparent; font-family:'DM Sans',sans-serif; overflow
             for a in lista_sites_rev:
                 idx_real = analises.index(a)
                 icon_a   = icons_sites_map.get(a.get("tipo",""), ICON_SVG["clipboard"])
-                titulo_a = a.get("titulo","—").replace("&","&amp;").replace("<","&lt;").replace(">","&gt;")
+                titulo_a = _titulo_relatorio_analise(a, "Confronto de Sites", _minha_empresa_analises()).replace("&","&amp;").replace("<","&lt;").replace(">","&gt;")
+                data_a = str(a.get("data") or "").replace("&","&amp;").replace("<","&lt;").replace(">","&gt;")
                 nome_arq = titulo_a.replace(" ","_").replace("/","_").replace("(","").replace(")","").replace(".","")
 
                 cards_sites_html += f"""
 <div class="card-row" style="border-radius:{'14px 14px 0 0' if a == sites_first else ('0 0 14px 14px' if a == sites_last else '0')};overflow:hidden;">
     <div class="card-hdr" data-idx="{idx_real}">
         <span class="card-hdr-icon">{icon_a}</span>
-        <div style="flex:1;min-width:0;font-size:14px;font-weight:600;color:#ffffff;
-                    overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{titulo_a}</div>
+        <div style="flex:1;min-width:0;color:#ffffff;">
+            <div class="card-title" style="font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{titulo_a}</div>
+            {f'<div style="font-size:11px;opacity:.8;">Gerado em {data_a}</div>' if data_a else ''}
+        </div>
         <button class="btn-fullscreen" data-idx="{idx_real}" title="Abrir em tela cheia"
             style="flex-shrink:0;background:rgba(255,255,255,0.12);border:1px solid rgba(255,255,255,0.25);
                    border-radius:6px;width:30px;height:30px;display:flex;align-items:center;
@@ -28563,7 +28605,8 @@ html, body {{ background:transparent; font-family:'DM Sans',sans-serif; overflow
             var titleEl = doc.createElement('div');
             titleEl.style.cssText = 'font-size:15px;font-weight:700;color:#fff;flex:1;min-width:0;'
                 + 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
-            titleEl.textContent = 'Análise completa';
+            var tituloCard = document.querySelector('.card-hdr[data-idx="' + idx + '"] .card-title');
+            titleEl.textContent = tituloCard ? tituloCard.textContent : 'Análise completa';
             var rawBtn = doc.createElement('button');
             rawBtn.id = 'sites_modal_raw_btn';
             rawBtn.textContent = 'Ver texto original';
@@ -34756,22 +34799,9 @@ setTimeout(syncHeightTabs, 800);
             for idx_real, a in lista_rev_ads:
                 icon_a   = icons_ads_map.get(a.get("tipo",""), ICON_SVG_ADS["clipboard"])
                 titulo_raw_a = str(a.get("titulo", "—"))
-                _meta_titulo_a = _re_titulo_ads.match(r"^(.*?)(?:\s+[—–-]\s+(\d{2}/\d{2}/\d{4}\s+\d{2}:\d{2}))$", titulo_raw_a)
-                titulo_principal_a = (_meta_titulo_a.group(1) if _meta_titulo_a else titulo_raw_a).strip()
-                if a.get("tipo") == "estrategia":
-                    titulo_principal_a = _re_titulo_ads.sub(r"^Estratégia\b", "Análise Estratégica", titulo_principal_a, flags=_re_titulo_ads.IGNORECASE)
-                data_analise_a = (_meta_titulo_a.group(2) if _meta_titulo_a else "").strip()
-                if a.get("tipo") == "anuncio_ind" and (a.get("amostra_ad_ids") or [None])[0]:
-                    titulo_principal_a = f'Análise do anúncio {a["amostra_ad_ids"][0]} — {a.get("empresa") or ""}'.rstrip(" —")
-                elif a.get("tipo") == "anuncio_ind" and not titulo_principal_a.startswith("Análise"):
-                    titulo_principal_a = f"Análise do {titulo_principal_a[:1].lower()}{titulo_principal_a[1:]}"
-                elif not _re_titulo_ads.search(r"\banálise\b", titulo_principal_a, _re_titulo_ads.I):
-                    if a.get("tipo") == "comparativo_ads":
-                        titulo_principal_a = _re_titulo_ads.sub(r"^Comparativo(?: Geral)?", "Análise comparativa", titulo_principal_a, flags=_re_titulo_ads.I)
-                    elif a.get("tipo") == "anuncio_completo":
-                        titulo_principal_a = _re_titulo_ads.sub(r"^Anúncios", "Análise de anúncios", titulo_principal_a, flags=_re_titulo_ads.I)
-                    if not _re_titulo_ads.search(r"\banálise\b", titulo_principal_a, _re_titulo_ads.I):
-                        titulo_principal_a = f"Análise — {titulo_principal_a}"
+                _meta_titulo_a = _re_titulo_ads.search(r"[—–-]\s+(\d{2}/\d{2}/\d{4}\s+\d{2}:\d{2})$", titulo_raw_a)
+                data_analise_a = str(a.get("data") or (_meta_titulo_a[1] if _meta_titulo_a else ""))
+                titulo_principal_a = _titulo_relatorio_analise(a, "Meta Ads", _minha_empresa_analises())
                 titulo_a = titulo_principal_a.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;")
                 data_a = data_analise_a.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;")
                 nome_arq = titulo_a.replace(" ","_").replace("/","_").replace("(","").replace(")","").replace(".","")
@@ -35620,7 +35650,8 @@ function abrirModal(idx) {{
     var titleEl = doc.createElement('div');
     titleEl.style.cssText = 'font-size:15px;font-weight:700;color:#fff;flex:1;min-width:0;'
         + 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
-    titleEl.textContent = 'Análise completa';
+    var tituloCard = document.querySelector('.card-hdr[data-idx="' + idx + '"] .card-title');
+    titleEl.textContent = tituloCard ? tituloCard.textContent : 'Análise completa';
  
     var rawBtn = doc.createElement('button');
     rawBtn.id = 'ads_modal_raw_btn';
@@ -39905,7 +39936,7 @@ window.addEventListener('load', syncHeight);
                             f"- {_rotulo_anuncio_analise(a)}: Formato={a.get('formato','—')} | "
                             f"Plataformas={', '.join(a.get('plataformas') or [])} | "
                             f"Body={_truncar(a.get('body','') or '—', 120)} | "
-                            f"CTA={a.get('cta','') or '—'} | "
+                            f"Sitelinks coletados={_sitelinks_para_analise_gads(a)} | "
                             f"Dias ativo={_dias_ativo(a.get('data_raw','')) if a.get('data_raw') else (a.get('data_inicio','') or '—')} | "
                             f"Impressões={a.get('impressoes','') or '—'}"
                             for i, a in enumerate(amostra_gads)
@@ -39969,7 +40000,8 @@ Abaixo estão as imagens reais dos criativos e o Closed Caption dos vídeos (qua
 ---
 ### 🎨 Estilo Visual e Mix de Formatos
 ### ✍️ Tom de Voz e Principais Mensagens
-### 📣 Padrão de CTAs
+### 📣 Extensões
+Descreva somente as extensões verificáveis na amostra, como sitelinks coletados. Se faltarem dados, informe a limitação. Trate chamadas no título ou na copy na seção de mensagens.
 ### ⏱️ Tempo de Veiculação e Impressões
 ### ✅ Pontos Fortes (3 pontos)
 ### ⚠️ O que Melhorar (2 pontos)
@@ -40429,7 +40461,7 @@ Data início: {ad_ind.get('data_inicio','')}
 Impressões: {ad_ind.get('impressoes','')}
 Body: {ad_ind.get('body','') or '—'}
 Título: {ad_ind.get('title','') or '—'}
-CTA: {ad_ind.get('cta','') or '—'}
+Sitelinks coletados: {_sitelinks_para_analise_gads(ad_ind)}
 Closed Caption do vídeo (quando o anúncio é em vídeo): {_truncar(_transcricao_ind, 800) if _transcricao_ind else '—'}
 
 ### 🎯 Objetivo do Anúncio
@@ -42764,7 +42796,8 @@ setTimeout(syncHeightTabs, 800);
                 import re as _r2
  
                 def _limpar_titulo_gads_local(hdr_txt):
-                    return _limpar_titulo_ads(hdr_txt)
+                    titulo = _limpar_titulo_ads(hdr_txt)
+                    return _r2.sub(r"(?i)\bpadrão de ctas?\s*:?$", "Extensões", titulo)
  
                 partes = _r2.split(r'(<h[23][^>]*>.*?</h[23]>)', html_str, flags=_r2.DOTALL)
                 output_parts = [partes[0]]
@@ -42853,6 +42886,19 @@ setTimeout(syncHeightTabs, 800);
                             r'\1\3\2',
                             conteudo, flags=_r2.S,
                         )
+                        icon_svg, icon_bg, icon_color = ICON_SVG_ADS["megaphone"], "#e5effb", "#245b91"
+                        for rotulo, classe, icone_msg in (
+                            ("Tom de voz", "voz", "megaphone"),
+                            ("Principais mensagens", "mensagens", "target"),
+                        ):
+                            cabecalho = (
+                                f'<strong class="gads-message-title {classe}">'
+                                f'<span aria-hidden="true">{ICON_SVG_ADS[icone_msg]}</span>{rotulo}</strong>'
+                            )
+                            conteudo = _r2.sub(
+                                rf"<strong>{rotulo}\s*:?\s*</strong>\s*:?\s*",
+                                lambda _: cabecalho, conteudo, count=1, flags=_r2.I,
+                            )
                     caixa = (
                         f'<div class="sec-card{" meta-report-section" if priority else ""}">' 
                         f'  <div class="sec-icon-wrap" style="background:{icon_bg};color:{icon_color};">{icon_svg}</div>'
@@ -42924,6 +42970,19 @@ setTimeout(syncHeightTabs, 800);
             else:
                 html = _normalizar_ordinais_soltos_ads(html, {}, [], str)
             estilos_citacoes = """<style>
+.meta-individual-layout { display:grid; grid-template-columns:minmax(0,300px) minmax(0,1fr); gap:16px; align-items:start; }
+.meta-individual-results { min-width:0; }
+@media (max-width:700px) { .meta-individual-layout { grid-template-columns:1fr; } }
+.meta-individual-results .sec-card { margin:0 0 16px; padding:0; border:0; border-radius:0; background:transparent; overflow:visible; }
+.meta-individual-results .sec-icon-wrap { position:absolute; inset:0 auto auto 0; width:28px; height:28px; display:grid; place-items:center; border-radius:8px; background:#e5eff9 !important; color:#245b91 !important; } .meta-individual-results .sec-icon-wrap svg { width:16px; height:16px; } .meta-individual-results .sec-title { display:flex; align-items:center; box-sizing:content-box; min-height:28px; margin:0; padding:0 0 8px 38px; background:transparent; border:0; border-bottom:1px solid #dce6ef; border-radius:0; font-size:14px; text-transform:uppercase; color:#173653 !important; }
+.meta-individual-results .sec-content { padding:10px 0 0; } .meta-individual-results .meta-illustrated-finding { display:block; } .meta-individual-results .meta-illustrated-finding > span:first-child { display:none !important; }
+.gads-individual-preview { min-width:0; border:1px solid #dbe7f3; border-radius:12px; padding:14px; background:#fff; }
+.gads-individual-preview header { display:grid; gap:2px; padding-bottom:12px; color:#173653; }
+.gads-individual-preview header small { color:#64748b; overflow-wrap:anywhere; }
+.gads-individual-preview > img { display:block; width:100%; max-height:340px; object-fit:contain; margin-bottom:12px; }
+.gads-individual-preview footer:empty { display:none; }
+.gads-individual-preview footer { margin-top:12px; }
+.gads-individual-preview footer a { font-weight:700; color:#245b91; }
 .meta-report-section.sec-card { position:relative; overflow:hidden; margin:0 0 14px; padding:0; background:#fff; border:1px solid #dce6ef; border-radius:12px; }
 .meta-report-section .sec-icon-wrap { position:absolute; top:12px; left:16px; width:28px; height:28px; display:grid; place-items:center; border-radius:7px; background:#e5eff9 !important; color:#245b91 !important; }
 .meta-report-section .sec-icon-wrap svg { width:16px; height:16px; }
@@ -42953,10 +43012,33 @@ setTimeout(syncHeightTabs, 800);
 .meta-report-section .meta-test-fields :is(li,p).meta-test-example > strong:has(> .meta-field-icon) { display:flex; align-items:center; gap:6px; padding:0; margin:0 0 4px; background:none; }
 .meta-report-section .meta-test-fields .meta-test-example > strong > .meta-field-icon { width:18px !important; height:18px !important; margin:0 !important; background:none; }
 .meta-report-section .meta-test-fields .meta-test-example .meta-field-icon svg { width:16px; height:16px; }
-.gads-message-section > :is(ul, ol) { padding:0; margin:0; list-style:none; }
-.gads-message-section > :is(ul, ol) > li { margin:0 0 10px; padding:12px 16px; border:1px solid #dbe7f3; border-radius:10px; background:#f7faff; }
-.gads-message-section > :is(ul, ol) > li::before { content:none; }
-.gads-message-section li :is(ul, ol) { margin:6px 0 0 20px; }
+.sec-content.gads-message-section > :is(ul,ol) {
+    display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));
+    align-items:start; gap:14px; padding:0; margin:0; list-style:none;
+}
+.sec-content.gads-message-section > :is(ul,ol) > li {
+    min-width:0; margin:0; padding:16px; border:1px solid #dbe7f3; border-radius:12px;
+    background:#f6faff; box-shadow:none; list-style:none;
+}
+.sec-content.gads-message-section > :is(ul,ol) > li:has(> .mensagens) { background:#f5fbf8; border-color:#d8eae1; }
+.sec-content.gads-message-section > :is(ul,ol) > li::before { content:none; }
+.gads-message-section .gads-message-title {
+    display:flex; align-items:center; gap:10px; margin:0 0 12px; font-size:15px; color:#173653;
+}
+.gads-message-title > span {
+    display:grid; place-items:center; flex:0 0 36px; height:36px;
+    border-radius:9px; background:#e1edfb; color:#245b91;
+}
+.gads-message-title.mensagens > span { background:#dff3e9; color:#16613f; }
+.gads-message-title svg { display:block; width:20px; height:20px; }
+.sec-content.gads-message-section li > :is(ul,ol) {
+    display:grid; grid-template-columns:minmax(0,1fr); gap:8px; padding:0; margin:0; list-style:none;
+}
+.sec-content.gads-message-section li > :is(ul,ol) > li {
+    min-width:0; margin:0; padding:10px 12px; border:0; border-left:3px solid #8bc8a9;
+    border-radius:6px; background:#fff; box-shadow:none; overflow-wrap:anywhere;
+}
+.sec-content.gads-message-section li > :is(ul,ol) > li::before { content:none; }
 .meta-sample-list { margin:12px 0; padding:10px 14px; border:1px solid #dce6ef; border-radius:10px; background:#f8fafc; color:#173653; }
 .meta-sample-list summary { cursor:pointer; font-weight:700; } .meta-sample-list ul { margin:8px 0 0; padding-left:20px; }
 .meta-sample-list li { padding:8px 10px; overflow-wrap:anywhere; } .meta-sample-list small { display:block; color:#475569; }
@@ -43027,6 +43109,50 @@ setTimeout(syncHeightTabs, 800);
     margin-bottom:22px;
 }
 </style>"""
+            if registro.get("tipo") == "anuncio_ind" and registro.get("amostra_ad_ids"):
+                aid = str(registro["amostra_ad_ids"][0] or "")
+                anuncio = por_id.get(aid, {}) if registro.get("referencias_por_id") else {}
+                anunciante = escape(str(anuncio.get("page_name") or registro.get("empresa") or "Anunciante"))
+                estruturado = _ocr_regression_parse_dict(anuncio.get("ocr_estruturado")) or {}
+                preview_data = {campo: estruturado[campo] for campo in (
+                    "url_exibida", "url_final", "titulo", "descricao", "sitelinks", "cta", "cta_subtitulo",
+                ) if estruturado.get(campo)}
+                for campo, valor in (
+                    ("titulo", anuncio.get("title")), ("descricao", anuncio.get("body")),
+                    ("url_exibida", anuncio.get("caption")),
+                ):
+                    if valor:
+                        preview_data.setdefault(campo, valor)
+                previa_texto = _montar_html_preview_ocr_estruturado(preview_data)
+                snapshot = str(anuncio.get("snapshot_url") or "")
+                abrir = (
+                    f'<a href="{escape(snapshot, quote=True)}" target="_blank" rel="noopener noreferrer">'
+                    'Ver no Google Ads</a>'
+                    if snapshot.startswith("https://adstransparency.google.com/") else ""
+                )
+                imagens = [
+                    url for campo in ("images_b64", "images", "carousel_images")
+                    for url in (anuncio.get(campo) or [])
+                    if isinstance(url, str) and url.startswith(("https://", "data:image/"))
+                ]
+                imagem = next(
+                    (url for url in imagens if R2_PUBLIC_BASE and url.startswith(R2_PUBLIC_BASE.rstrip("/") + "/")),
+                    imagens[0] if imagens else "",
+                )
+                midia = (
+                    f'<img loading="lazy" alt="Criativo do anúncio" src="{escape(imagem, quote=True)}">'
+                    if isinstance(imagem, str) and imagem.startswith(("https://", "data:image/")) else ""
+                )
+                criativo = (
+                    '<aside class="gads-individual-preview">'
+                    f'<header><strong>{anunciante}</strong><small>Patrocinado · ID {escape(aid)}</small></header>'
+                    f'{midia}{previa_texto or ("<p>Prévia indisponível.</p>" if not midia and not abrir else "")}'
+                    f'<footer>{abrir}</footer></aside>'
+                )
+                html = (
+                    f'<div class="meta-individual-layout">{criativo}'
+                    f'<div class="meta-individual-results">{html}</div></div>'
+                )
             return estilo_introducao + amostra_html + lista_amostra + estilos_citacoes + _contexto_visual_empresas_relatorio(analise, _minha_empresa_analises()) + html + rodape_fontes
  
         relatorios_ads      = {str(i): _md_to_html_ads(a.get("relatorio",""), a) for i, a in enumerate(analises_ads)}
@@ -43045,11 +43171,9 @@ setTimeout(syncHeightTabs, 800);
                 idx_real = analises_ads.index(a)
                 icon_a   = icons_gads_map.get(a.get("tipo",""), ICON_SVG_ADS["clipboard"])
                 titulo_raw_a = str(a.get("titulo", "—"))
-                _meta_titulo_a = _re_titulo_gads.match(r"^(.*?)(?:\s+[—–-]\s+(\d{2}/\d{2}/\d{4}\s+\d{2}:\d{2}))$", titulo_raw_a)
-                titulo_principal_a = (_meta_titulo_a.group(1) if _meta_titulo_a else titulo_raw_a).strip()
-                if a.get("tipo") == "estrategia":
-                    titulo_principal_a = _re_titulo_gads.sub(r"^Estratégia\b", "Análise Estratégica", titulo_principal_a, flags=_re_titulo_gads.IGNORECASE)
-                data_analise_a = (_meta_titulo_a.group(2) if _meta_titulo_a else "").strip()
+                _meta_titulo_a = _re_titulo_gads.search(r"[—–-]\s+(\d{2}/\d{2}/\d{4}\s+\d{2}:\d{2})$", titulo_raw_a)
+                data_analise_a = str(a.get("data") or (_meta_titulo_a[1] if _meta_titulo_a else ""))
+                titulo_principal_a = _titulo_relatorio_analise(a, "Google Ads", _minha_empresa_analises())
                 titulo_a = titulo_principal_a.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;")
                 data_a = data_analise_a.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;")
                 nome_arq = titulo_a.replace(" ","_").replace("/","_").replace("(","").replace(")","").replace(".","")
@@ -43548,6 +43672,7 @@ function enhanceAdsReport(root) {{
         }});
     }}
     root.querySelectorAll('hr').forEach(function(hr) {{ hr.remove(); }});
+    if (root.querySelector('.meta-individual-layout')) return;
     root.querySelectorAll('.sec-content:not(.test-priorities):not(.gads-message-section)').forEach(function(section) {{
         if (ACTIVE_TYPE === 'estrategia') {{
             var tituloSecao = section.closest('.sec-card').querySelector('.sec-title').textContent;
@@ -43654,6 +43779,10 @@ function enhanceAdsReport(root) {{
             else if (/evento|segmenta/.test(lowered)) {{ type='event'; icon='users'; kicker='Segmentação'; }}
             else if (/mix|formatos|equilibrad/.test(lowered)) {{ type='mix'; icon='chart'; kicker='Distribuição'; }}
             else if (/valor|confian|benef[íi]cio/.test(lowered)) {{ type='value'; icon='star'; kicker='Proposta de valor'; }}
+            var tituloCardSecao = section.closest('.sec-card').querySelector('.sec-title').textContent;
+            if (/extens[õo]es$/i.test(tituloCardSecao.trim())) {{
+                type = 'mix'; icon = 'link'; kicker = 'Extensões';
+            }}
             var card = document.createElement('article');
             card.className = 'ebook-card ' + type;
             if (ACTIVE_TYPE === 'estrategia') card.classList.add('gads-strategy-card');
@@ -43783,7 +43912,8 @@ function abrirModal(idx) {{
     var titleEl = doc.createElement('div');
     titleEl.style.cssText = 'font-size:15px;font-weight:700;color:#fff;flex:1;min-width:0;'
         + 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
-    titleEl.textContent = 'Análise completa';
+    var tituloCard = document.querySelector('.card-hdr[data-idx="' + idx + '"] .card-title');
+    titleEl.textContent = tituloCard ? tituloCard.textContent : 'Análise completa';
  
     var rawBtn = doc.createElement('button');
     rawBtn.id = 'gads_modal_raw_btn';
@@ -44652,10 +44782,7 @@ setHeight(false);
         last_item = historico_rev[-1] if historico_rev else None
         for a in historico_rev:
             idx_real = historico.index(a)
-            titulo_raw_a = str(a.get("titulo", "—"))
-            # A data já aparece na linha de metadados; remova a data duplicada do título.
-            _titulo_data_match = _re_ins.match(r"^(.*?)(?:\s+[—–-]\s+(\d{2}/\d{2}/\d{4}\s+\d{2}:\d{2}))$", titulo_raw_a)
-            titulo_a = (_titulo_data_match.group(1) if _titulo_data_match else titulo_raw_a).strip()
+            titulo_a = _titulo_relatorio_analise(a, "Oportunidades", _minha_empresa_analises())
             titulo_a = titulo_a.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
             data_a = str(a.get("data", "")).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
             nome_arq = titulo_a.replace(" ", "_").replace("/", "_").replace("(", "").replace(")", "").replace(".", "")
@@ -44881,7 +45008,8 @@ function abrirModal(idx) {{
     var titleEl = doc.createElement('div');
     titleEl.style.cssText = 'font-size:15px;font-weight:700;color:#fff;flex:1;min-width:0;'
         + 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
-    titleEl.textContent = 'Insight completo';
+    var tituloCard = document.querySelector('.card-hdr[data-idx="' + idx + '"] .card-title');
+    titleEl.textContent = tituloCard ? tituloCard.textContent : 'Insight completo';
 
     var rawBtn = doc.createElement('button');
     rawBtn.id = 'insights_modal_raw_btn';
@@ -48533,15 +48661,18 @@ setTimeout(syncHeightTabs, 800);
             for a in lista_rev:
                 idx_real = analises_redes.index(a)
                 icon_a   = icons_map.get(a.get("tipo",""), "📋")
-                titulo_a = a.get("titulo","—").replace("&","&amp;").replace("<","&lt;").replace(">","&gt;")
+                titulo_a = _titulo_relatorio_analise(a, "Redes Sociais", _minha_empresa_analises()).replace("&","&amp;").replace("<","&lt;").replace(">","&gt;")
+                data_a = str(a.get("data") or "").replace("&","&amp;").replace("<","&lt;").replace(">","&gt;")
                 nome_arq = titulo_a.replace(" ","_").replace("/","_").replace("(","").replace(")","").replace(".","")
 
                 cards_redes_html += f"""
 <div class="card-row" style="border-radius:{'14px 14px 0 0' if a == reversed_first else ('0 0 14px 14px' if a == reversed_last else '0')};overflow:hidden;">
     <div class="card-hdr" data-idx="{idx_real}">
         <span class="card-hdr-icon">{icon_a}</span>
-        <div style="flex:1;min-width:0;font-size:14px;font-weight:600;color:#ffffff;
-                    overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{titulo_a}</div>
+        <div style="flex:1;min-width:0;color:#ffffff;">
+            <div class="card-title" style="font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{titulo_a}</div>
+            {f'<div style="font-size:11px;opacity:.8;">Gerado em {data_a}</div>' if data_a else ''}
+        </div>
         <button class="btn-fullscreen" data-idx="{idx_real}" title="Abrir em tela cheia"
             style="flex-shrink:0;background:rgba(255,255,255,0.12);border:1px solid rgba(255,255,255,0.25);
                    border-radius:6px;width:30px;height:30px;display:flex;align-items:center;
@@ -48826,7 +48957,8 @@ function abrirModal(idx) {{
     var titleEl = doc.createElement('div');
     titleEl.style.cssText = 'font-size:15px;font-weight:700;color:#fff;flex:1;min-width:0;'
         + 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
-    titleEl.textContent = 'Análise completa';
+    var tituloCard = document.querySelector('.card-hdr[data-idx="' + idx + '"] .card-title');
+    titleEl.textContent = tituloCard ? tituloCard.textContent : 'Análise completa';
 
     var rawBtn = doc.createElement('button');
     rawBtn.id = 'redes_modal_raw_btn';

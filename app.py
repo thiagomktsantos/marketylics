@@ -221,18 +221,37 @@ def _amostras_comparativo_ads(cache: dict) -> dict:
     return amostras
 
 
-def _fontes_comparativo_ads(amostras: dict, plataforma: str) -> str:
-    fonte = "Biblioteca de Anúncios da Meta" if plataforma == "Meta Ads" else "Central de Transparência do Google Ads"
+def _fontes_comparativo_ads(amostras: dict) -> str:
     linhas = []
     for empresa, anuncios in amostras.items():
         quantidade = len(anuncios)
         unidade = "anúncio" if quantidade == 1 else "anúncios"
         linhas.append(f"- {' '.join(str(empresa).split())} · {quantidade} {unidade}")
-    return (
-        f"\n\n### Fontes da análise\n"
-        f"{fonte}. A amostra usa até {_LIMITE_ANUNCIOS_COMPARATIVO} anúncios por empresa.\n\n"
-        + "\n".join(linhas)
+    return "\n\n### Fontes da análise\n" + "\n".join(linhas)
+
+
+def _extrair_rodape_fontes_comparativo(texto):
+    from html import escape
+
+    secao = re.search(r"^#{2,3} Fontes da análise[ \t]*$", texto, flags=re.MULTILINE | re.IGNORECASE)
+    if not secao:
+        return texto, ""
+    trecho = texto[secao.end():]
+    proxima = re.search(r"^#{1,6}\s+", trecho, flags=re.MULTILINE)
+    fim = proxima.start() if proxima else len(trecho)
+    contagens = re.findall(r"^- (.+) · (\d+ anúncios?)\s*$", trecho[:fim], flags=re.MULTILINE)
+    if not contagens:
+        return texto, ""
+    itens = " · ".join(f"<strong>{escape(empresa)}</strong> ({escape(contagem)})"
+                       for empresa, contagem in contagens)
+    rodape = (
+        '<footer style="margin-top:12px;padding:10px 2px 3px;color:#475569;'
+        'font-size:12px;line-height:1.6;">' + itens + '</footer>'
     )
+    corpo = texto[:secao.start()].rstrip()
+    if proxima:
+        corpo += "\n\n" + trecho[fim:]
+    return corpo, rodape
 
 
 def _ads_empresa_tem_dados(cache: dict, nome_empresa: str) -> bool:
@@ -30295,9 +30314,13 @@ Use apenas os dados fornecidos para sustentar o diagnóstico. Não deduza desemp
                     st.session_state.ads_analises_salvas.append({
                         "titulo": f"Comparativo Geral — {_agora_usuario().strftime('%d/%m/%Y %H:%M')}",
                         "data": _agora_usuario().strftime("%d/%m/%Y %H:%M"),
-                        "relatorio": resp_h.text + _fontes_comparativo_ads(_amostras_comparativo, "Meta Ads"),
+                        "relatorio": resp_h.text + _fontes_comparativo_ads(_amostras_comparativo),
                         "tipo": "comparativo_ads",
                         "empresas": list(_amostras_comparativo),
+                        "amostra_ad_ids_por_empresa": {
+                            empresa: [str(ad.get("id") or "") for ad in anuncios]
+                            for empresa, anuncios in _amostras_comparativo.items()
+                        },
                     })
                     salvar_ads_analises()
                     st.toast("Análise comparativa gerada! Veja em Análise de IA.", icon="✅")
@@ -33310,9 +33333,13 @@ Use apenas os dados fornecidos para sustentar o diagnóstico. Não deduza desemp
                     st.session_state.ads_analises_salvas.append({
                         "titulo": f"Comparativo Geral — {_agora_usuario().strftime('%d/%m/%Y %H:%M')}",
                         "data": _agora_usuario().strftime("%d/%m/%Y %H:%M"),
-                        "relatorio": resp.text + _fontes_comparativo_ads(_amostras_comparativo, "Meta Ads"),
+                        "relatorio": resp.text + _fontes_comparativo_ads(_amostras_comparativo),
                         "tipo": "comparativo_ads",
                         "empresas": list(_amostras_comparativo),
+                        "amostra_ad_ids_por_empresa": {
+                            empresa: [str(ad.get("id") or "") for ad in anuncios]
+                            for empresa, anuncios in _amostras_comparativo.items()
+                        },
                     })
                     salvar_ads_analises()
                     import time as _t_comp_ads; _t_comp_ads.sleep(1.0)
@@ -33463,6 +33490,7 @@ setTimeout(syncHeightTabs, 800);
             if not txt: return ""
             import re as _re
             import html as html_module
+            txt, rodape_fontes = _extrair_rodape_fontes_comparativo(txt)
  
             txt = _re.sub(
                 r"\A\s*(?:ol[áa][,!]?\s+|excelente[!,.]?\s+)?(?:\*\*)?como especialista[^\n]*(?:\n|$)",
@@ -33683,13 +33711,18 @@ setTimeout(syncHeightTabs, 800);
             registro = analise or {}
             empresa = registro.get('empresa')
             empresas = [empresa] if empresa else registro.get('empresas') or []
+            comparativo = registro.get("tipo") == "comparativo_ads"
+            por_empresa = {}
+            for nome in empresas:
+                entrada = (ads_cache or {}).get(nome)
+                anuncios = entrada.get("data") if isinstance(entrada, dict) else entrada
+                por_empresa[nome] = [ad for ad in (anuncios or []) if isinstance(ad, dict)]
             por_id = {
-                str(ad['id']): ad for nome in empresas
-                for ad in ((ads_cache or {}).get(nome) or {}).get('data', [])
-                if ad.get('id')
+                str(ad["id"]): ad for anuncios in por_empresa.values()
+                for ad in anuncios if ad.get("id")
             }
 
-            def botao_id(aid, ad):
+            def botao_id(aid, ad, rotulo=None):
                 escape = html_module.escape
                 urls = [*(ad.get('images_b64') or []), *(ad.get('images') or [])]
                 urls = [u for u in urls if isinstance(u, str) and
@@ -33697,10 +33730,18 @@ setTimeout(syncHeightTabs, 800);
                 url = next((u for u in urls if R2_PUBLIC_BASE and
                             u.startswith(R2_PUBLIC_BASE.rstrip('/') + '/')), urls[0] if urls else '')
                 descricao = str(ad.get('title') or ad.get('body') or '')[:160]
+                extras = ""
+                if rotulo:
+                    video = next((src for src in ad.get("videos") or [] if isinstance(src, str)
+                                  and src.startswith(("https://", "http://"))), "")
+                    snapshot = str(ad.get("snapshot_url") or "")
+                    if not snapshot.startswith(("https://", "http://")):
+                        snapshot = f"https://www.facebook.com/ads/library/?id={aid}" if aid.isascii() and aid.isdigit() else ""
+                    extras = f'data-comparativo="1" data-video="{escape(video)}" data-snapshot="{escape(snapshot)}" '
                 return (
-                    f'<button type="button" class="meta-ad-citation" data-ad-id="{escape(aid)}" '
+                    f'<button type="button" class="meta-ad-citation" data-ad-id="{escape(aid)}" {extras}'
                     f'data-creative="{escape(url)}" data-caption="{escape(descricao)}"><span class="meta-ad-citation-icon" aria-hidden="true">{ICON_SVG_ADS["search"]}</span>'
-                    f'<span class="meta-ad-citation-id">{escape(aid)}</span></button>'
+                    f'<span class="meta-ad-citation-id">{escape(rotulo or aid)}</span></button>'
                 )
 
             def _wrap_section_ads(html_str):
@@ -33734,7 +33775,59 @@ setTimeout(syncHeightTabs, 800);
                     key = next((icon for field, icon in field_icons.items() if label.startswith(field)), None)
                     return match.group(1) + (content_icon(key).replace('<span ', '<span class="meta-field-icon" ', 1) if key else '') + match.group(2)
 
+                def formatar_comparativo(content):
+                    nomes = {html_module.escape(str(nome)).casefold(): nome for nome in empresas if nome}
+                    if not nomes:
+                        return content
+                    marcas = "|".join(_r2.escape(nome) for nome in sorted(nomes, key=len, reverse=True))
+                    nome_re = _r2.compile(rf"(?<!\w)({marcas})(?!\w)", _r2.I)
+                    refs = _r2.compile(
+                        rf"(?<!\w)({marcas})((?:</(?:em|strong)>)?\s*(?:\(|[—–:·-])?\s*"
+                        r"(?:<(?:em|strong)>)?)(an[úu]ncio\s*#?(\d+))", _r2.I,
+                    )
+                    amostras = registro.get("amostra_ad_ids_por_empresa") or {}
+
+                    def ligar_trecho(trecho, permitir_historico=False):
+                        def trocar(m):
+                            nome = nomes.get(m[1].casefold())
+                            ids = amostras.get(nome) or []
+                            n = int(m[4])
+                            aid = ids[n - 1] if 1 <= n <= len(ids) else ""
+                            ad = por_id.get(aid) or {}
+                            if not ids and permitir_historico:
+                                texto = html_module.unescape(_r2.sub(r"<[^>]+>", " ", trecho))
+                                citacoes = _r2.findall(r'["“]([^"”]+)["”]', texto)
+                                trechos = [" ".join(c.rstrip(".… ").casefold().split())
+                                           for c in citacoes if len(c.rstrip(".… ")) >= 15]
+                                candidatos = {}
+                                for candidato in por_empresa.get(nome, []):
+                                    if not candidato.get("id"):
+                                        continue
+                                    campos = [" ".join(str(candidato.get(campo) or "").casefold().split())
+                                              for campo in ("body", "descricao", "title", "titulo")]
+                                    if any(t in campo for t in trechos for campo in campos):
+                                        candidatos[str(candidato["id"])] = candidato
+                                if len(candidatos) == 1:
+                                    aid, ad = next(iter(candidatos.items()))
+                            if not aid:
+                                return m[0]
+                            return m[1] + m[2] + botao_id(aid, ad, m[3])
+
+                        return refs.sub(trocar, trecho)
+
+                    trechos_html = _r2.split(r"(<li(?:\s[^>]*)?>.*?</li>)", content, flags=_r2.S)
+                    for i, trecho in enumerate(trechos_html):
+                        trechos_html[i] = ligar_trecho(trecho, permitir_historico=bool(i % 2))
+                    content = "".join(trechos_html)
+                    content = _r2.sub(rf"<em>({marcas})</em>", r"\1", content, flags=_r2.I)
+                    partes = _r2.split(r"(<[^>]+>)", content)
+                    for i in range(0, len(partes), 2):
+                        partes[i] = nome_re.sub(r"<b>\1</b>", partes[i])
+                    return "".join(partes)
+
                 def vincular_citacoes(content):
+                    if comparativo:
+                        return formatar_comparativo(content)
                     amostra = registro.get('amostra_ad_ids') or []
                     prefixo = r'(?:an[úu]ncios?|ads?)\s*(?:n[º°.]?\s*)?'
                     referencia = _r2.compile(
@@ -34052,7 +34145,7 @@ setTimeout(syncHeightTabs, 800);
                     f'<div class="meta-individual-results">{conteudo}</div></div>'
                 )
             return (styles if lista_amostra or criativo_individual or scope_footer or 'meta-report-section' in html
-                    or 'meta-ad-citation' in html else '') + conteudo + lista_amostra + scope_footer
+                    or 'meta-ad-citation' in html else '') + conteudo + lista_amostra + scope_footer + rodape_fontes
 
         relatorios_ads      = {str(i): _md_to_html_ads(a.get("relatorio",""), a, st.session_state.get("ads_cache")) for i, a in enumerate(analises_ads)}
         relatorios_ads_json = _json_analises.dumps(relatorios_ads, ensure_ascii=False)
@@ -34643,7 +34736,7 @@ function enhanceAdsReport(root) {{
     }}
     root.querySelectorAll('hr').forEach(function(hr) {{ hr.remove(); }});
     root.querySelectorAll('.sec-content:not(.test-priorities)').forEach(function(section) {{
-        if (section.querySelector('li .meta-ad-citation')) return;
+        if (ACTIVE_TYPE !== 'comparativo_ads' && section.querySelector('li .meta-ad-citation')) return;
         var allItems = Array.from(section.querySelectorAll('li'));
         var items = ACTIVE_TYPE === 'estrategia'
             ? allItems.filter(function(li) {{ return !li.parentElement.closest('li'); }})
@@ -34669,6 +34762,7 @@ function enhanceAdsReport(root) {{
             clone.querySelectorAll('ul,ol').forEach(function(nested) {{ nested.remove(); }});
             var strong = clone.querySelector('strong');
             var title = strong ? (strong.textContent || '').replace(/:\s*$/, '').trim() : ('Destaque ' + (index + 1));
+            var tituloHtml = strong ? strong.innerHTML : '';
             if (strong) strong.remove();
             var body = (clone.textContent || '').replace(/^\s*:\s*/, '').replace(/\s+/g, ' ').trim();
             if (nestedDetails.length) body += (body ? ' • ' : '') + nestedDetails.join(' • ');
@@ -34729,6 +34823,10 @@ function enhanceAdsReport(root) {{
                 + '<div class="ebook-card-copy"><div class="ebook-card-title"></div><div class="ebook-card-text"></div></div>';
             card.querySelector('.ebook-card-title').textContent = title;
             card.querySelector('.ebook-card-text').textContent = body;
+            if (ACTIVE_TYPE === 'comparativo_ads') {{
+                if (tituloHtml) card.querySelector('.ebook-card-title').innerHTML = tituloHtml.replace(/:\s*$/, '');
+                card.querySelector('.ebook-card-text').innerHTML = clone.innerHTML.replace(/^\s*:\s*/, '');
+            }}
             grid.appendChild(card);
         }});
         if (ACTIVE_TYPE === 'estrategia') {{
@@ -34865,7 +34963,15 @@ function bindMetaAdPreviews(root) {{
         trigger.addEventListener('pointerleave', close);
         trigger.addEventListener('focus', function() {{ show(trigger); }});
         trigger.addEventListener('blur', close);
-        trigger.addEventListener('click', function() {{ show(trigger); }});
+        trigger.addEventListener('click', function() {{
+            if (trigger.dataset.comparativo) {{
+                close();
+                var snapshot = trigger.dataset.snapshot || '';
+                if (trigger.dataset.video) openModal(trigger.dataset.video, snapshot, true);
+                else if (trigger.dataset.creative) openModalHQ([trigger.dataset.creative], [trigger.dataset.creative], snapshot);
+                else if (snapshot) openModal('', snapshot, false);
+            }} else show(trigger);
+        }});
         trigger.addEventListener('keydown', function(event) {{ if (event.key === 'Escape' && active === trigger) {{ close(); event.stopPropagation(); }} }});
     }});
 }}
@@ -37653,7 +37759,7 @@ Seja direto, objetivo e baseado nos dados fornecidos.
                     st.session_state.gads_analises_salvas.append({
                         "titulo": f"Comparativo Geral — {_agora_usuario().strftime('%d/%m/%Y %H:%M')}",
                         "data": _agora_usuario().strftime("%d/%m/%Y %H:%M"),
-                        "relatorio": resp_h.text + _fontes_comparativo_ads(_amostras_comparativo, "Google Ads"),
+                        "relatorio": resp_h.text + _fontes_comparativo_ads(_amostras_comparativo),
                         "tipo": "comparativo_ads",
                         "empresas": list(_amostras_comparativo),
                     })
@@ -41663,7 +41769,7 @@ Seja direto, objetivo e baseado nos dados fornecidos.
                     st.session_state.gads_analises_salvas.append({
                         "titulo": f"Comparativo Geral — {_agora_usuario().strftime('%d/%m/%Y %H:%M')}",
                         "data": _agora_usuario().strftime("%d/%m/%Y %H:%M"),
-                        "relatorio": resp.text + _fontes_comparativo_ads(_amostras_comparativo, "Google Ads"),
+                        "relatorio": resp.text + _fontes_comparativo_ads(_amostras_comparativo),
                         "tipo": "comparativo_ads",
                         "empresas": list(_amostras_comparativo),
                     })
@@ -41812,6 +41918,7 @@ setTimeout(syncHeightTabs, 800);
  
         def _md_to_html_ads(txt):
             if not txt: return ""
+            txt, rodape_fontes = _extrair_rodape_fontes_comparativo(txt)
             import re as _re
  
             txt = txt.replace("&", "&amp;")
@@ -42005,7 +42112,7 @@ setTimeout(syncHeightTabs, 800);
                 html
             )
             html = _wrap_section_ads(html)
-            return html
+            return html + rodape_fontes
  
         relatorios_ads      = {str(i): _md_to_html_ads(a.get("relatorio","")) for i, a in enumerate(analises_ads)}
         relatorios_gads_json = _json_analises.dumps(relatorios_ads, ensure_ascii=False)

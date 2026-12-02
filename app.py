@@ -207,6 +207,34 @@ def _http_head(*args, **kwargs):
     return _http_session().head(*args, **kwargs)
 
 
+_LIMITE_ANUNCIOS_COMPARATIVO = 8
+
+
+def _amostras_comparativo_ads(cache: dict) -> dict:
+    amostras = {}
+    for empresa, registro in (cache or {}).items():
+        anuncios = registro.get("data") if isinstance(registro, dict) else registro
+        if isinstance(anuncios, list):
+            amostra = [anuncio for anuncio in anuncios if isinstance(anuncio, dict)][:_LIMITE_ANUNCIOS_COMPARATIVO]
+            if amostra:
+                amostras[empresa] = amostra
+    return amostras
+
+
+def _fontes_comparativo_ads(amostras: dict, plataforma: str) -> str:
+    fonte = "Biblioteca de Anúncios da Meta" if plataforma == "Meta Ads" else "Central de Transparência do Google Ads"
+    linhas = []
+    for empresa, anuncios in amostras.items():
+        quantidade = len(anuncios)
+        unidade = "anúncio" if quantidade == 1 else "anúncios"
+        linhas.append(f"- {' '.join(str(empresa).split())} · {quantidade} {unidade}")
+    return (
+        f"\n\n### Fontes da análise\n"
+        f"{fonte}. A amostra usa até {_LIMITE_ANUNCIOS_COMPARATIVO} anúncios por empresa.\n\n"
+        + "\n".join(linhas)
+    )
+
+
 def _ads_empresa_tem_dados(cache: dict, nome_empresa: str) -> bool:
     entry = (cache or {}).get(nome_empresa) or {}
     return bool(entry.get("data"))
@@ -30225,9 +30253,10 @@ html, body {{ background: transparent; overflow: hidden; height: 100%; }}
                 st.rerun()
  
         if st.button("hdemp_comparativo", key=_k_comp_h):
+            _amostras_comparativo = _amostras_comparativo_ads(st.session_state.ads_cache)
             if gemini_model is None:
                 st.toast("Configure GEMINI_API_KEY nos secrets.", icon="⚠️")
-            elif not st.session_state.ads_cache:
+            elif not _amostras_comparativo:
                 st.toast("Busque os anúncios das empresas antes de gerar a análise comparativa.", icon="⚠️")
             else:
                 import datetime as _dt_ads_h
@@ -30235,9 +30264,9 @@ html, body {{ background: transparent; overflow: hidden; height: 100%; }}
                     f"Empresa: {empresa}\nAnúncios:\n" + "\n".join([
                         f"  - Anúncio {i}: Título={(ad.get('title') or ad.get('titulo') or '—')[:80]} | "
                         f"Copy={(ad.get('body') or ad.get('descricao') or '—')[:120]} | CTA={ad.get('cta') or '—'}"
-                        for i, ad in enumerate(ads[:8], 1)
+                        for i, ad in enumerate(ads, 1)
                     ])
-                    for empresa, ads in st.session_state.ads_cache.items()
+                    for empresa, ads in _amostras_comparativo.items()
                 ])
                 try:
                     with st.spinner("Gerando análise comparativa..."):
@@ -30266,9 +30295,9 @@ Use apenas os dados fornecidos para sustentar o diagnóstico. Não deduza desemp
                     st.session_state.ads_analises_salvas.append({
                         "titulo": f"Comparativo Geral — {_agora_usuario().strftime('%d/%m/%Y %H:%M')}",
                         "data": _agora_usuario().strftime("%d/%m/%Y %H:%M"),
-                        "relatorio": resp_h.text,
+                        "relatorio": resp_h.text + _fontes_comparativo_ads(_amostras_comparativo, "Meta Ads"),
                         "tipo": "comparativo_ads",
-                        "empresas": list(st.session_state.ads_cache.keys()),
+                        "empresas": list(_amostras_comparativo),
                     })
                     salvar_ads_analises()
                     st.toast("Análise comparativa gerada! Veja em Análise de IA.", icon="✅")
@@ -33238,9 +33267,10 @@ setTimeout(syncHeight, 200); setTimeout(syncHeight, 600); setTimeout(syncHeight,
         import re as _re_md
  
         if st.session_state.pop("ads_gerar_comparativo", False):
+            _amostras_comparativo = _amostras_comparativo_ads(st.session_state.ads_cache)
             if gemini_model is None:
                 st.toast("Configure GEMINI_API_KEY nos secrets.", icon="⚠️")
-            elif not st.session_state.ads_cache:
+            elif not _amostras_comparativo:
                 st.toast("Nenhum anúncio disponível para comparar.", icon="⚠️")
             else:
                 import datetime as _dt_ads
@@ -33248,9 +33278,9 @@ setTimeout(syncHeight, 200); setTimeout(syncHeight, 600); setTimeout(syncHeight,
                     f"Empresa: {empresa}\nAnúncios:\n" + "\n".join([
                         f"  - Anúncio {i}: Título={(ad.get('title') or ad.get('titulo') or '—')[:80]} | "
                         f"Copy={(ad.get('body') or ad.get('descricao') or '—')[:120]} | CTA={ad.get('cta') or '—'}"
-                        for i, ad in enumerate(ads[:8], 1)
+                        for i, ad in enumerate(ads, 1)
                     ])
-                    for empresa, ads in st.session_state.ads_cache.items()
+                    for empresa, ads in _amostras_comparativo.items()
                 ])
                 _ph_comp_ads = st.empty()
                 try:
@@ -33280,9 +33310,9 @@ Use apenas os dados fornecidos para sustentar o diagnóstico. Não deduza desemp
                     st.session_state.ads_analises_salvas.append({
                         "titulo": f"Comparativo Geral — {_agora_usuario().strftime('%d/%m/%Y %H:%M')}",
                         "data": _agora_usuario().strftime("%d/%m/%Y %H:%M"),
-                        "relatorio": resp.text,
+                        "relatorio": resp.text + _fontes_comparativo_ads(_amostras_comparativo, "Meta Ads"),
                         "tipo": "comparativo_ads",
-                        "empresas": list(st.session_state.ads_cache.keys()),
+                        "empresas": list(_amostras_comparativo),
                     })
                     salvar_ads_analises()
                     import time as _t_comp_ads; _t_comp_ads.sleep(1.0)
@@ -37573,18 +37603,19 @@ html, body {{ background: transparent; overflow: hidden; height: 100%; }}
                 st.rerun()
  
         if st.button("hdemp_comparativo", key=_k_comp_h):
+            _amostras_comparativo = _amostras_comparativo_ads(st.session_state.gads_cache)
             if gemini_model is None:
                 st.toast("Configure GEMINI_API_KEY nos secrets.", icon="⚠️")
-            elif not st.session_state.gads_cache:
+            elif not _amostras_comparativo:
                 st.toast("Busque os anúncios das empresas antes de gerar a análise comparativa.", icon="⚠️")
             else:
                 import datetime as _dt_gads_h
                 resumo_gads_h = "\n\n".join([
                     f"Empresa: {empresa}\nAnúncios:\n" + "\n".join([
-                        f"  - {ad.get('titulo','')}: {ad.get('descricao','')[:120]}"
-                        for ad in ads[:8]
+                        f"  - {ad.get('titulo') or ad.get('title') or '—'}: {(ad.get('descricao') or ad.get('body') or '')[:120]}"
+                        for ad in ads
                     ])
-                    for empresa, ads in st.session_state.gads_cache.items()
+                    for empresa, ads in _amostras_comparativo.items()
                 ])
                 try:
                     with st.spinner("Gerando análise comparativa..."):
@@ -37622,9 +37653,9 @@ Seja direto, objetivo e baseado nos dados fornecidos.
                     st.session_state.gads_analises_salvas.append({
                         "titulo": f"Comparativo Geral — {_agora_usuario().strftime('%d/%m/%Y %H:%M')}",
                         "data": _agora_usuario().strftime("%d/%m/%Y %H:%M"),
-                        "relatorio": resp_h.text,
+                        "relatorio": resp_h.text + _fontes_comparativo_ads(_amostras_comparativo, "Google Ads"),
                         "tipo": "comparativo_ads",
-                        "empresas": list(st.session_state.gads_cache.keys()),
+                        "empresas": list(_amostras_comparativo),
                     })
                     salvar_gads_analises()
                     st.toast("Análise comparativa gerada! Veja em Análise de IA.", icon="✅")
@@ -41581,18 +41612,19 @@ setTimeout(syncHeight, 200); setTimeout(syncHeight, 600); setTimeout(syncHeight,
         import re as _re_md
  
         if st.session_state.pop("gads_gerar_comparativo", False):
+            _amostras_comparativo = _amostras_comparativo_ads(st.session_state.gads_cache)
             if gemini_model is None:
                 st.toast("Configure GEMINI_API_KEY nos secrets.", icon="⚠️")
-            elif not st.session_state.gads_cache:
+            elif not _amostras_comparativo:
                 st.toast("Nenhum anúncio disponível para comparar.", icon="⚠️")
             else:
                 import datetime as _dt_ads
                 resumo_ads = "\n\n".join([
                     f"Empresa: {empresa}\nAnúncios:\n" + "\n".join([
-                        f"  - {ad.get('titulo','')}: {ad.get('descricao','')[:120]}"
-                        for ad in ads[:8]
+                        f"  - {ad.get('titulo') or ad.get('title') or '—'}: {(ad.get('descricao') or ad.get('body') or '')[:120]}"
+                        for ad in ads
                     ])
-                    for empresa, ads in st.session_state.gads_cache.items()
+                    for empresa, ads in _amostras_comparativo.items()
                 ])
                 _ph_comp_ads = st.empty()
                 try:
@@ -41631,9 +41663,9 @@ Seja direto, objetivo e baseado nos dados fornecidos.
                     st.session_state.gads_analises_salvas.append({
                         "titulo": f"Comparativo Geral — {_agora_usuario().strftime('%d/%m/%Y %H:%M')}",
                         "data": _agora_usuario().strftime("%d/%m/%Y %H:%M"),
-                        "relatorio": resp.text,
+                        "relatorio": resp.text + _fontes_comparativo_ads(_amostras_comparativo, "Google Ads"),
                         "tipo": "comparativo_ads",
-                        "empresas": list(st.session_state.gads_cache.keys()),
+                        "empresas": list(_amostras_comparativo),
                     })
                     salvar_gads_analises()
                     import time as _t_comp_ads; _t_comp_ads.sleep(1.0)

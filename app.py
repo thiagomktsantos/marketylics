@@ -257,6 +257,53 @@ def _amostra_ads_sem_midias_repetidas(anuncios):
     return amostra, {principal: ids for principal, ids in repetidos.items() if ids}
 
 
+def _normalizar_ordinais_soltos_ads(html, amostras, empresas, renderizar_id):
+    """Resolve ordinais só quando a posição aponta para um único anúncio possível."""
+    candidatos = {}
+    amostra_completa = bool(empresas) and all(empresa in amostras for empresa in empresas)
+    if amostra_completa:
+        for empresa in empresas:
+            for posicao, anuncio_id in enumerate(amostras[empresa], 1):
+                candidatos.setdefault(posicao, set()).add(anuncio_id)
+
+    html = re.sub(
+        r"<(strong|b|em)>(an[úu]ncios?)</\1>[ \t]+(#?[ \t]*\d{1,2})(?![\w-])",
+        r"<\1>\2 \3</\1>", html, flags=re.I,
+    )
+    html = re.sub(
+        r"(\*{1,2})(an[úu]ncios?)\1[ \t]+(#?[ \t]*\d{1,2})(?![\w-])",
+        r"\1\2 \3\1", html, flags=re.I,
+    )
+    segmentos = re.split(
+        r"(<(?:button|a)\b[^>]*>.*?</(?:button|a)>|<[^>]+>)", html, flags=re.S | re.I,
+    )
+    ordinal = re.compile(
+        r"\ban[úu]ncios?[ \t]+(?:(?:n[º°.]+|n[úu]mero)[ \t]*)?#?[ \t]*(\d{1,2}(?:[ \t]*(?:,|e)[ \t]*#?[ \t]*\d{1,2})*)(?![\w-])",
+        re.I,
+    )
+
+    def trocar(referencia):
+        rotulos = []
+        for valor in re.findall(r"\d+", referencia[1]):
+            ids = candidatos.get(int(valor), set())
+            anuncio_id = next(iter(ids)) if len(ids) == 1 else ""
+            rotulos.append(renderizar_id(anuncio_id) if anuncio_id else "anúncio sem ID confirmado")
+        return ", ".join(rotulos[:-1]) + (" e " if len(rotulos) > 1 else "") + rotulos[-1]
+
+    for indice in range(0, len(segmentos), 2):
+        segmentos[indice] = ordinal.sub(trocar, segmentos[indice])
+    return "".join(segmentos)
+
+
+def _texto_exportavel_analise_ads(registro):
+    texto = registro.get("relatorio") or ""
+    empresas = registro.get("empresas") or [registro.get("empresa")]
+    amostras = registro.get("amostra_ad_ids_por_empresa") or {}
+    if registro.get("tipo") != "comparativo_ads":
+        amostras = {empresas[0]: registro.get("amostra_ad_ids") or []}
+    return _normalizar_ordinais_soltos_ads(texto, amostras, empresas, lambda aid: f"ID {aid}")
+
+
 def _rotulo_anuncio_analise(anuncio):
     anuncio_id = str(anuncio.get("id") or "").strip()
     return f"Anúncio ID {anuncio_id}" if anuncio_id else "Anúncio sem ID registrado"
@@ -393,7 +440,7 @@ ou prova usada para sustentá-la e o padrão de formato ou CTA. Aponte uma lacun
 
 ### Evidências
 Use uma evidência por empresa com material suficiente. Formato: **Empresa (Anúncio ID IDENTIFICADOR)** seguido de
-um trecho real e da explicação do que aquele trecho sustenta. Use o ID exato do anúncio em cada citação, sem enumerar os anúncios. Se o ID não foi registrado, cite apenas a empresa.
+um trecho real e da explicação do que aquele trecho sustenta. Use o ID exato do anúncio em todas as seções, inclusive Motivação, Controle e Variação. Evite referências por posição na amostra. Se o ID não foi registrado, cite apenas a empresa.
 Quando o dado vier de áudio ou legenda, diga qual foi a fonte.
 
 ### Oportunidades para minha empresa
@@ -34226,7 +34273,7 @@ setTimeout(syncHeightTabs, 800);
                 def formatar_comparativo(content):
                     nomes = {html_module.escape(str(nome)).casefold(): nome for nome in empresas if nome}
                     if not nomes:
-                        return content
+                        return _normalizar_ordinais_soltos_ads(content, {}, [], str)
                     marcas = "|".join(_r2.escape(nome) for nome in sorted(nomes, key=len, reverse=True))
                     nome_re = _r2.compile(rf"(?<!\w)({marcas})(?!\w)", _r2.I)
                     refs = _r2.compile(
@@ -34326,6 +34373,10 @@ setTimeout(syncHeightTabs, 800);
                                 vincular_id_direto, segmentos[i], flags=_r2.I,
                             )
                         content = "".join(segmentos)
+                    content = _normalizar_ordinais_soltos_ads(
+                        content, amostras, empresas,
+                        lambda aid: botao_id(aid, por_id.get(aid) or {}, f"ID {aid}"),
+                    )
                     content = _r2.sub(rf"<em>({marcas})</em>", r"\1", content, flags=_r2.I)
                     partes = _r2.split(r"(<[^>]+>)", content)
                     for i in range(0, len(partes), 2):
@@ -34353,7 +34404,10 @@ setTimeout(syncHeightTabs, 800);
                     fragments = _r2.split(r'(<[^>]+>)', content)
                     for i in range(0, len(fragments), 2):
                         fragments[i] = referencia.sub(formatar, fragments[i])
-                    return ''.join(fragments)
+                    return _normalizar_ordinais_soltos_ads(
+                        "".join(fragments), {empresa: amostra}, [empresa],
+                        lambda aid: botao_id(aid, por_id.get(aid) or {}, f"ID {aid}"),
+                    )
 
                 def render_test(title, content):
                     content = _r2.sub(r'<(p|li)><em>(Exemplo:?)</em>', r'<\1 class="meta-test-example"><strong>\2</strong>', content, flags=_r2.I)
@@ -34662,7 +34716,7 @@ setTimeout(syncHeightTabs, 800);
 
         relatorios_ads      = {str(i): _md_to_html_ads(a.get("relatorio",""), a, st.session_state.get("ads_cache")) for i, a in enumerate(analises_ads)}
         relatorios_ads_json = _json_analises.dumps(relatorios_ads, ensure_ascii=False)
-        relatorios_raw_ads  = {str(i): a.get("relatorio","") for i, a in enumerate(analises_ads)}
+        relatorios_raw_ads  = {str(i): _texto_exportavel_analise_ads(a) for i, a in enumerate(analises_ads)}
         relatorios_raw_json = _json_analises.dumps(relatorios_raw_ads, ensure_ascii=False)
  
         if lista_ads_ativa:
@@ -42684,10 +42738,7 @@ setTimeout(syncHeightTabs, 800);
                     anuncios = entrada.get("data") if isinstance(entrada, dict) else entrada
                     por_id.update({str(ad.get("id") or ""): ad for ad in anuncios or [] if isinstance(ad, dict)})
 
-                def vincular_id(match):
-                    aid = match[1]
-                    if aid not in ids:
-                        return match[0]
+                def renderizar_id(aid):
                     url = str((por_id.get(aid) or {}).get("snapshot_url") or "")
                     label = f"ID {escape(aid)}"
                     if not url.startswith("https://adstransparency.google.com/"):
@@ -42704,14 +42755,21 @@ setTimeout(syncHeightTabs, 800);
                 for i in range(0, len(partes), 2):
                     partes[i] = _re.sub(
                         r"\b(?:an[úu]ncio\s+ID\s*[:#]?\s*|ID\s*[:#]?\s*)([A-Z0-9_-]+)(?![\w-])",
-                        vincular_id, partes[i], flags=_re.I,
+                        lambda m: renderizar_id(m[1]) if m[1] in ids else m[0],
+                        partes[i], flags=_re.I,
                     )
                 html = "".join(partes)
+                amostras = registro.get("amostra_ad_ids_por_empresa") or {}
+                if registro.get("tipo") != "comparativo_ads":
+                    amostras = {empresas[0]: registro.get("amostra_ad_ids") or []}
+                html = _normalizar_ordinais_soltos_ads(html, amostras, empresas, renderizar_id)
+            else:
+                html = _normalizar_ordinais_soltos_ads(html, {}, [], str)
             return _contexto_visual_empresas_relatorio(analise, _minha_empresa_analises()) + html + rodape_fontes
  
         relatorios_ads      = {str(i): _md_to_html_ads(a.get("relatorio",""), a) for i, a in enumerate(analises_ads)}
         relatorios_gads_json = _json_analises.dumps(relatorios_ads, ensure_ascii=False)
-        relatorios_raw_ads  = {str(i): a.get("relatorio","") for i, a in enumerate(analises_ads)}
+        relatorios_raw_ads  = {str(i): _texto_exportavel_analise_ads(a) for i, a in enumerate(analises_ads)}
         relatorios_raw_json = _json_analises.dumps(relatorios_raw_ads, ensure_ascii=False)
  
         if lista_gads_ativa:

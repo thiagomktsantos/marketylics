@@ -15268,17 +15268,23 @@ def salvar_ads_analises():
     except Exception as e:
         st.toast(f"Erro ao salvar análises de ads: {e}", icon="⚠️")
 
-def _contagens_amostra_gads(amostra):
-    contagens = {"total": len(amostra), "imagens": 0, "videos": 0, "carrosseis": 0, "textos": 0}
+def _formato_contagem_gads(anuncio):
+    formato = str(anuncio.get("formato") or "").casefold()
+    for termos, chave in (
+        (("carrossel", "carousel"), "carrosseis"), (("vídeo", "video"), "videos"),
+        (("gráfico", "grafico", "imagem", "image"), "imagens"), (("texto", "text"), "textos"),
+    ):
+        if any(termo in formato for termo in termos):
+            return chave
+    return "outros"
+
+
+def _contagens_amostra_gads(amostra, repeticoes=None):
+    contagens = dict.fromkeys(("total", "imagens", "videos", "carrosseis", "textos", "outros"), 0)
     for anuncio in amostra:
-        formato = str(anuncio.get("formato") or "").casefold()
-        for termos, chave in (
-            (("carrossel", "carousel"), "carrosseis"), (("vídeo", "video"), "videos"),
-            (("gráfico", "grafico", "imagem", "image"), "imagens"), (("texto", "text"), "textos"),
-        ):
-            if any(termo in formato for termo in termos):
-                contagens[chave] += 1
-                break
+        quantidade = 1 + len((repeticoes or {}).get(str(anuncio.get("id") or "")) or [])
+        contagens["total"] += quantidade
+        contagens[_formato_contagem_gads(anuncio)] += quantidade
     return contagens
 
 
@@ -40019,7 +40025,11 @@ Abaixo estão as imagens reais dos criativos e o Closed Caption dos vídeos (qua
                             "tipo": "anuncio_completo",
                             "referencias_por_id": True,
                             "amostra_ad_ids": [str(ad.get("id") or "") for ad in amostra_gads],
-                            "contagens_amostra": _contagens_amostra_gads(amostra_gads),
+                            "contagens_amostra": _contagens_amostra_gads(amostra_gads, repeticoes_gads),
+                            "amostra_midias_repetidas": {
+                                str(ad["id"]): repeticoes_gads[str(ad["id"])]
+                                for ad in amostra_gads if str(ad.get("id") or "") in repeticoes_gads
+                            },
                             "empresa": nome,
                         })
                         salvar_gads_analises()
@@ -40075,7 +40085,10 @@ Evidências disponíveis na amostra:
 Repetições por criativo da amostra: {_resumo_repeticoes_ads(amostra_gads, repeticoes_gads)}.
 Ao citar um anúncio, use seu ID real no formato Anúncio ID IDENTIFICADOR, sem numerar a amostra.
 Use a frequência como indício de distribuição. Ela não comprova desempenho.
-Fundamente as conclusões nas evidências fornecidas e indique lacunas. Não invente métricas ou estimativas.
+Fundamente as conclusões nas evidências fornecidas e indique lacunas da coleta. Separe observações de propostas de teste.
+Restrinja as ações a Google Ads. Não deduza investimento, alcance, desempenho, configuração ou escala pela quantidade de criativos, pela ausência de repetição ou por dados que faltam.
+Quando faltarem dados de investimento e alcance, declare a limitação sem estimar valores e sem pressupor uma faixa de orçamento.
+Use um item de lista por ponto, com o título em negrito seguido da descrição na mesma linha. Mantenha detalhes subordinados em subitens indentados.
 
 ---
 ### 🎯 Estratégia de Mídia
@@ -40109,7 +40122,11 @@ Fundamente as conclusões nas evidências fornecidas e indique lacunas. Não inv
                             "tipo": "estrategia",
                             "referencias_por_id": True,
                             "amostra_ad_ids": [str(ad.get("id") or "") for ad in anuncios_com_evidencia],
-                            "contagens_amostra": _contagens_amostra_gads(anuncios_com_evidencia),
+                            "contagens_amostra": _contagens_amostra_gads(anuncios_com_evidencia, repeticoes_gads),
+                            "amostra_midias_repetidas": {
+                                str(ad["id"]): repeticoes_gads[str(ad["id"])]
+                                for ad in anuncios_com_evidencia if str(ad.get("id") or "") in repeticoes_gads
+                            },
                             "empresa": nome,
                         })
                         salvar_gads_analises()
@@ -42940,6 +42957,22 @@ setTimeout(syncHeightTabs, 800);
 .gads-message-section > :is(ul, ol) > li { margin:0 0 10px; padding:12px 16px; border:1px solid #dbe7f3; border-radius:10px; background:#f7faff; }
 .gads-message-section > :is(ul, ol) > li::before { content:none; }
 .gads-message-section li :is(ul, ol) { margin:6px 0 0 20px; }
+.meta-sample-list { margin:12px 0; padding:10px 14px; border:1px solid #dce6ef; border-radius:10px; background:#f8fafc; color:#173653; }
+.meta-sample-list summary { cursor:pointer; font-weight:700; } .meta-sample-list ul { margin:8px 0 0; padding-left:20px; }
+.meta-sample-list li { padding:8px 10px; overflow-wrap:anywhere; } .meta-sample-list small { display:block; color:#475569; }
+.meta-sample-explainer { margin-top:10px; padding:10px 12px; border-left:4px solid #3b82f6; border-radius:6px; background:#eaf3ff; color:#1e3a5f; line-height:1.5; }
+.meta-sample-duplicates { margin-top:7px; padding:7px 9px; border-radius:6px; background:#fff4e5; color:#754c12 !important; line-height:1.5; }
+.meta-sample-list li + li { border-top:1px solid #dce6ef; }
+.meta-sample-list.is-linked { margin-top:0; } .meta-sample-list.is-linked > summary { display:none; } .meta-sample-list.is-linked:not([open]) { display:none; }
+.meta-analysis-total button { flex:0 0 30px; width:30px; height:30px; margin-left:auto; padding:6px; display:grid; place-items:center; border:1px solid #dce6ef; border-radius:7px; background:#fff; color:#245b91; cursor:pointer; }
+.meta-analysis-total button svg { width:14px; height:14px; transition:transform .15s; } .meta-analysis-total button[aria-expanded="true"] svg { transform:rotate(180deg); }
+.meta-analysis-total button:hover { background:#eff6ff; }
+.meta-sample-groups { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr)); gap:12px; margin-top:8px; }
+.meta-sample-group { border:1px solid #dce6ef; border-radius:8px; background:#fff; min-width:0; }
+.meta-sample-group h5 { margin:0; padding:8px 10px; background:#edf4fb; border-bottom:1px solid #dce6ef; font-size:13px; }
+.meta-sample-group h5 span { margin-left:4px; color:#526b84; } .meta-sample-group ul { list-style:none; margin:0; padding:0; } .meta-sample-group li { padding:6px 10px; }
+.meta-sample-group li:hover { background:#f6faff; }
+.analysis-kpi.meta-analysis-total { background:#e0edf9; }
 .gads-ad-citation { display:inline-flex; vertical-align:middle; align-items:center; gap:2px; padding:1px 4px; border:0; border-radius:4px; background:transparent; color:#245b91; font:inherit; font-weight:700; white-space:nowrap; text-decoration:none; }
 .gads-ad-citation > .gads-ad-citation-icon { display:grid; place-items:center; flex:0 0 14px; width:14px; height:14px; margin:0; }
 .gads-ad-citation > .gads-ad-citation-icon > svg { display:block; width:14px; height:14px; margin:0; color:inherit; }
@@ -42948,7 +42981,7 @@ setTimeout(syncHeightTabs, 800);
 .gads-ad-preview-id { margin:-10px -10px 8px; padding:7px 10px; border-radius:9px 9px 0 0; background:#e9edf1; color:#334155; font-weight:700; }
 .gads-ad-preview { position:fixed; inset:auto; margin:0; width:min(260px,calc(100vw - 16px)); box-sizing:border-box; padding:10px; border:1px solid #ccdeee; border-radius:10px; background:white; color:#173653; box-shadow:0 8px 24px #17365330; font:13px/1.4 DM Sans,sans-serif; pointer-events:none; }
 .gads-ad-preview img { display:block; width:100%; max-height:230px; object-fit:contain; margin-bottom:7px; }
-</style>""" if "gads-ad-citation" in html or "test-priorities" in html or "gads-message-section" in html else ""
+</style>""" if "gads-ad-citation" in html or "test-priorities" in html or "gads-message-section" in html or registro.get("amostra_ad_ids") else ""
             contagens = registro.get("contagens_amostra")
             if contagens is None and registro.get("tipo") in ("estrategia", "anuncio_completo"):
                 ids = {str(aid) for aid in registro.get("amostra_ad_ids") or [] if aid}
@@ -42957,10 +42990,44 @@ setTimeout(syncHeightTabs, 800);
                     contagens = (_contagens_amostra_gads(anuncios_salvos)
                                  if len(anuncios_salvos) == len(ids) else {"total": len(ids)})
             amostra_html = ""
+            lista_amostra = ""
+            if contagens and registro.get("amostra_ad_ids") and registro.get("referencias_por_id"):
+                grupos = {"imagens": [], "videos": [], "carrosseis": [], "textos": [], "outros": []}
+                for aid in dict.fromkeys(str(a) for a in registro["amostra_ad_ids"] if a):
+                    anuncio = por_id.get(aid) or {}
+                    repetidos = (registro.get("amostra_midias_repetidas") or {}).get(aid, [])
+                    nota_repetidos = (
+                        '<small>Mídia repetida (não reanalisada): '
+                        + ", ".join(renderizar_id(str(item)) for item in repetidos) + '</small>'
+                        if repetidos else ""
+                    )
+                    grupos[_formato_contagem_gads(anuncio)].append(
+                        f'<li>{renderizar_id(aid)}{nota_repetidos}</li>'
+                    )
+                rotulos = {"imagens": "Imagens", "videos": "Vídeos", "carrosseis": "Carrosséis",
+                           "textos": "Texto", "outros": "Outros formatos"}
+                grupos_html = "".join(
+                    f'<section class="meta-sample-group"><h5>{rotulos[chave]}</h5><ul>{"".join(itens)}</ul></section>'
+                    for chave, itens in grupos.items() if itens
+                )
+                if grupos_html:
+                    lista_amostra = '<details class="meta-sample-list"><summary>Anúncios analisados</summary>' + grupos_html + '</details>'
+
             if contagens:
                 counts_json = escape(_json_analises.dumps(contagens), quote=True)
                 amostra_html = f'<span class="gads-amostra-contagens" data-counts="{counts_json}" hidden></span>'
-            return amostra_html + estilos_citacoes + _contexto_visual_empresas_relatorio(analise, _minha_empresa_analises()) + html + rodape_fontes
+            estilo_introducao = """<style>
+:is([id^="rr_"], #smb_ads) > p:has(~ .sec-card):not(.sec-card ~ p) {
+    margin:0 0 12px; line-height:1.75;
+}
+:is([id^="rr_"], #smb_ads) > p:has(~ .sec-card):not(.sec-card ~ p, p + p) {
+    margin-top:18px;
+}
+:is([id^="rr_"], #smb_ads) > p:has(+ .sec-card):not(.sec-card ~ p) {
+    margin-bottom:22px;
+}
+</style>"""
+            return estilo_introducao + amostra_html + lista_amostra + estilos_citacoes + _contexto_visual_empresas_relatorio(analise, _minha_empresa_analises()) + html + rodape_fontes
  
         relatorios_ads      = {str(i): _md_to_html_ads(a.get("relatorio",""), a) for i, a in enumerate(analises_ads)}
         relatorios_gads_json = _json_analises.dumps(relatorios_ads, ensure_ascii=False)
@@ -43176,6 +43243,9 @@ body { padding-bottom:8px; }
 .analysis-kpi:nth-child(4) .analysis-kpi-icon { color:#ea580c; background:#ffedd5; }
 .analysis-kpi-value { color:#0f2742; font-size:clamp(20px,1vw,26px); line-height:1; font-weight:800; }
 .analysis-kpi-label { color:#64748b; font-size:clamp(10px,.48vw,12px); font-weight:800; text-transform:uppercase; letter-spacing:.45px; margin-top:1px; }
+.ebook-card-text :is(ul,ol) { margin:8px 0 0; padding-left:20px; }
+.sec-content .ebook-card-text :is(ul,ol) > li { padding:0; border:0; background:none; box-shadow:none; margin:4px 0; list-style:revert; }
+.sec-content .ebook-card-text :is(ul,ol) > li::before { content:none; }
 .card-row hr, .sec-content > hr { display:none !important; }
 .ebook-grid {
     display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,520px),1fr));
@@ -43422,13 +43492,30 @@ function enhanceAdsReport(root) {{
             ['play', stats.videos ?? '—', 'Vídeos'], ['layers', stats.carrosseis ?? '—', 'Carrosséis']
         ];
         if (stats.textos > 0) metrics.push(['message', stats.textos, 'Texto']);
-        var kpis = document.createElement('div');
+        var sampleList = root.querySelector('.meta-sample-list');
+        var kpis = root.ownerDocument.createElement('div');
         kpis.className = 'analysis-kpis';
-        kpis.innerHTML = metrics.map(function(m) {{
-            return '<div class="analysis-kpi"><div class="analysis-kpi-icon">' + reportIcon(m[0]) + '</div>'
+        kpis.innerHTML = metrics.map(function(m, index) {{
+            return '<div class="analysis-kpi' + (index === 0 ? ' meta-analysis-total' : '') + '"><div class="analysis-kpi-icon">' + reportIcon(m[0]) + '</div>'
                 + '<div><div class="analysis-kpi-value">' + m[1] + '</div><div class="analysis-kpi-label">' + m[2] + '</div></div></div>';
         }}).join('');
         counts.replaceWith(kpis);
+        if (sampleList) {{
+            kpis.after(sampleList);
+            sampleList.classList.add('is-linked');
+            var toggle = root.ownerDocument.createElement('button');
+            toggle.type = 'button';
+            toggle.setAttribute('aria-expanded', 'false');
+            toggle.setAttribute('aria-label', 'Mostrar anúncios analisados');
+            toggle.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
+            kpis.querySelector('.meta-analysis-total').appendChild(toggle);
+            toggle.addEventListener('click', function() {{
+                sampleList.open = !sampleList.open;
+                toggle.setAttribute('aria-expanded', String(sampleList.open));
+                toggle.setAttribute('aria-label', (sampleList.open ? 'Ocultar' : 'Mostrar') + ' anúncios analisados');
+                if (root.ownerDocument === document) setTimeout(syncH, 0);
+            }});
+        }}
     }}
     var firstParagraph = Array.from(root.children).find(function(el) {{ return el.tagName === 'P'; }});
     if (firstParagraph) {{
@@ -43444,6 +43531,12 @@ function enhanceAdsReport(root) {{
     }}
     root.querySelectorAll('hr').forEach(function(hr) {{ hr.remove(); }});
     root.querySelectorAll('.sec-content:not(.test-priorities):not(.gads-message-section)').forEach(function(section) {{
+        if (ACTIVE_TYPE === 'estrategia') {{
+            section.querySelectorAll('ul > ul, ul > ol, ol > ul, ol > ol').forEach(function(list) {{
+                var parentItem = list.previousElementSibling;
+                if (parentItem && parentItem.tagName === 'LI') parentItem.appendChild(list);
+            }});
+        }}
         var allItems = Array.from(section.querySelectorAll('li'));
         var items = ACTIVE_TYPE === 'estrategia'
             ? allItems.filter(function(li) {{ return !li.parentElement.closest('li'); }})
@@ -43454,24 +43547,17 @@ function enhanceAdsReport(root) {{
         var seen = new Set();
         items.forEach(function(li, index) {{
             var clone = li.cloneNode(true);
-            var nestedDetails = [];
-            if (ACTIVE_TYPE === 'estrategia') {{
-                Array.from(clone.querySelectorAll('li')).forEach(function(child) {{
-                    var childClone = child.cloneNode(true);
-                    childClone.querySelectorAll('ul,ol').forEach(function(n) {{ n.remove(); }});
-                    var childStrong = childClone.querySelector('strong');
-                    var childTitle = childStrong ? (childStrong.textContent || '').replace(/:\s*$/, '').trim() : '';
-                    if (childStrong) childStrong.remove();
-                    var childBody = (childClone.textContent || '').replace(/^\s*:\s*/, '').replace(/\s+/g, ' ').trim();
-                    if (childTitle || childBody) nestedDetails.push((childTitle ? childTitle + ': ' : '') + childBody);
-                }});
-            }}
+            var detalhes = ACTIVE_TYPE === 'estrategia' ? Array.from(clone.querySelectorAll('ul,ol'))
+                .filter(function(list) {{ return !list.parentElement.closest('ul,ol'); }}) : [];
             clone.querySelectorAll('ul,ol').forEach(function(nested) {{ nested.remove(); }});
-            var strong = clone.querySelector('strong');
-            var title = strong ? (strong.textContent || '').replace(/:\s*$/, '').trim() : ('Destaque ' + (index + 1));
+            var strong = ACTIVE_TYPE === 'estrategia'
+                ? clone.querySelector(':scope > strong:first-child, :scope > p:first-child > strong:first-child')
+                : clone.querySelector('strong');
+            var title = strong ? (strong.textContent || '').replace(/:\s*$/, '').trim() : (ACTIVE_TYPE === 'estrategia' ? '' : 'Destaque ' + (index + 1));
             var temCitacao = !!clone.querySelector('.gads-ad-citation');
+            var preserveHtml = ACTIVE_TYPE === 'estrategia' || temCitacao;
             if (strong) strong.remove();
-            if (temCitacao) {{
+            if (preserveHtml) {{
                 var textNodes = clone.ownerDocument.createTreeWalker(clone, NodeFilter.SHOW_TEXT);
                 while (textNodes.nextNode()) {{
                     var firstText = textNodes.currentNode;
@@ -43481,13 +43567,29 @@ function enhanceAdsReport(root) {{
                 }}
             }}
             var body = (clone.textContent || '').replace(/^\s*:\s*/, '').replace(/\s+/g, ' ').trim();
-            if (nestedDetails.length) body += (body ? ' • ' : '') + nestedDetails.join(' • ');
-            if (!body && !title) return;
-            var signature = (title + '|' + body).toLowerCase();
+            if (ACTIVE_TYPE === 'estrategia' && !strong && grid.lastElementChild) {{
+                var anterior = grid.lastElementChild.querySelector('.ebook-card-text');
+                if (!anterior.textContent.trim() && !anterior.querySelector('ul,ol')) {{
+                    anterior.append(...clone.childNodes, ...detalhes);
+                    return;
+                }}
+            }}
+            if (!body && !detalhes.length && (ACTIVE_TYPE === 'estrategia' && !strong)) return;
+            var signature = (title + '|' + body + '|' + detalhes.map(function(list) {{ return list.textContent; }}).join('|')).toLowerCase();
             if (seen.has(signature)) return;
             seen.add(signature);
             var lowered = (title + ' ' + body).toLowerCase();
             var type = 'visual', icon = 'image', kicker = 'Destaque visual';
+            if (ACTIVE_TYPE === 'estrategia') {{
+                var sectionTitle = section.closest('.sec-card').querySelector('.sec-title').textContent.toLowerCase();
+                type = 'mix'; icon = 'chart'; kicker = 'Análise estratégica';
+                if (/copy|mensagem/.test(sectionTitle)) {{ icon = 'message'; kicker = 'Copy e mensagem'; }}
+                else if (/formatos/.test(sectionTitle)) {{ icon = 'layers'; kicker = 'Formatos'; }}
+                else if (/investimento|alcance/.test(sectionTitle)) {{ icon = 'reach'; kicker = 'Veiculação e alcance'; }}
+                else if (/aten[cç][aã]o/.test(sectionTitle)) {{ type = 'opportunity'; icon = 'alert'; kicker = 'Ponto de atenção'; }}
+                else if (/oportunidades/.test(sectionTitle)) {{ type = 'opportunity'; icon = 'target'; kicker = 'Ação proposta'; }}
+            }}
+
             if (/segmenta[cç][aã]o por evento|hyper-targeting/.test(lowered)) {{ type='event'; icon='users'; kicker='Segmentação de audiência'; }}
             else if (/^solu[cç][aã]o de problema|identifica[cç][aã]o da dor/.test(title.toLowerCase())) {{ type='opportunity'; icon='target'; kicker='Dor do público'; }}
             else if (/conscientiza[cç][aã]o e explica[cç][aã]o|educar o p[úu]blico/.test(lowered)) {{ type='mix'; icon='book'; kicker='Educação de mercado'; }}
@@ -43538,78 +43640,16 @@ function enhanceAdsReport(root) {{
                 + '<div class="ebook-card-kicker">' + kicker + '</div></div>'
                 + '<div class="ebook-card-copy"><div class="ebook-card-title"></div><div class="ebook-card-text"></div></div>';
             card.querySelector('.ebook-card-title').textContent = title;
+            if (!title) card.querySelector('.ebook-card-title').hidden = true;
             card.querySelector('.ebook-card-text').textContent = body;
-            if (temCitacao) {{
+            if (preserveHtml) {{
                 if (strong && strong.querySelector('.gads-ad-citation'))
                     card.querySelector('.ebook-card-title').replaceChildren(...strong.childNodes);
-                if (clone.querySelector('.gads-ad-citation'))
-                    card.querySelector('.ebook-card-text').replaceChildren(...clone.childNodes);
+                if (ACTIVE_TYPE === 'estrategia' || clone.querySelector('.gads-ad-citation'))
+                    card.querySelector('.ebook-card-text').replaceChildren(...clone.childNodes, ...detalhes);
             }}
             grid.appendChild(card);
         }});
-        if (ACTIVE_TYPE === 'estrategia') {{
-            var strategyCards = Array.from(grid.querySelectorAll('.ebook-card'));
-            var formatTopicCard = null;
-            strategyCards.forEach(function(topicCard) {{
-                if (!topicCard.parentNode) return;
-                var topicTitle = (topicCard.querySelector('.ebook-card-title') || {{textContent:''}}).textContent.trim();
-                if (/^(?:v[íi]deos?|imagens?|carross[ée]is?|din[aâ]micos?)\s*(?:\(|$)/i.test(topicTitle)) {{
-                    formatTopicCard = topicCard;
-                    return;
-                }}
-                if (formatTopicCard && /^(?:pontos? fortes?|oportunidade|observa[cç][aã]o|ponto de aten[cç][aã]o)$/i.test(topicTitle)) {{
-                    var topicDetails = formatTopicCard.querySelector('.ebook-card-subitems');
-                    if (!topicDetails) {{
-                        topicDetails = document.createElement('div');
-                        topicDetails.className = 'ebook-card-subitems';
-                        formatTopicCard.querySelector('.ebook-card-copy').appendChild(topicDetails);
-                    }}
-                    var topicDetail = document.createElement('div');
-                    topicDetail.className = 'ebook-card-subitem';
-                    topicDetail.innerHTML = '<span class="ebook-card-subitem-title"></span><span class="ebook-card-subitem-text"></span>';
-                    topicDetail.querySelector('.ebook-card-subitem-title').textContent = topicTitle;
-                    topicDetail.querySelector('.ebook-card-subitem-text').textContent = (topicCard.querySelector('.ebook-card-text') || {{textContent:''}}).textContent.trim();
-                    topicDetails.appendChild(topicDetail);
-                    topicCard.remove();
-                    return;
-                }}
-                formatTopicCard = null;
-            }});
-            strategyCards = Array.from(grid.querySelectorAll('.ebook-card'));
-            for (var cardIndex = 0; cardIndex < strategyCards.length; cardIndex++) {{
-                var leadCard = strategyCards[cardIndex];
-                if (!leadCard || !leadCard.parentNode) continue;
-                var leadKicker = (leadCard.querySelector('.ebook-card-kicker') || {{textContent:''}}).textContent.trim();
-                var group = [leadCard];
-                var nextIndex = cardIndex + 1;
-                while (nextIndex < strategyCards.length) {{
-                    var nextCard = strategyCards[nextIndex];
-                    var nextKicker = (nextCard.querySelector('.ebook-card-kicker') || {{textContent:''}}).textContent.trim();
-                    if (nextKicker !== leadKicker) break;
-                    group.push(nextCard);
-                    nextIndex++;
-                }}
-                if (group.length > 1) {{
-                    var leadText = (leadCard.querySelector('.ebook-card-text') || {{textContent:''}}).textContent.trim();
-                    var details = document.createElement('div');
-                    details.className = 'ebook-card-subitems';
-                    group.slice(1).forEach(function(detailCard) {{
-                        var detailTitle = (detailCard.querySelector('.ebook-card-title') || {{textContent:''}}).textContent.trim();
-                        var detailText = (detailCard.querySelector('.ebook-card-text') || {{textContent:''}}).textContent.trim();
-                        var detail = document.createElement('div');
-                        detail.className = 'ebook-card-subitem';
-                        detail.innerHTML = '<span class="ebook-card-subitem-title"></span><span class="ebook-card-subitem-text"></span>';
-                        detail.querySelector('.ebook-card-subitem-title').textContent = detailTitle;
-                        detail.querySelector('.ebook-card-subitem-text').textContent = detailText;
-                        details.appendChild(detail);
-                        detailCard.remove();
-                    }});
-                    if (!leadText) leadCard.querySelector('.ebook-card-text').remove();
-                    leadCard.querySelector('.ebook-card-copy').appendChild(details);
-                }}
-                cardIndex = nextIndex - 1;
-            }}
-        }}
         section.querySelectorAll('ul,ol').forEach(function(list) {{ list.remove(); }});
         if (grid.children.length) section.appendChild(grid);
     }});

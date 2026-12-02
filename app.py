@@ -494,7 +494,7 @@ def _contexto_visual_empresas_relatorio(registro, minha_empresa):
     from html import escape
 
     empresas = _empresas_no_relatorio(registro or {}, minha_empresa)
-    if not empresas:
+    if len(empresas) < 2:
         return ""
     itens = []
     for nome in empresas:
@@ -42798,13 +42798,20 @@ setTimeout(syncHeightTabs, 800);
                     icon_color = title_color
                     if hdr_txt_clean.casefold() == "leitura por empresa":
                         icon_svg, icon_bg, icon_color = _SVG_LEITURA_EMPRESAS, "#ede3fb", "#6c37a9"
+                    mensagens = hdr_txt_clean.casefold().rstrip(":") == "tom de voz e principais mensagens"
+                    if mensagens:
+                        conteudo = _r2.sub(
+                            r'(<li\b[^>]*>(?:(?!</?li\b).)*)(</li>)(\s*<(ul|ol)>\s*.*?</\4>)',
+                            r'\1\3\2',
+                            conteudo, flags=_r2.S,
+                        )
                     caixa = (
                         f'<div class="sec-card{" meta-report-section" if priority else ""}">' 
                         f'  <div class="sec-icon-wrap" style="background:{icon_bg};color:{icon_color};">{icon_svg}</div>'
                         f'  <div class="sec-body">'
                         f'    <div class="sec-title" style="color:{title_color};">{hdr_txt_clean.upper()}</div>'
                         f'    <div class="sec-divider" style="background:{title_color}33;"></div>'
-                        f'    <div class="sec-content{" test-priorities" if priority else ""}">{conteudo}</div>'
+                        f'    <div class="sec-content{" test-priorities" if priority else " gads-message-section" if mensagens else ""}">{conteudo}</div>'
                         f'  </div>'
                         f'</div>'
                     )
@@ -42898,6 +42905,10 @@ setTimeout(syncHeightTabs, 800);
 .meta-report-section .meta-test-fields :is(li,p).meta-test-example > strong:has(> .meta-field-icon) { display:flex; align-items:center; gap:6px; padding:0; margin:0 0 4px; background:none; }
 .meta-report-section .meta-test-fields .meta-test-example > strong > .meta-field-icon { width:18px !important; height:18px !important; margin:0 !important; background:none; }
 .meta-report-section .meta-test-fields .meta-test-example .meta-field-icon svg { width:16px; height:16px; }
+.gads-message-section > :is(ul, ol) { padding:0; margin:0; list-style:none; }
+.gads-message-section > :is(ul, ol) > li { margin:0 0 10px; padding:12px 16px; border:1px solid #dbe7f3; border-radius:10px; background:#f7faff; }
+.gads-message-section > :is(ul, ol) > li::before { content:none; }
+.gads-message-section li :is(ul, ol) { margin:6px 0 0 20px; }
 .gads-ad-citation { display:inline-flex; vertical-align:middle; align-items:center; gap:2px; padding:1px 4px; border:0; border-radius:4px; background:transparent; color:#245b91; font:inherit; font-weight:700; white-space:nowrap; text-decoration:none; }
 .gads-ad-citation > .gads-ad-citation-icon { display:grid; place-items:center; flex:0 0 14px; width:14px; height:14px; margin:0; }
 .gads-ad-citation > .gads-ad-citation-icon > svg { display:block; width:14px; height:14px; margin:0; color:inherit; }
@@ -42906,7 +42917,7 @@ setTimeout(syncHeightTabs, 800);
 .gads-ad-preview-id { margin:-10px -10px 8px; padding:7px 10px; border-radius:9px 9px 0 0; background:#e9edf1; color:#334155; font-weight:700; }
 .gads-ad-preview { position:fixed; inset:auto; margin:0; width:min(260px,calc(100vw - 16px)); box-sizing:border-box; padding:10px; border:1px solid #ccdeee; border-radius:10px; background:white; color:#173653; box-shadow:0 8px 24px #17365330; font:13px/1.4 DM Sans,sans-serif; pointer-events:none; }
 .gads-ad-preview img { display:block; width:100%; max-height:230px; object-fit:contain; margin-bottom:7px; }
-</style>""" if "gads-ad-citation" in html or "test-priorities" in html else ""
+</style>""" if "gads-ad-citation" in html or "test-priorities" in html or "gads-message-section" in html else ""
             return estilos_citacoes + _contexto_visual_empresas_relatorio(analise, _minha_empresa_analises()) + html + rodape_fontes
  
         relatorios_ads      = {str(i): _md_to_html_ads(a.get("relatorio",""), a) for i, a in enumerate(analises_ads)}
@@ -42928,7 +42939,7 @@ setTimeout(syncHeightTabs, 800);
                 _meta_titulo_a = _re_titulo_gads.match(r"^(.*?)(?:\s+[—–-]\s+(\d{2}/\d{2}/\d{4}\s+\d{2}:\d{2}))$", titulo_raw_a)
                 titulo_principal_a = (_meta_titulo_a.group(1) if _meta_titulo_a else titulo_raw_a).strip()
                 if a.get("tipo") == "estrategia":
-                    titulo_principal_a = _re_titulo_ads.sub(r"^Estratégia\b", "Análise Estratégica", titulo_principal_a, flags=_re_titulo_ads.IGNORECASE)
+                    titulo_principal_a = _re_titulo_gads.sub(r"^Estratégia\b", "Análise Estratégica", titulo_principal_a, flags=_re_titulo_gads.IGNORECASE)
                 data_analise_a = (_meta_titulo_a.group(2) if _meta_titulo_a else "").strip()
                 titulo_a = titulo_principal_a.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;")
                 data_a = data_analise_a.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;")
@@ -43393,7 +43404,7 @@ function enhanceAdsReport(root) {{
         }});
     }}
     root.querySelectorAll('hr').forEach(function(hr) {{ hr.remove(); }});
-    root.querySelectorAll('.sec-content:not(.test-priorities)').forEach(function(section) {{
+    root.querySelectorAll('.sec-content:not(.test-priorities):not(.gads-message-section)').forEach(function(section) {{
         var allItems = Array.from(section.querySelectorAll('li'));
         var items = ACTIVE_TYPE === 'estrategia'
             ? allItems.filter(function(li) {{ return !li.parentElement.closest('li'); }})

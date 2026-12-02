@@ -4139,10 +4139,29 @@ def _get_transcricoes_empresa_ativas_agora() -> set:
 
 _transcricoes_empresa_ativas_agora = _get_transcricoes_empresa_ativas_agora()  # elementos: (user_id, empresa) — evita 2 filas rodando pra mesma empresa ao mesmo tempo
 
+_DOMINIOS_VIDEO_META = ("fbcdn.net", "facebook.com", "fbsbx.com")
+_ORIGENS_VIDEO_META = ",".join(
+    f"url_origem.ilike.{protocolo}://{host}/*"
+    for protocolo in ("http", "https")
+    for dominio in _DOMINIOS_VIDEO_META
+    for host in (dominio, f"*.{dominio}")
+)
+
+
+def _url_video_meta(url):
+    from urllib.parse import urlsplit
+
+    try:
+        host = (urlsplit(str(url or "")).hostname or "").lower()
+    except ValueError:
+        return False
+    return any(host == dominio or host.endswith("." + dominio) for dominio in _DOMINIOS_VIDEO_META)
+
+
 def _filtrar_transcricoes_pendentes(query, tentar_sem_texto: bool):
     if tentar_sem_texto:
-        return query.or_("transcricao.is.null,transcricao.eq.")
-    return query.is_("transcricao", "null")
+        return query.or_(f"and(or({_ORIGENS_VIDEO_META}),or(transcricao.is.null,transcricao.eq.))")
+    return query.or_(_ORIGENS_VIDEO_META).is_("transcricao", "null")
 
 
 def _contar_transcricoes_pendentes(user_id: str, empresa: str, *, tentar_sem_texto: bool = False) -> int:
@@ -16879,7 +16898,8 @@ def _migrar_midia_background(user_id: str, empresa: str, entry: dict, atividade_
         )
         print(f"[MIGR-DEBUG] _migrar_midia_background persistir_midias_de_ads concluiu: empresa={empresa!r} stats={stats_midia}", flush=True)
 
-        iniciar_transcricao_pendente_background(user_id, empresa)
+        if plataforma == "Meta Ads":
+            iniciar_transcricao_pendente_background(user_id, empresa)
 
         iniciar_ocr_pendente_background(user_id, empresa)
 
@@ -20630,7 +20650,10 @@ def _reprocessar_midias_background(user_id: str, atividade_id: str):
                 conteudo_original = resp.content
                 tamanho_original = len(conteudo_original)
 
-                if m.get("tipo") == "video" and not (m.get("transcricao") or "").strip():
+                if (
+                    m.get("tipo") == "video" and _url_video_meta(m.get("url_origem"))
+                    and not (m.get("transcricao") or "").strip()
+                ):
                     transcricao_nova = _transcrever_video_whisper(conteudo_original)
                     if transcricao_nova:
                         supabase.table("midias").update(
@@ -21228,6 +21251,15 @@ def _suporte_refazer_midia_especifica(user_id: str, item: dict):
     _empresa = item.get("empresa") or ""
     _tipo = item.get("tipo") or ""
     _plataforma = item.get("plataforma") or "Meta Ads"
+
+    if _tipo == "video" and _plataforma == "Google Ads":
+        iniciou = iniciar_verificacao_cc_youtube_automatica_v151(
+            user_id, _carregar_gads_cache_cc_v153(user_id), permitir_enfileirar=True,
+        )
+        return iniciou, (
+            "Verificação de Closed Caption encaminhada para Atividades."
+            if iniciou else "Nenhuma nova verificação de Closed Caption foi iniciada."
+        )
 
     if not item.get("salva"):
         _url_antiga = item.get("url") or item.get("url_origem") or ""
@@ -39184,21 +39216,15 @@ Abaixo estão as imagens reais dos criativos e as transcrições dos vídeos (qu
                             except Exception:
                                 continue
 
-                        vids_transcritos = 0
-                        _user_id_transcricao = st.session_state.user.id if st.session_state.get("user") else None
-                        for i, a in enumerate(gads_list[:15]):
-                            vids = a.get("videos") or []
-                            if not vids:
-                                continue
-                            transcricao_vid = ""
-                            if not transcricao_vid:
-                                transcricao_vid = obter_transcricao_video(vids[0], _user_id_transcricao)
-                            if transcricao_vid:
+                        videos_com_cc = 0
+                        for i, anuncio in enumerate(gads_list[:15]):
+                            legenda = str(anuncio.get("video_cc_raw") or "").strip()
+                            if legenda:
                                 parts.append(
-                                    f"\nTranscrição do áudio do vídeo do Anúncio {i+1}: "
-                                    f"{_truncar(transcricao_vid, 600)}"
+                                    f"\nClosed Caption do vídeo do anúncio {i+1}: "
+                                    f"{_truncar(legenda, 600)}"
                                 )
-                                vids_transcritos += 1
+                                videos_com_cc += 1
 
                         parts.append("""
 ---
@@ -39228,17 +39254,17 @@ Abaixo estão as imagens reais dos criativos e as transcrições dos vídeos (qu
                         _total_gads_considerados = len(gads_list[:15])
                         _rotulo_gads = "anúncio analisado" if _total_gads_considerados == 1 else "anúncios analisados"
                         _rotulo_imgs = "imagem" if imgs_enviadas == 1 else "imagens"
-                        _rotulo_vids = "vídeo" if vids_transcritos == 1 else "vídeos"
+                        _rotulo_vids = "vídeo" if videos_com_cc == 1 else "vídeos"
                         _nota_escopo = (
                             f"\n\n---\n📊 Base da análise: {_total_gads_considerados} {_rotulo_gads} "
                             f"de um total de {len(gads_list)}, incluindo {imgs_enviadas} {_rotulo_imgs} "
-                            f"e {vids_transcritos} {_rotulo_vids} com transcrição de áudio."
+                            f"e {videos_com_cc} {_rotulo_vids} com Closed Caption."
                         )
                         if _migracao_em_andamento:
                             _nota_escopo += (
                                 "\n_⏳ Atenção: a migração de mídia dessa empresa ainda estava em "
                                 "andamento quando essa análise rodou — alguns vídeos podem não ter "
-                                "entrado ou ter uma transcrição parcial. Recomendamos gerar de novo "
+                                "entrado ou ter uma Closed Caption indisponível. Recomendamos gerar de novo "
                                 "depois que a migração terminar (veja o sino de notificações)._"
                             )
                         texto_relatorio = resp.text + _nota_escopo
@@ -39600,16 +39626,7 @@ setTimeout(syncH, 400);
                         try:
                             import datetime as _dt_ads
                             _vids_ind = ad_ind.get("videos") or []
-                            _migracao_em_andamento_ind = migracao_midia_em_andamento(
-                                st.session_state.user.id if st.session_state.get("user") else None, nome
-                            ) if _vids_ind else False
-                            _transcricao_ind = (
-                                obter_transcricao_video(
-                                    _vids_ind[0],
-                                    st.session_state.user.id if st.session_state.get("user") else None,
-                                )
-                                if _vids_ind else ""
-                            )
+                            _transcricao_ind = str(ad_ind.get("video_cc_raw") or "").strip()
                             resp_ind = gerar_com_ia(f"""Você é especialista em mídia paga e copywriting.
 Analise este anúncio de "{nome}" e dê feedback estratégico em português.
 
@@ -39620,7 +39637,7 @@ Impressões: {ad_ind.get('impressoes','')}
 Body: {ad_ind.get('body','') or '—'}
 Título: {ad_ind.get('title','') or '—'}
 CTA: {ad_ind.get('cta','') or '—'}
-Transcrição do áudio do vídeo (quando o anúncio é em vídeo): {_truncar(_transcricao_ind, 800) if _transcricao_ind else '—'}
+Closed Caption do vídeo (quando o anúncio é em vídeo): {_truncar(_transcricao_ind, 800) if _transcricao_ind else '—'}
 
 ### 🎯 Objetivo do Anúncio
 ### ✍️ Análise do Copy
@@ -39636,20 +39653,7 @@ Transcrição do áudio do vídeo (quando o anúncio é em vídeo): {_truncar(_t
                             )
                             texto_relatorio_ind = resp_ind.text
                             if _vids_ind and not _transcricao_ind:
-                                if _migracao_em_andamento_ind:
-                                    texto_relatorio_ind += (
-                                        "\n\n---\n_⏳ Este anúncio tem vídeo, mas a migração de mídia "
-                                        "dessa empresa ainda está em andamento em segundo plano — a "
-                                        "transcrição ainda não ficou pronta. Tente analisar de novo "
-                                        "depois que ela terminar (veja o sino de notificações)._"
-                                    )
-                                else:
-                                    texto_relatorio_ind += (
-                                        "\n\n---\n_⚠️ Este anúncio tem vídeo, mas não foi possível "
-                                        "transcrever o áudio (vídeo sem áudio, link indisponível, ou "
-                                        "modelo Whisper não carregado) — a análise do criativo se baseou "
-                                        "só nos dados de texto._"
-                                    )
+                                texto_relatorio_ind += "\n\n---\n_Closed Caption indisponível para este vídeo._"
                             st.session_state[chave_ind] = texto_relatorio_ind
                             st.session_state.gads_analises_salvas = [
                                 a for a in st.session_state.gads_analises_salvas
@@ -40180,46 +40184,6 @@ Transcrição do áudio do vídeo (quando o anúncio é em vídeo): {_truncar(_t
                     "VIEW_INSTAGRAM_PROFILE":"Ver perfil no Instagram",
                 }
 
-                _urls_video_cards = list({
-                    u for ad in gads_visiveis_v239 for u in (ad.get("videos") or []) if u
-                })
-                _mapa_transcricoes = {}          # URL CDN e URL de origem -> texto
-                _urls_transcricao_pendente = set()
-                if _urls_video_cards:
-                    # A Meta pode entregar o mesmo vídeo com URLs diferentes por anúncio.
-                    # A mídia persistida guarda tanto a URL CDN quanto a URL de origem;
-                    # consultar as duas evita que um anúncio fique sem badge/transcrição
-                    # só porque seu link corresponde ao outro campo.
-                    _linhas_transc = {}
-                    for _campo_url_transc in ("url_cdn", "url_origem"):
-                        try:
-                            _res_transc = (
-                                supabase.table("midias")
-                                .select("url_cdn, url_origem, transcricao")
-                                .in_(_campo_url_transc, _urls_video_cards)
-                                .execute()
-                            )
-                            for _row in (_res_transc.data or []):
-                                _id_linha_transc = str(_row.get("url_cdn") or _row.get("url_origem") or "")
-                                if _id_linha_transc:
-                                    _linhas_transc[_id_linha_transc] = _row
-                        except Exception:
-                            pass
-                    for _row in _linhas_transc.values():
-                        _val_transc = _texto_transcricao_util(_row.get("transcricao"))
-                        for _campo_alias_transc in ("url_cdn", "url_origem"):
-                            _url_alias_transc = str(_row.get(_campo_alias_transc) or "").strip()
-                            if not _url_alias_transc:
-                                continue
-                            if _val_transc:
-                                _mapa_transcricoes[_url_alias_transc] = _val_transc
-                            elif _row.get("transcricao") is None:
-                                _urls_transcricao_pendente.add(_url_alias_transc)
-                    if _urls_transcricao_pendente:
-                        _usuario_transc = st.session_state.get("user")
-                        if not _usuario_transc or not _transcricao_video_ativa_para_cards(_usuario_transc.id, nome):
-                            _urls_transcricao_pendente.clear()
-
                 def _url_imagem_ocr_card_v271(_ad):
                     """URL permanente da imagem realmente exibida no card."""
                     _candidatas = []
@@ -40529,17 +40493,8 @@ Transcrição do áudio do vídeo (quando o anúncio é em vídeo): {_truncar(_t
                             imgs_badge_html = ""
                             imgs_badge_script = ""
 
-                        _cc_youtube_txt_v156 = (ad.get("video_cc_raw") or "").strip()
-                        _transcricao_txt = (
-                            _cc_youtube_txt_v156
-                            or _mapa_transcricoes.get(vid_thumb)
-                            or _mapa_transcricoes.get(vid_modal)
-                            or ""
-                        )
-                        _transcricao_esta_pendente = (
-                            not _transcricao_txt
-                            and any(url in _urls_transcricao_pendente for url in videos)
-                        )
+                        _cc_youtube_txt_v156 = str(ad.get("video_cc_raw") or "").strip()
+                        _transcricao_txt = _cc_youtube_txt_v156
                         if _transcricao_txt:
                             _transcricao_tt = _escapar_tooltip(_transcricao_txt[:1200])
                             if len(_transcricao_txt) > 1200:
@@ -40553,16 +40508,7 @@ Transcrição do áudio do vídeo (quando o anúncio é em vídeo): {_truncar(_t
                 font-size:10px;font-weight:600;text-transform:uppercase;padding:3px 7px;
                 border-radius:6px;z-index:3;cursor:help;display:inline-flex;
                 align-items:center;gap:4px;white-space:nowrap">
-        {_SVG_ICONE_CC_YOUTUBE if _cc_youtube_txt_v156 else _SVG_ICONE_TRANSCRICAO} {'Closed Caption' if _cc_youtube_txt_v156 else 'Transcrição'}
-    </div>"""
-                        elif _transcricao_esta_pendente:
-                            transcricao_badge_html = f"""
-    <div title="Vídeo pendente na atividade de transcrição em andamento para esta empresa"
-         onclick="event.stopPropagation()"
-         style="position:absolute;top:7px;right:7px;background:rgba(0,0,0,0.55);color:#fbbf24;
-                font-size:9px;font-weight:700;padding:3px 8px;border-radius:20px;z-index:3;
-                cursor:help;display:flex;align-items:center;gap:4px">
-        {_SVG_ICONE_TRANSCRICAO_PENDENTE} Transcrevendo…
+        {_SVG_ICONE_CC_YOUTUBE} Closed Caption
     </div>"""
                         else:
                             transcricao_badge_html = ""

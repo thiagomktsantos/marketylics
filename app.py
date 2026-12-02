@@ -15268,17 +15268,26 @@ def salvar_ads_analises():
     except Exception as e:
         st.toast(f"Erro ao salvar análises de ads: {e}", icon="⚠️")
 
+def carregar_gads_analises(user_id):
+    """Lê o histórico persistido ao abrir a biblioteca do Google Ads."""
+    resultado = (
+        supabase.table("ci_dados").select("gads_analises_salvas")
+        .eq("user_id", user_id).limit(1).execute()
+    )
+    if not resultado.data:
+        raise RuntimeError("Histórico de Google Ads indisponível para esta conta.")
+    return resultado.data[0]["gads_analises_salvas"] or []
+
+
 def salvar_gads_analises():
-    """Persiste apenas gads_analises_salvas (update parcial). Faltava —
-    era chamada em vários pontos da aba Google Ads mas nunca tinha sido
-    definida, o que quebraria com NameError ao gerar uma Análise de IA
-    de Google Ads."""
-    try:
-        supabase.table("ci_dados").update({
-            "gads_analises_salvas": st.session_state.get("gads_analises_salvas", []),
-        }).eq("user_id", st.session_state.user.id).execute()
-    except Exception as e:
-        st.toast(f"Erro ao salvar análises de Google Ads: {e}", icon="⚠️")
+    """Só confirma a gravação quando o banco atualiza a linha da conta."""
+    if st.session_state.get("_gads_historico_indisponivel"):
+        raise RuntimeError("Histórico de Google Ads indisponível. Recarregue a página antes de salvar.")
+    resultado = supabase.table("ci_dados").update({
+        "gads_analises_salvas": st.session_state.get("gads_analises_salvas", []),
+    }).eq("user_id", st.session_state.user.id).execute()
+    if not resultado.data:
+        raise RuntimeError("O banco não confirmou a gravação do histórico de Google Ads.")
 
 
 if "logado" not in st.session_state:
@@ -38053,8 +38062,16 @@ elif st.session_state.pagina == "google_ads":
         st.session_state.gads_main_tab = "configuracao" if _nenhuma_empresa_configurada_init else "empresas"
     if "gads_config_empresa_selecionada" not in st.session_state:
         st.session_state.gads_config_empresa_selecionada = None
-    if "gads_analises_salvas" not in st.session_state:
-        st.session_state.gads_analises_salvas = []
+    if "gads_analises_salvas" not in st.session_state or st.session_state.get("_gads_historico_indisponivel"):
+        try:
+            st.session_state.gads_analises_salvas = carregar_gads_analises(st.session_state.user.id)
+            st.session_state["_gads_historico_indisponivel"] = False
+        except Exception:
+            import logging
+            logging.getLogger(__name__).exception("Falha ao carregar histórico de Google Ads")
+            st.session_state.setdefault("gads_analises_salvas", [])
+            st.session_state["_gads_historico_indisponivel"] = True
+            st.warning("Não foi possível carregar as análises salvas do Google Ads. O salvamento está indisponível.")
 
     def safe_key(s):
         return re.sub(r"[^a-zA-Z0-9_]", "_", s)
@@ -39990,8 +40007,8 @@ Abaixo estão as imagens reais dos criativos e o Closed Caption dos vídeos (qua
                             "amostra_ad_ids": [str(ad.get("id") or "") for ad in amostra_gads],
                             "empresa": nome,
                         })
-                        _render_modal_redes_ia("concluido", f"Anúncios — {nome}", 100, _ph_ads)
                         salvar_gads_analises()
+                        _render_modal_redes_ia("concluido", f"Anúncios — {nome}", 100, _ph_ads)
                         st.session_state.gads_main_tab = "analise"
                         st.session_state.gads_analise_subtab = "anuncio_completo"
                         import time as _t_ads; _t_ads.sleep(1.2)
@@ -40065,8 +40082,8 @@ Use a frequência como indício de distribuição. Ela não comprova desempenho.
                             "amostra_ad_ids": [str(ad.get("id") or "") for ad in amostra_gads],
                             "empresa": nome,
                         })
-                        _render_modal_redes_ia("concluido", f"Estratégia — {nome}", 100, _ph_ads)
                         salvar_gads_analises()
+                        _render_modal_redes_ia("concluido", f"Estratégia — {nome}", 100, _ph_ads)
                         st.session_state.gads_main_tab = "analise"
                         st.session_state.gads_analise_subtab = "estrategia"
                         import time as _t_ads; _t_ads.sleep(1.2)
@@ -40405,8 +40422,8 @@ Closed Caption do vídeo (quando o anúncio é em vídeo): {_truncar(_transcrica
                                 "empresa": nome,
                                 "ad_idx": j,
                             })
-                            _render_modal_redes_ia("concluido", f"{_rotulo_anuncio_analise(ad_ind)} — {nome}", 100, _ph_ind)
                             salvar_gads_analises()
+                            _render_modal_redes_ia("concluido", f"{_rotulo_anuncio_analise(ad_ind)} — {nome}", 100, _ph_ind)
                             st.session_state.gads_main_tab = "analise"
                             st.session_state.gads_analise_subtab = "anuncio_ind"
                             import time as _t_ads; _t_ads.sleep(1.2)
@@ -42385,9 +42402,14 @@ setTimeout(syncHeight, 200); setTimeout(syncHeight, 600); setTimeout(syncHeight,
 
         for i in range(len(analises_gads_para_rm) - 1, -1, -1):
             if acoes_rm_ads.get(f"rm_{i}"):
-                st.session_state.gads_analises_salvas.pop(i)
-                salvar_gads_analises()
-                st.rerun()
+                removida = st.session_state.gads_analises_salvas.pop(i)
+                try:
+                    salvar_gads_analises()
+                except Exception:
+                    st.session_state.gads_analises_salvas.insert(i, removida)
+                    st.error("Não foi possível excluir a análise do Google Ads do histórico.")
+                else:
+                    st.rerun()
  
         ICON_SVG_ADS = {
             "megaphone": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l19-9-9 19-2-8-8-2z"/></svg>',

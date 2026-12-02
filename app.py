@@ -4258,26 +4258,45 @@ def _encerrar_recuperacao_duplicada(atividade):
     }, preservar_data=True)
 
 
-def _indexar_anuncios_meta_por_video(user_id):
+def _indexar_anuncios_por_video(user_id):
     por_url = {}
-    try:
-        cache = _ler_blob_ci_dados_v291(user_id, "ads_cache", padrao={}) or {}
-        for empresa in cache.values():
+
+    def incluir(cache):
+        for empresa in (cache or {}).values():
             for anuncio in (empresa or {}).get("data") or []:
                 anuncio_id = str(anuncio.get("id") or "").strip()
-                if anuncio_id:
-                    for url in anuncio.get("videos") or []:
-                        if isinstance(url, str) and url.strip():
-                            por_url.setdefault(url.strip(), set()).add(anuncio_id)
+                if not anuncio_id:
+                    continue
+                for url in anuncio.get("videos") or []:
+                    if not isinstance(url, str) or not url.strip():
+                        continue
+                    url = url.strip()
+                    por_url.setdefault(("url", url), set()).add(anuncio_id)
+                    chave = _r2_storage_key_da_url_v289(url, user_id)
+                    if chave:
+                        por_url.setdefault(("r2", chave), set()).add(anuncio_id)
+
+    try:
+        incluir(_ler_blob_ci_dados_v291(user_id, "ads_cache", padrao={}))
+    except Exception:
+        pass
+    try:
+        manifesto, _ = _ler_manifesto_gads_json_v261(user_id)
+        incluir(_cache_minimo_do_manifesto_v265(manifesto) if manifesto else
+                _carregar_gads_cache_cc_v153(user_id))
     except Exception:
         pass
     return por_url
 
 
-def _ids_anuncios_da_midia_video(midia, por_url):
+def _ids_anuncios_da_midia_video(midia, por_url, user_id):
     ids = {str(midia.get("ad_id") or "").strip()}
     for campo in ("url_cdn", "url_origem"):
-        ids.update(por_url.get(str(midia.get(campo) or "").strip(), ()))
+        url = str(midia.get(campo) or "").strip()
+        ids.update(por_url.get(("url", url), ()))
+        chave = _r2_storage_key_da_url_v289(url, user_id)
+        ids.update(por_url.get(("r2", chave), ()))
+    ids.update(por_url.get(("r2", str(midia.get("storage_key") or "").strip()), ()))
     return sorted(ids - {""})
 
 
@@ -4291,19 +4310,38 @@ def _resolver_anuncios_de_falhas_transcricao(user_id, atividades):
     })
     if not user_id or not ids:
         return {}
-    por_url = _indexar_anuncios_meta_por_video(user_id)
+    por_url = _indexar_anuncios_por_video(user_id)
     resultado = {}
+    hashes_sem_vinculo = {}
     for inicio in range(0, len(ids), 30):
         try:
             registros = (
-                supabase.table("midias").select("id, ad_id, url_cdn, url_origem")
+                supabase.table("midias").select("id, ad_id, url_cdn, url_origem, storage_key, hash_conteudo")
                 .eq("user_id", user_id).eq("tipo", "video")
                 .in_("id", ids[inicio:inicio + 30]).execute()
             )
         except Exception:
             continue
         for midia in registros.data or []:
-            resultado[str(midia["id"])] = _ids_anuncios_da_midia_video(midia, por_url)
+            midia_id = str(midia["id"])
+            resultado[midia_id] = _ids_anuncios_da_midia_video(midia, por_url, user_id)
+            if not resultado[midia_id] and midia.get("hash_conteudo"):
+                hashes_sem_vinculo.setdefault(midia["hash_conteudo"], []).append(midia_id)
+
+    hashes = list(hashes_sem_vinculo)
+    for inicio in range(0, len(hashes), 30):
+        try:
+            registros = (
+                supabase.table("midias").select("ad_id, url_cdn, url_origem, storage_key, hash_conteudo")
+                .eq("user_id", user_id).eq("tipo", "video")
+                .in_("hash_conteudo", hashes[inicio:inicio + 30]).execute()
+            )
+        except Exception:
+            continue
+        for midia in registros.data or []:
+            ids_anuncio = _ids_anuncios_da_midia_video(midia, por_url, user_id)
+            for midia_id in hashes_sem_vinculo.get(midia.get("hash_conteudo"), ()):
+                resultado[midia_id] = sorted(set(resultado[midia_id]).union(ids_anuncio))
     return resultado
 
 
@@ -4387,7 +4425,7 @@ def _transcrever_pendentes_background(user_id: str, empresa: str, atividade_id: 
             liberar_lote()
             _query = (
                 supabase.table("midias")
-                .select("id, ad_id, url_cdn, url_origem, hash_conteudo")
+                .select("id, ad_id, url_cdn, url_origem, storage_key, hash_conteudo")
                 .eq("user_id", user_id)
                 .eq("empresa", empresa)
                 .eq("tipo", "video")
@@ -4418,7 +4456,7 @@ def _transcrever_pendentes_background(user_id: str, empresa: str, atividade_id: 
                 cursor_recuperacao = pendentes[-1]["id"]
                 ids_lote = [midia["id"] for midia in pendentes]
                 consulta_lote = (
-                    supabase.table("midias").select("id, ad_id, url_cdn, url_origem, hash_conteudo")
+                    supabase.table("midias").select("id, ad_id, url_cdn, url_origem, storage_key, hash_conteudo")
                     .eq("user_id", user_id).in_("id", ids_lote)
                 )
                 pendentes = _filtrar_transcricoes_pendentes(
@@ -4497,8 +4535,8 @@ def _transcrever_pendentes_background(user_id: str, empresa: str, atividade_id: 
                     sem_transcricao += int(not texto and not descarte_video)
                     if recuperacao and not texto and not descarte_video:
                         if not midia.get("ad_id") and anuncios_por_url is None:
-                            anuncios_por_url = _indexar_anuncios_meta_por_video(user_id)
-                        anuncios_ids = _ids_anuncios_da_midia_video(midia, anuncios_por_url or {})
+                            anuncios_por_url = _indexar_anuncios_por_video(user_id)
+                        anuncios_ids = _ids_anuncios_da_midia_video(midia, anuncios_por_url or {}, user_id)
                         anuncio_id = anuncios_ids[0] if anuncios_ids else ""
                         motivo = (motivo_video or "Nenhuma transcrição retornada.")[:240]
                         print(

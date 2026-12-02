@@ -42527,6 +42527,19 @@ setTimeout(syncHeightTabs, 800);
                 )
 
  
+            if (analise or {}).get("tipo") == "comparativo_ads":
+                def formatar_prioridades(match):
+                    body = _re.sub(
+                        r'^([0-9]+)\.[ \t]+(?:\*{2})?(?:Teste\s*:\s*)?(.+)$',
+                        lambda item: f"#### {item[1]}. Teste: {item[2].rstrip('*')}", match.group(2), flags=_re.MULTILINE | _re.IGNORECASE,
+                    )
+                    return match.group(1) + body
+
+                txt = _re.sub(
+                    r'^(#{2,3}\s+\*{0,2}Prioridades de teste\*{0,2}[^\S\n]*\n)'
+                    r'([\s\S]*?)(?=^#{1,3}\s|\Z)',
+                    formatar_prioridades, txt, flags=_re.MULTILINE | _re.IGNORECASE,
+                )
             txt = txt.replace("&", "&amp;")
             txt = _re.sub(r'\*\*(.+?)\*\*', r'<strong>\1</strong>', txt)
             txt = _re.sub(r'^#### (.+)$', r'<h3>\1</h3>', txt, flags=_re.MULTILINE)
@@ -42684,39 +42697,84 @@ setTimeout(syncHeightTabs, 800);
                     return _limpar_titulo_ads(hdr_txt)
  
                 partes = _r2.split(r'(<h[23][^>]*>.*?</h[23]>)', html_str, flags=_r2.DOTALL)
-                output_parts = []
+                output_parts = [partes[0]]
+                sections = [
+                    (_limpar_titulo_gads_local(_r2.sub(r'^<h[23][^>]*>|</h[23]>$', '', partes[i])), partes[i + 1])
+                    for i in range(1, len(partes), 2)
+                ]
+                field_icons = {
+                    'motivação': 'search', 'hipótese': 'lightbulb', 'métrica': 'chart',
+                    'criativo': 'image', 'cta': 'target', 'copy': 'megaphone', 'controle': 'clipboard',
+                    'título': 'clipboard', 'variação': 'rocket', 'exemplo': 'lightbulb',
+                }
+
+                def content_icon(key):
+                    return (
+                        '<span aria-hidden="true" style="display:inline-flex;width:17px;height:17px;'
+                        'vertical-align:middle;margin-right:8px;color:#2563a6;">'
+                        + ICON_SVG_ADS[key] + '</span>'
+                    )
+
+                def add_field_icon(match):
+                    label = match.group(2).strip().lower()
+                    key = next((icon for field, icon in field_icons.items() if label.startswith(field)), None)
+                    return match.group(1) + (content_icon(key).replace('<span ', '<span class="meta-field-icon" ', 1) if key else '') + match.group(2)
+
+                def render_test(title, content):
+                    content = _r2.sub(r'<(p|li)><em>(Exemplo:?)</em>', r'<\1 class="meta-test-example"><strong>\2</strong>', content, flags=_r2.I)
+                    content = _r2.sub(r'(<(?:p|li)><strong>[^<]+?)\s*:?</strong>\s*:?\s*', r'\1</strong> ', content)
+                    content = _r2.sub(
+                        r'<(p|li)><strong>(Variação[^<]*)</strong></\1>',
+                        r'<\1 class="meta-field-group"><strong>\2</strong></\1>',
+                        content, flags=_r2.IGNORECASE,
+                    )
+                    content = _r2.sub(r'(<(?:p|li)(?: class="meta-(?:field-group|test-example)")?><strong>)([^<]+)', add_field_icon, content)
+                    return (
+                        '<article class="meta-test">'
+                        f'<h4>{content_icon("target")}{title}</h4>'
+                        f'<div class="meta-test-fields">{content}</div></article>'
+                    )
+
+                test_heading = _r2.compile(r'^(?:\d+[.)]\s*)?teste\s*(?:\d+\s*)?(?:[:.\-–—]|$)', _r2.I)
+                comparativo = (analise or {}).get("tipo") == "comparativo_ads"
                 i2 = 0
-                while i2 < len(partes):
-                    parte = partes[i2]
-                    m_hdr = _r2.match(r'<(h[23])[^>]*>(.*?)<\/h[23]>', parte, flags=_r2.DOTALL)
-                    if m_hdr:
-                        hdr_txt       = m_hdr.group(2)
-                        hdr_txt_clean = _limpar_titulo_gads_local(hdr_txt)
-                        conteudo      = partes[i2 + 1] if i2 + 1 < len(partes) else ""
-                        if (analise or {}).get("tipo") == "comparativo_ads" and hdr_txt_clean.casefold() == "leitura por empresa":
-                            conteudo = _cards_leitura_por_empresa(
-                                conteudo, analise.get("empresas"), _SVG_CARD_EMPRESA, _minha_empresa_analises(),
-                            )
-                        i2 += 1
-                        icon_svg, icon_bg = _get_icon_for_title_ads(hdr_txt_clean)
-                        title_color = _get_title_color_ads(hdr_txt_clean)
-                        icon_color = title_color
-                        if hdr_txt_clean.casefold() == "leitura por empresa":
-                            icon_svg, icon_bg, icon_color = _SVG_LEITURA_EMPRESAS, "#ede3fb", "#6c37a9"
-                        caixa = (
-                            f'<div class="sec-card">'
-                            f'  <div class="sec-icon-wrap" style="background:{icon_bg};color:{icon_color};">{icon_svg}</div>'
-                            f'  <div class="sec-body">'
-                            f'    <div class="sec-title" style="color:{title_color};">{hdr_txt_clean.upper()}</div>'
-                            f'    <div class="sec-divider" style="background:{title_color}33;"></div>'
-                            f'    <div class="sec-content">{conteudo}</div>'
-                            f'  </div>'
-                            f'</div>'
-                        )
-                        output_parts.append(caixa)
-                    else:
-                        output_parts.append(parte)
+                while i2 < len(sections):
+                    hdr_txt_clean, conteudo = sections[i2]
                     i2 += 1
+                    priority = comparativo and hdr_txt_clean.casefold().rstrip(":") == "prioridades de teste"
+                    if priority:
+                        while i2 < len(sections) and test_heading.match(sections[i2][0]):
+                            test_title, test_content = sections[i2]
+                            i2 += 1
+                            while i2 < len(sections):
+                                field_title, field_content = sections[i2]
+                                if not any(field_title.casefold().startswith(field) for field in field_icons):
+                                    break
+                                test_content += f'<p><strong>{field_title}</strong></p>{field_content}'
+                                i2 += 1
+                            conteudo += render_test(test_title, test_content)
+                        if not conteudo.strip():
+                            continue
+                    if (analise or {}).get("tipo") == "comparativo_ads" and hdr_txt_clean.casefold() == "leitura por empresa":
+                        conteudo = _cards_leitura_por_empresa(
+                            conteudo, analise.get("empresas"), _SVG_CARD_EMPRESA, _minha_empresa_analises(),
+                        )
+                    icon_svg, icon_bg = _get_icon_for_title_ads(hdr_txt_clean)
+                    title_color = _get_title_color_ads(hdr_txt_clean)
+                    icon_color = title_color
+                    if hdr_txt_clean.casefold() == "leitura por empresa":
+                        icon_svg, icon_bg, icon_color = _SVG_LEITURA_EMPRESAS, "#ede3fb", "#6c37a9"
+                    caixa = (
+                        f'<div class="sec-card{" meta-report-section" if priority else ""}">' 
+                        f'  <div class="sec-icon-wrap" style="background:{icon_bg};color:{icon_color};">{icon_svg}</div>'
+                        f'  <div class="sec-body">'
+                        f'    <div class="sec-title" style="color:{title_color};">{hdr_txt_clean.upper()}</div>'
+                        f'    <div class="sec-divider" style="background:{title_color}33;"></div>'
+                        f'    <div class="sec-content{" test-priorities" if priority else ""}">{conteudo}</div>'
+                        f'  </div>'
+                        f'</div>'
+                    )
+                    output_parts.append(caixa)
                 return ''.join(output_parts)
  
             import re as _re_promote
@@ -42739,16 +42797,27 @@ setTimeout(syncHeightTabs, 800);
                     por_id.update({str(ad.get("id") or ""): ad for ad in anuncios or [] if isinstance(ad, dict)})
 
                 def renderizar_id(aid):
-                    url = str((por_id.get(aid) or {}).get("snapshot_url") or "")
-                    label = f"ID {escape(aid)}"
+                    ad = por_id.get(aid) or {}
+                    url = str(ad.get("snapshot_url") or "")
+                    label = f'<span class="gads-ad-citation-id">ID {escape(aid)}</span>'
                     if not url.startswith("https://adstransparency.google.com/"):
                         return f"<strong>{label}</strong>"
-                    icone = ICON_SVG_ADS["search"].replace("<svg ", '<svg width="14" height="14" ', 1)
+                    imagens = [
+                        imagem for campo in ("images_b64", "images", "carousel_images")
+                        for imagem in (ad.get(campo) or [])
+                        if isinstance(imagem, str) and imagem.startswith(("https://", "data:image/"))
+                    ]
+                    criativo = next(
+                        (imagem for imagem in imagens if R2_PUBLIC_BASE and
+                         imagem.startswith(R2_PUBLIC_BASE.rstrip("/") + "/")),
+                        imagens[0] if imagens else "",
+                    )
+                    descricao = str(ad.get("title") or ad.get("body") or "")[:160]
                     return (
                         f'<a class="gads-ad-citation" href="{escape(url, quote=True)}" target="_blank" rel="noopener noreferrer" '
-                        'style="display:inline-flex;align-items:center;gap:3px;color:#245b91;'
-                        'font-weight:700;text-decoration:none;white-space:nowrap;">'
-                        f'{icone}<span>{label}</span></a>'
+                        f'data-ad-id="{escape(aid)}" data-creative="{escape(criativo)}" data-caption="{escape(descricao)}">'
+                        f'<span class="gads-ad-citation-icon" aria-hidden="true">{ICON_SVG_ADS["search"]}</span>'
+                        f'{label}</a>'
                     )
 
                 partes = _re.split(r"(<[^>]+>)", html)
@@ -42765,7 +42834,40 @@ setTimeout(syncHeightTabs, 800);
                 html = _normalizar_ordinais_soltos_ads(html, amostras, empresas, renderizar_id)
             else:
                 html = _normalizar_ordinais_soltos_ads(html, {}, [], str)
-            return _contexto_visual_empresas_relatorio(analise, _minha_empresa_analises()) + html + rodape_fontes
+            estilos_citacoes = """<style>
+.meta-report-section .meta-test { overflow:hidden; margin:0; border:1px solid #d9e5f2; border-radius:10px; background:#fff; }
+.meta-report-section .meta-test + .meta-test { margin-top:12px; }
+.meta-report-section .meta-test h4 { display:flex; align-items:center; margin:0; padding:10px 14px; background:#eef5fc; border-bottom:1px solid #dce8f4; color:#173653; font-size:14px; }
+.meta-report-section .meta-test-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr)); gap:10px; padding:12px; line-height:1.55; align-items:stretch; }
+.meta-report-section .meta-test-fields :is(ul,ol) { display:contents; }
+.meta-report-section .meta-test-fields :is(li,p) { display:block; min-width:0; margin:0; padding:14px; background:#f7faff; border:1px solid #dbe7f3; border-radius:10px; overflow-wrap:anywhere; text-align:center; }
+.meta-report-section .meta-test-fields :is(li,p) > strong:has(> .meta-field-icon) { display:block; margin-bottom:5px; color:#173653; }
+.meta-report-section .meta-test-fields :is(li,p):not(.meta-field-group):has(> strong > .meta-field-icon) { background:#fff; overflow:hidden; }
+.meta-report-section .meta-test-fields :is(li,p):not(.meta-field-group) > strong:has(> .meta-field-icon) { margin:-14px -14px 12px; padding:5px 10px 6px; background:#e7f1fb; color:#245b91; }
+.meta-report-section .meta-test-fields :is(li,p):not(.meta-field-group) > strong > .meta-field-icon { background:transparent; }
+.meta-report-section .meta-test-fields .meta-field-icon { display:grid !important; place-items:center; width:46px !important; height:40px !important; margin:0 auto 2px !important; background:#e8f2fc; border-radius:9px; }
+.meta-report-section .meta-test-fields .meta-field-icon svg { width:30px; height:30px; }
+.meta-report-section .meta-test-fields li::before { content:none; }
+.meta-report-section .meta-test-fields .meta-field-group { grid-column:1/-1; padding:6px 0 8px; background:none; border:0; border-bottom:1px solid #dbe7f3; text-align:left; }
+.meta-report-section .meta-test-fields .meta-field-group > strong:has(> .meta-field-icon) { display:flex; align-items:center; justify-content:flex-start; margin:0; }
+.meta-report-section .meta-test-fields .meta-field-group .meta-field-icon { margin:0 8px 0 0 !important; width:28px !important; height:28px !important; }
+.meta-report-section .meta-test-fields .meta-field-group .meta-field-icon svg { width:16px; height:16px; }
+.meta-test-fields > :is(ul,ol):only-child > :is(li,p):only-child { grid-column:1/-1; text-align:left; }
+.meta-test-fields > :is(ul,ol):only-child > :is(li,p):only-child > strong:has(> .meta-field-icon) { text-align:center; }
+.meta-report-section .meta-test-fields :is(li,p).meta-test-example { grid-column:1/-1; padding:10px 12px; text-align:left; background:#f4f8fc; border:0; border-left:3px solid #bad3eb; border-radius:6px; }
+.meta-report-section .meta-test-fields :is(li,p).meta-test-example > strong:has(> .meta-field-icon) { display:flex; align-items:center; gap:6px; padding:0; margin:0 0 4px; background:none; }
+.meta-report-section .meta-test-fields .meta-test-example > strong > .meta-field-icon { width:18px !important; height:18px !important; margin:0 !important; background:none; }
+.meta-report-section .meta-test-fields .meta-test-example .meta-field-icon svg { width:16px; height:16px; }
+.gads-ad-citation { display:inline-flex; vertical-align:middle; align-items:center; gap:2px; padding:1px 4px; border:0; border-radius:4px; background:#e7f1fb; color:#245b91; font:inherit; font-weight:700; white-space:nowrap; text-decoration:none; }
+.gads-ad-citation > .gads-ad-citation-icon { display:grid; place-items:center; flex:0 0 14px; width:14px; height:14px; margin:0; }
+.gads-ad-citation > .gads-ad-citation-icon > svg { display:block; width:14px; height:14px; margin:0; color:inherit; }
+.gads-ad-citation-id { font-size:.8em; line-height:1; }
+.gads-ad-citation:hover,.gads-ad-citation:focus-visible { text-decoration:underline; }
+.gads-ad-preview-id { margin:-10px -10px 8px; padding:7px 10px; border-radius:9px 9px 0 0; background:#e9edf1; color:#334155; font-weight:700; }
+.gads-ad-preview { position:fixed; inset:auto; margin:0; width:min(260px,calc(100vw - 16px)); box-sizing:border-box; padding:10px; border:1px solid #ccdeee; border-radius:10px; background:white; color:#173653; box-shadow:0 8px 24px #17365330; font:13px/1.4 DM Sans,sans-serif; pointer-events:none; }
+.gads-ad-preview img { display:block; width:100%; max-height:230px; object-fit:contain; margin-bottom:7px; }
+</style>""" if "gads-ad-citation" in html or "test-priorities" in html else ""
+            return estilos_citacoes + _contexto_visual_empresas_relatorio(analise, _minha_empresa_analises()) + html + rodape_fontes
  
         relatorios_ads      = {str(i): _md_to_html_ads(a.get("relatorio",""), a) for i, a in enumerate(analises_ads)}
         relatorios_gads_json = _json_analises.dumps(relatorios_ads, ensure_ascii=False)
@@ -43251,7 +43353,7 @@ function enhanceAdsReport(root) {{
         }});
     }}
     root.querySelectorAll('hr').forEach(function(hr) {{ hr.remove(); }});
-    root.querySelectorAll('.sec-content').forEach(function(section) {{
+    root.querySelectorAll('.sec-content:not(.test-priorities)').forEach(function(section) {{
         var allItems = Array.from(section.querySelectorAll('li'));
         var items = ACTIVE_TYPE === 'estrategia'
             ? allItems.filter(function(li) {{ return !li.parentElement.closest('li'); }})
@@ -43426,6 +43528,54 @@ function syncH() {{
     }}
 }}
  
+function bindGadsAdPreviews(root) {{
+    var doc = root.ownerDocument;
+    var win = doc.defaultView;
+    var preview = doc.createElement('div');
+    if (!preview.showPopover) return;
+    var active = null;
+    preview.className = 'gads-ad-preview';
+    preview.setAttribute('popover', 'manual');
+    preview.setAttribute('role', 'tooltip');
+
+    function close() {{
+        if (preview.matches(':popover-open')) preview.hidePopover();
+        active = null;
+    }}
+    function show(trigger) {{
+        if (!preview.isConnected) root.appendChild(preview);
+        preview.replaceChildren();
+        var heading = doc.createElement('div');
+        heading.className = 'gads-ad-preview-id';
+        heading.textContent = 'ID ' + trigger.dataset.adId;
+        preview.appendChild(heading);
+        if (trigger.dataset.creative) {{
+            var img = doc.createElement('img');
+            img.alt = 'Criativo do anúncio';
+            img.addEventListener('error', function() {{ img.remove(); }});
+            img.src = trigger.dataset.creative;
+            preview.appendChild(img);
+        }}
+        var caption = doc.createElement('div');
+        caption.textContent = trigger.dataset.caption || '';
+        if (caption.textContent) preview.appendChild(caption);
+        if (!preview.matches(':popover-open')) preview.showPopover();
+        active = trigger;
+        var rect = trigger.getBoundingClientRect();
+        var height = preview.offsetHeight;
+        preview.style.left = Math.max(8, Math.min(rect.left, win.innerWidth - preview.offsetWidth - 8)) + 'px';
+        preview.style.top = Math.max(8, rect.bottom + height + 8 <= win.innerHeight ? rect.bottom + 6 : rect.top - height - 6) + 'px';
+    }}
+    root.querySelectorAll('.gads-ad-citation').forEach(function(trigger) {{
+        trigger.addEventListener('pointerenter', function(event) {{ if (event.pointerType === 'mouse') show(trigger); }});
+        trigger.addEventListener('pointerleave', close);
+        trigger.addEventListener('focus', function() {{ show(trigger); }});
+        trigger.addEventListener('blur', close);
+        trigger.addEventListener('click', close);
+        trigger.addEventListener('keydown', function(event) {{ if (event.key === 'Escape' && active === trigger) {{ close(); event.stopPropagation(); }} }});
+    }});
+}}
+
 function toggleAds(idx) {{
     var b = document.getElementById('rb_' + idx);
     var r = document.getElementById('rr_' + idx);
@@ -43443,6 +43593,7 @@ function toggleAds(idx) {{
     if (!open && r && !r.dataset.loaded) {{
         r.innerHTML = RELS[String(idx)] || '';
         enhanceAdsReport(r);
+        bindGadsAdPreviews(r);
         r.dataset.loaded = '1';
     }}
     setTimeout(syncH, 100);
@@ -43503,6 +43654,7 @@ function abrirModal(idx) {{
     box.appendChild(body);
     ov.appendChild(box);
     doc.body.appendChild(ov);
+    bindGadsAdPreviews(body);
  
     window.__gadsAnaliseModalShowingRaw = false;
  
@@ -43524,6 +43676,7 @@ function toggleModalView(html, raw) {{
         body.style.fontFamily = ''; body.style.whiteSpace = '';
         body.style.fontSize   = '14px'; body.style.background = '#fff'; body.style.color = '#374151';
         body.innerHTML  = html;
+        bindGadsAdPreviews(body);
         btn.textContent = 'Ver texto original';
     }}
 }}

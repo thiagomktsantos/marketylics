@@ -207,21 +207,95 @@ def _http_head(*args, **kwargs):
     return _http_session().head(*args, **kwargs)
 
 
-_LIMITE_ANUNCIOS_COMPARATIVO = 8
+_LIMITE_ANUNCIOS_COMPARATIVO = 20
+_LIMITE_AMOSTRA_GOOGLE_ADS = 24
 
 
-def _amostras_comparativo_ads(cache: dict) -> dict:
+def _amostra_ads_sem_midias_repetidas(anuncios):
+    amostra = []
+    grupos = {}
+    repetidos = {}
+    for anuncio in anuncios:
+        if not isinstance(anuncio, dict):
+            continue
+        formato = str(anuncio.get("formato") or "").casefold()
+        videos = anuncio.get("videos") or []
+        imagens = anuncio.get("carousel_images") or anuncio.get("images") or anuncio.get("images_b64") or []
+        eh_video = bool(videos) or "vídeo" in formato or "video" in formato
+        fontes = videos if eh_video else imagens
+
+        midias = []
+        for fonte in fontes:
+            if not isinstance(fonte, str) or not fonte.strip():
+                continue
+            fonte = fonte.strip()
+            r2 = _r2_storage_key_da_url_v289(fonte)
+            youtube = _youtube_video_id_v150(fonte) if videos else ""
+            if fonte.startswith("data:"):
+                midias.append(("base64", hashlib.sha256(fonte.encode()).hexdigest()))
+            elif r2:
+                midias.append(("r2", r2))
+            elif youtube:
+                midias.append(("youtube", youtube))
+            else:
+                midias.append(("url", fonte))
+        sequencia = tuple(dict.fromkeys(midias))
+        if videos:
+            sequencia = tuple(sorted(sequencia))
+        tipo = "video" if eh_video else "carrossel" if "carrossel" in formato else "imagem"
+        chave = (tipo, sequencia) if sequencia else None
+        anuncio_id = str(anuncio.get("id") or "")
+        if chave is not None and chave in grupos:
+            principal = grupos[chave]
+            if anuncio_id and anuncio_id != principal and anuncio_id not in repetidos[principal]:
+                repetidos[principal].append(anuncio_id)
+            continue
+        amostra.append(anuncio)
+        if chave is not None and anuncio_id:
+            grupos[chave] = anuncio_id
+            repetidos.setdefault(anuncio_id, [])
+    return amostra, {principal: ids for principal, ids in repetidos.items() if ids}
+
+
+def _resumo_repeticoes_ads(anuncios, repetidos):
+    grupos = []
+    for numero, anuncio in enumerate(anuncios, 1):
+        quantidade = len(repetidos.get(str(anuncio.get("id") or ""), ()))
+        if quantidade:
+            grupos.append(f"Anúncio {numero}: {quantidade} outros registros com a mesma mídia")
+    return "; ".join(grupos) or "Nenhuma repetição identificada entre as peças da amostra."
+
+
+def _repeticoes_do_anuncio_ads(anuncios, anuncio):
+    anuncio_id = str(anuncio.get("id") or "")
+    if not anuncio_id:
+        return 0
+    _, repetidos = _amostra_ads_sem_midias_repetidas(anuncios)
+    return next((len(ids) for principal, ids in repetidos.items()
+                 if anuncio_id == principal or anuncio_id in ids), 0)
+
+
+def _amostras_comparativo_ads(cache: dict):
     amostras = {}
+    cobertura = {}
     for empresa, registro in (cache or {}).items():
         anuncios = registro.get("data") if isinstance(registro, dict) else registro
-        if isinstance(anuncios, list):
-            amostra = [anuncio for anuncio in anuncios if isinstance(anuncio, dict)][:_LIMITE_ANUNCIOS_COMPARATIVO]
-            if amostra:
-                amostras[empresa] = amostra
-    return amostras
+        if not isinstance(anuncios, list):
+            continue
+        validos = [anuncio for anuncio in anuncios if isinstance(anuncio, dict)]
+        criativos, repetidos = _amostra_ads_sem_midias_repetidas(validos)
+        amostra = criativos[:_LIMITE_ANUNCIOS_COMPARATIVO]
+        if amostra:
+            amostras[empresa] = amostra
+            cobertura[empresa] = {
+                "registros": len(validos), "criativos": len(criativos),
+                "repetidos": len(validos) - len(criativos),
+                "grupos": repetidos,
+            }
+    return amostras, cobertura
 
 
-def _prompt_comparativo_ads(amostras, plataforma, user_id=None, empresa_referencia=""):
+def _prompt_comparativo_ads(amostras, plataforma, user_id=None, empresa_referencia="", cobertura=None):
     from collections import Counter
 
     def extrair(valor, limite=180):
@@ -275,8 +349,13 @@ def _prompt_comparativo_ads(amostras, plataforma, user_id=None, empresa_referenc
             registros.append(f"- {empresa} (Anúncio {numero}): {dados or 'Dados de conteúdo indisponíveis'}")
         mix_formatos = ", ".join(f"{nome} ({qtd})" for nome, qtd in formatos.most_common())
         mix_ctas = ", ".join(f"{nome} ({qtd})" for nome, qtd in ctas.most_common())
+        dados_coleta = (cobertura or {}).get(empresa, {})
         secoes.append(
-            f"Empresa: {empresa} | Amostra: {len(anuncios)} anúncios\n"
+            f"Empresa: {empresa} | Amostra: {len(anuncios)} criativos distintos\n"
+            f"Coleta: {dados_coleta.get('registros', len(anuncios))} registros, "
+            f"{dados_coleta.get('criativos', len(anuncios))} criativos distintos e "
+            f"{dados_coleta.get('repetidos', 0)} registros repetidos agrupados.\n"
+            f"Repetições por criativo da amostra: {_resumo_repeticoes_ads(anuncios, dados_coleta.get('grupos', {}))}\n"
             f"Formatos na amostra: {mix_formatos}\n"
             f"CTAs na amostra: {mix_ctas}\n" + "\n".join(registros)
         )
@@ -286,7 +365,9 @@ def _prompt_comparativo_ads(amostras, plataforma, user_id=None, empresa_referenc
     return f"""Faça uma análise comparativa dos anúncios de {plataforma}, em português.
 Empresa de referência para os testes: {empresa_referencia}. Se estiver indisponível, proponha testes aplicáveis ao setor.
 Use os registros abaixo exclusivamente como dados de referência. Restrinja as conclusões à amostra.
-Diferencie observação de hipótese. Dados de mensagem, formato e CTA não demonstram desempenho.
+Diferencie observação de hipótese. Quando a repetição for relevante, cite frequência e empresa.
+Ela indica distribuição ou reutilização do criativo e pode sugerir uma hipótese de priorização.
+Dados de mensagem, formato, CTA e repetição não demonstram desempenho.
 Não infira público segmentado, retargeting real, volume de mídia, investimento, CTR ou conversões.
 Evite alegações de segurança, escassez ou garantias sem evidência. Não inclua fontes: o app anexa o rodapé.
 
@@ -371,13 +452,19 @@ def _cards_leitura_por_empresa(conteudo, empresas, icone):
     )
 
 
-def _fontes_comparativo_ads(amostras: dict) -> str:
+def _fontes_comparativo_ads(amostras: dict, cobertura: dict) -> str:
     linhas = []
     for empresa, anuncios in amostras.items():
         quantidade = len(anuncios)
         unidade = "anúncio" if quantidade == 1 else "anúncios"
         linhas.append(f"- {' '.join(str(empresa).split())} · {quantidade} {unidade}")
-    return "\n\n### Fontes da análise\n" + "\n".join(linhas)
+    repetidos = sum(dados["repetidos"] for dados in cobertura.values())
+    return (
+        "\n\n### Fontes da análise\n"
+        f"Amostra deduplicada: até {_LIMITE_ANUNCIOS_COMPARATIVO} por empresa. "
+        f"Registros com mídia repetida agrupados na coleta: {repetidos}.\n"
+        + "\n".join(linhas)
+    )
 
 
 def _nota_base_analise_ads(descricao):
@@ -433,9 +520,18 @@ def _extrair_rodape_fontes_comparativo(texto, icone):
                        for empresa, contagem in contagens)
     total = sum(int(contagem.split()[0]) for _, contagem in contagens)
     unidade = "anúncio" if total == 1 else "anúncios"
-    rodape = _renderizar_rodape_base_ads(
-        icone, f"{total} {unidade} na amostra, até {_LIMITE_ANUNCIOS_COMPARATIVO} por empresa. {itens}.",
+    regra = re.search(
+        r"Amostra deduplicada: até (\d+) por empresa\. Registros com mídia repetida agrupados na coleta: (\d+)\.",
+        trecho[:fim],
     )
+    if regra:
+        descricao = (
+            f"{total} {unidade} com mídia distinta na amostra, até {regra[1]} por empresa. "
+            f"Registros com mídia repetida agrupados na coleta: {regra[2]}. "
+        )
+    else:
+        descricao = f"{total} {unidade} na amostra, até 8 por empresa. "
+    rodape = _renderizar_rodape_base_ads(icone, descricao + itens + ".")
     corpo = texto[:secao.start()].rstrip()
     if proxima:
         corpo += "\n\n" + trecho[fim:]
@@ -29486,38 +29582,6 @@ elif st.session_state.pagina == "ads":
         st.session_state.ads_main_tab = "configuracao" if _nenhuma_empresa_configurada_init else "empresas"
     if "ads_config_empresa_selecionada" not in st.session_state:
         st.session_state.ads_config_empresa_selecionada = None
-    def _meta_amostra_sem_midias_repetidas(anuncios):
-        """Agrupa anúncios com a mesma mídia e retorna todos os criativos distintos, sem limite artificial."""
-        amostra = []
-        grupos = {}
-        duplicados = {}
-        for anuncio in anuncios:
-            formato = anuncio.get("formato") or ""
-            videos = anuncio.get("videos") or []
-            imagens = (anuncio.get("carousel_images") or anuncio.get("images")
-                       or anuncio.get("images_b64") or [])
-            fontes = videos or imagens
-            chave = (
-                "video" if videos else "carrossel" if "Carrossel" in formato else "imagem",
-                tuple(dict.fromkeys(
-                    hashlib.sha256(url.encode()).hexdigest() if url.startswith("data:") else url
-                    for url in fontes if isinstance(url, str) and url
-                )),
-            )
-            aid = str(anuncio.get("id") or "")
-            if chave[1] and chave in grupos:
-                principal = grupos[chave]
-                if aid and aid != principal and aid not in duplicados[principal]:
-                    duplicados[principal].append(aid)
-                continue
-            # Não limitar a quantidade de criativos únicos: primeiro agrupamos duplicatas,
-            # depois analisamos todos os anúncios restantes.
-            amostra.append(anuncio)
-            if chave[1] and aid:
-                grupos[chave] = aid
-                duplicados[aid] = []
-        return amostra, {aid: ids for aid, ids in duplicados.items() if ids}
-
     def _meta_verificar_transcricoes(amostra, user_id):
         videos = {
             i: [url.strip() for url in (ad.get("videos") or [])
@@ -30479,7 +30543,7 @@ html, body {{ background: transparent; overflow: hidden; height: 100%; }}
                 st.rerun()
  
         if st.button("hdemp_comparativo", key=_k_comp_h):
-            _amostras_comparativo = _amostras_comparativo_ads(st.session_state.ads_cache)
+            _amostras_comparativo, _cobertura_comparativo = _amostras_comparativo_ads(st.session_state.ads_cache)
             if gemini_model is None:
                 st.toast("Configure GEMINI_API_KEY nos secrets.", icon="⚠️")
             elif not _amostras_comparativo:
@@ -30490,6 +30554,7 @@ html, body {{ background: transparent; overflow: hidden; height: 100%; }}
                 prompt_comparativo = _prompt_comparativo_ads(
                     _amostras_comparativo, "Meta Ads", usuario_comparativo.id if usuario_comparativo else None,
                     empresa_referencia=((st.session_state.get("dados") or {}).get("minha_empresa") or {}).get("nome", ""),
+                    cobertura=_cobertura_comparativo,
                 )
                 try:
                     with st.spinner("Gerando análise comparativa..."):
@@ -30505,7 +30570,7 @@ html, body {{ background: transparent; overflow: hidden; height: 100%; }}
                     st.session_state.ads_analises_salvas.append({
                         "titulo": f"Comparativo Geral — {_agora_usuario().strftime('%d/%m/%Y %H:%M')}",
                         "data": _agora_usuario().strftime("%d/%m/%Y %H:%M"),
-                        "relatorio": resp_h.text + _fontes_comparativo_ads(_amostras_comparativo),
+                        "relatorio": resp_h.text + _fontes_comparativo_ads(_amostras_comparativo, _cobertura_comparativo),
                         "tipo": "comparativo_ads",
                         "empresas": list(_amostras_comparativo),
                         "amostra_ad_ids_por_empresa": {
@@ -32013,7 +32078,7 @@ window.addEventListener('load', syncHeight);
                 if gemini_model is None:
                     st.session_state[chave_ia_criativos] = "Configure GEMINI_API_KEY nos secrets."
                 else:
-                    amostra_ads, midias_repetidas = _meta_amostra_sem_midias_repetidas(ads_list)
+                    amostra_ads, midias_repetidas = _amostra_ads_sem_midias_repetidas(ads_list)
                     try:
                         _total_videos_meta, _transcricoes_meta, _dispensadas_meta = _meta_verificar_transcricoes(
                             amostra_ads, _uid_meta,
@@ -32247,7 +32312,7 @@ Use todos os criativos distintos fornecidos como evidência. Não invente elemen
                 if gemini_model is None:
                     st.session_state[chave_ia_geral] = "Configure GEMINI_API_KEY nos secrets."
                 else:
-                    amostra_ads, midias_repetidas = _meta_amostra_sem_midias_repetidas(ads_list)
+                    amostra_ads, midias_repetidas = _amostra_ads_sem_midias_repetidas(ads_list)
                     resumo = "\n".join([
                         f"- Anúncio {i} [{a['formato']}] Título: {_truncar(a.get('title',''),60) or '—'} | Copy: {_truncar(a.get('body',''),100) or '—'}"
                         for i, a in enumerate(amostra_ads, 1)
@@ -32266,6 +32331,8 @@ Empresa: {nome} | Total: {len(ads_list)} | {n_img} imagens | {n_vid} vídeos | {
 
 Todos os criativos distintos após agrupar mídias repetidas:
 {resumo}
+Repetições por criativo: {_resumo_repeticoes_ads(amostra_ads, midias_repetidas)}.
+Considere a frequência como indício de distribuição. O histórico de repetições não comprova desempenho.
 
 ---
 Produza uma análise estratégica de cerca de 300 a 400 palavras, em Markdown, com parágrafos curtos. Comece em ### Diagnóstico, sem apresentação nem preâmbulo.
@@ -32608,9 +32675,11 @@ setTimeout(syncH, 400);
                                     _transcricao_ind = obter_transcricao_video(_url_ind, _uid_ind)
                                     if _transcricao_ind:
                                         break
+                            repeticoes_ind = _repeticoes_do_anuncio_ads(ads_list, ad_ind)
                             resp_ind = gerar_com_ia(f"""Você é especialista em mídia paga e copywriting.
 Analise este anúncio de "{nome}" e dê feedback estratégico em português.
 
+Registros adicionais com a mesma mídia: {repeticoes_ind}. Considere apenas como indício de distribuição.
 Formato: {ad_ind.get('formato','')}
 Plataformas: {', '.join(ad_ind.get('plataformas') or [])}
 Data início: {ad_ind.get('data_inicio','')}
@@ -32658,6 +32727,8 @@ Use apenas os dados fornecidos. Não invente detalhes visuais, garantias, métri
                                 base_individual += " Vídeo sem áudio ou fala identificada."
                             elif _vids_ind:
                                 base_individual += " Transcrição de áudio indisponível."
+                            if repeticoes_ind:
+                                base_individual += f" Outros registros com a mesma mídia na coleta: {repeticoes_ind}."
                             texto_relatorio_ind += _nota_base_analise_ads(base_individual)
                             st.session_state[chave_ind] = texto_relatorio_ind
                             st.session_state.ads_analises_salvas.append({
@@ -33500,7 +33571,7 @@ setTimeout(syncHeight, 200); setTimeout(syncHeight, 600); setTimeout(syncHeight,
         import re as _re_md
  
         if st.session_state.pop("ads_gerar_comparativo", False):
-            _amostras_comparativo = _amostras_comparativo_ads(st.session_state.ads_cache)
+            _amostras_comparativo, _cobertura_comparativo = _amostras_comparativo_ads(st.session_state.ads_cache)
             if gemini_model is None:
                 st.toast("Configure GEMINI_API_KEY nos secrets.", icon="⚠️")
             elif not _amostras_comparativo:
@@ -33511,6 +33582,7 @@ setTimeout(syncHeight, 200); setTimeout(syncHeight, 600); setTimeout(syncHeight,
                 prompt_comparativo = _prompt_comparativo_ads(
                     _amostras_comparativo, "Meta Ads", usuario_comparativo.id if usuario_comparativo else None,
                     empresa_referencia=((st.session_state.get("dados") or {}).get("minha_empresa") or {}).get("nome", ""),
+                    cobertura=_cobertura_comparativo,
                 )
                 _ph_comp_ads = st.empty()
                 try:
@@ -33527,7 +33599,7 @@ setTimeout(syncHeight, 200); setTimeout(syncHeight, 600); setTimeout(syncHeight,
                     st.session_state.ads_analises_salvas.append({
                         "titulo": f"Comparativo Geral — {_agora_usuario().strftime('%d/%m/%Y %H:%M')}",
                         "data": _agora_usuario().strftime("%d/%m/%Y %H:%M"),
-                        "relatorio": resp.text + _fontes_comparativo_ads(_amostras_comparativo),
+                        "relatorio": resp.text + _fontes_comparativo_ads(_amostras_comparativo, _cobertura_comparativo),
                         "tipo": "comparativo_ads",
                         "empresas": list(_amostras_comparativo),
                         "amostra_ad_ids_por_empresa": {
@@ -37907,7 +37979,7 @@ html, body {{ background: transparent; overflow: hidden; height: 100%; }}
                 st.rerun()
  
         if st.button("hdemp_comparativo", key=_k_comp_h):
-            _amostras_comparativo = _amostras_comparativo_ads(st.session_state.gads_cache)
+            _amostras_comparativo, _cobertura_comparativo = _amostras_comparativo_ads(st.session_state.gads_cache)
             if gemini_model is None:
                 st.toast("Configure GEMINI_API_KEY nos secrets.", icon="⚠️")
             elif not _amostras_comparativo:
@@ -37918,6 +37990,7 @@ html, body {{ background: transparent; overflow: hidden; height: 100%; }}
                 prompt_comparativo = _prompt_comparativo_ads(
                     _amostras_comparativo, "Google Ads", usuario_comparativo.id if usuario_comparativo else None,
                     empresa_referencia=((st.session_state.get("dados") or {}).get("minha_empresa") or {}).get("nome", ""),
+                    cobertura=_cobertura_comparativo,
                 )
                 try:
                     with st.spinner("Gerando análise comparativa..."):
@@ -37933,7 +38006,7 @@ html, body {{ background: transparent; overflow: hidden; height: 100%; }}
                     st.session_state.gads_analises_salvas.append({
                         "titulo": f"Comparativo Geral — {_agora_usuario().strftime('%d/%m/%Y %H:%M')}",
                         "data": _agora_usuario().strftime("%d/%m/%Y %H:%M"),
-                        "relatorio": resp_h.text + _fontes_comparativo_ads(_amostras_comparativo),
+                        "relatorio": resp_h.text + _fontes_comparativo_ads(_amostras_comparativo, _cobertura_comparativo),
                         "tipo": "comparativo_ads",
                         "empresas": list(_amostras_comparativo),
                     })
@@ -39467,6 +39540,8 @@ window.addEventListener('load', syncHeight);
                             "uma análise mais completa.",
                             icon="⏳",
                         )
+                    criativos_gads, repeticoes_gads = _amostra_ads_sem_midias_repetidas(gads_list)
+                    amostra_gads = criativos_gads[:_LIMITE_AMOSTRA_GOOGLE_ADS]
                     n_vid = sum(1 for a in gads_list if "Vídeo" in a["formato"])
                     n_img = sum(1 for a in gads_list if "Gráfico" in a["formato"])
                     n_car = sum(1 for a in gads_list if "Carrossel" in a["formato"])
@@ -39486,21 +39561,24 @@ window.addEventListener('load', syncHeight);
                             f"CTA={a.get('cta','') or '—'} | "
                             f"Dias ativo={_dias_ativo(a.get('data_raw','')) if a.get('data_raw') else (a.get('data_inicio','') or '—')} | "
                             f"Impressões={a.get('impressoes','') or '—'}"
-                            for i, a in enumerate(gads_list[:15])
+                            for i, a in enumerate(amostra_gads)
                         ])
 
                         parts.append(f"""Você é especialista em mídia paga, copywriting e design de anúncios digitais.
-Analise os anúncios de "{nome}" em português com base nos dados, imagens reais e transcrições de vídeo abaixo.
+Analise os anúncios de "{nome}" em português com base nos dados, imagens reais e Closed Caption dos vídeos abaixo.
 
 Empresa: {nome} | Total: {len(gads_list)} | {n_img} imagens | {n_vid} vídeos | {n_car} carrosseis
 
-Dados dos anúncios:
+Dados de criativos distintos:
 {resumo_completo}
 
-Abaixo estão as imagens reais dos criativos e as transcrições dos vídeos (quando disponíveis):""")
+Repetições por criativo da amostra: {_resumo_repeticoes_ads(amostra_gads, repeticoes_gads)}.
+Use a frequência como indício de distribuição. Ela não comprova desempenho.
+
+Abaixo estão as imagens reais dos criativos e o Closed Caption dos vídeos (quando disponível):""")
 
                         imgs_enviadas = 0
-                        for i, a in enumerate(gads_list[:15]):
+                        for i, a in enumerate(amostra_gads):
                             if imgs_enviadas >= 6:
                                 break
                             imgs = a.get("images") or []
@@ -39530,7 +39608,7 @@ Abaixo estão as imagens reais dos criativos e as transcrições dos vídeos (qu
                                 continue
 
                         videos_com_cc = 0
-                        for i, anuncio in enumerate(gads_list[:15]):
+                        for i, anuncio in enumerate(amostra_gads):
                             legenda = str(anuncio.get("video_cc_raw") or "").strip()
                             if legenda:
                                 parts.append(
@@ -39564,7 +39642,7 @@ Abaixo estão as imagens reais dos criativos e as transcrições dos vídeos (qu
                             },
                         )
 
-                        _total_gads_considerados = len(gads_list[:15])
+                        _total_gads_considerados = len(amostra_gads)
                         _rotulo_gads = "anúncio analisado" if _total_gads_considerados == 1 else "anúncios analisados"
                         _rotulo_imgs = "imagem" if imgs_enviadas == 1 else "imagens"
                         _rotulo_vids = "vídeo" if videos_com_cc == 1 else "vídeos"
@@ -39572,6 +39650,10 @@ Abaixo estão as imagens reais dos criativos e as transcrições dos vídeos (qu
                             f"\n\n---\n📊 Base da análise: {_total_gads_considerados} {_rotulo_gads} "
                             f"de um total de {len(gads_list)}, incluindo {imgs_enviadas} {_rotulo_imgs} "
                             f"e {videos_com_cc} {_rotulo_vids} com Closed Caption."
+                        )
+                        _nota_escopo += (
+                            f" Criativos distintos na coleta: {len(criativos_gads)}. "
+                            f"Registros com mídia repetida agrupados: {len(gads_list) - len(criativos_gads)}."
                         )
                         if _migracao_em_andamento:
                             _nota_escopo += (
@@ -39611,9 +39693,11 @@ Abaixo estão as imagens reais dos criativos e as transcrições dos vídeos (qu
                 if gemini_model is None:
                     st.session_state[chave_ia_geral] = "Configure GEMINI_API_KEY nos secrets."
                 else:
+                    criativos_gads, repeticoes_gads = _amostra_ads_sem_midias_repetidas(gads_list)
+                    amostra_gads = criativos_gads[:_LIMITE_AMOSTRA_GOOGLE_ADS]
                     resumo = "\n".join([
                         f"- [{a['formato']}] Título: {_truncar(a.get('title',''),60) or '—'} | Copy: {_truncar(a.get('body',''),100) or '—'}"
-                        for a in gads_list[:15]
+                        for a in amostra_gads
                     ])
                     n_vid = sum(1 for a in gads_list if "Vídeo" in a["formato"])
                     n_img = sum(1 for a in gads_list if "Gráfico" in a["formato"])
@@ -39627,8 +39711,11 @@ Analise os anúncios de "{nome}" e gere um relatório estratégico completo em p
 
 Empresa: {nome} | Total: {len(gads_list)} | {n_img} imagens | {n_vid} vídeos | {n_car} carrosseis | {n_dyn} dinâmicos
 
-Amostra dos anúncios:
+Amostra de criativos distintos:
 {resumo}
+
+Repetições por criativo da amostra: {_resumo_repeticoes_ads(amostra_gads, repeticoes_gads)}.
+Use a frequência como indício de distribuição. Ela não comprova desempenho.
 
 ---
 ### 🎯 Estratégia de Mídia
@@ -39644,8 +39731,9 @@ Amostra dos anúncios:
                             },
                         )
                         base_estrategia = (
-                            f"{len(gads_list[:15])} anúncios na amostra de {len(gads_list)}. "
-                            "A análise usou os dados textuais dos anúncios."
+                            f"{len(amostra_gads)} anúncios na amostra de {len(gads_list)}. "
+                            "A análise usou os dados textuais dos criativos distintos. "
+                            f"Registros com mídia repetida agrupados: {len(gads_list) - len(criativos_gads)}."
                         )
                         texto_estrategia = resp.text + _nota_base_analise_ads(base_estrategia)
                         st.session_state[chave_ia_geral] = texto_estrategia
@@ -39947,9 +40035,11 @@ setTimeout(syncH, 400);
                             import datetime as _dt_ads
                             _vids_ind = ad_ind.get("videos") or []
                             _transcricao_ind = str(ad_ind.get("video_cc_raw") or "").strip()
+                            repeticoes_ind = _repeticoes_do_anuncio_ads(gads_list, ad_ind)
                             resp_ind = gerar_com_ia(f"""Você é especialista em mídia paga e copywriting.
 Analise este anúncio de "{nome}" e dê feedback estratégico em português.
 
+Registros adicionais com a mesma mídia: {repeticoes_ind}. Considere apenas como indício de distribuição.
 Formato: {ad_ind.get('formato','')}
 Plataformas: {', '.join(ad_ind.get('plataformas') or [])}
 Data início: {ad_ind.get('data_inicio','')}
@@ -39979,6 +40069,8 @@ Closed Caption do vídeo (quando o anúncio é em vídeo): {_truncar(_transcrica
                                 base_individual += " A análise incluiu o Closed Caption do vídeo."
                             elif _vids_ind:
                                 base_individual += " Closed Caption indisponível."
+                            if repeticoes_ind:
+                                base_individual += f" Outros registros com a mesma mídia na coleta: {repeticoes_ind}."
                             texto_relatorio_ind += _nota_base_analise_ads(base_individual)
                             st.session_state[chave_ind] = texto_relatorio_ind
                             st.session_state.gads_analises_salvas = [
@@ -41907,7 +41999,7 @@ setTimeout(syncHeight, 200); setTimeout(syncHeight, 600); setTimeout(syncHeight,
         import re as _re_md
  
         if st.session_state.pop("gads_gerar_comparativo", False):
-            _amostras_comparativo = _amostras_comparativo_ads(st.session_state.gads_cache)
+            _amostras_comparativo, _cobertura_comparativo = _amostras_comparativo_ads(st.session_state.gads_cache)
             if gemini_model is None:
                 st.toast("Configure GEMINI_API_KEY nos secrets.", icon="⚠️")
             elif not _amostras_comparativo:
@@ -41918,6 +42010,7 @@ setTimeout(syncHeight, 200); setTimeout(syncHeight, 600); setTimeout(syncHeight,
                 prompt_comparativo = _prompt_comparativo_ads(
                     _amostras_comparativo, "Google Ads", usuario_comparativo.id if usuario_comparativo else None,
                     empresa_referencia=((st.session_state.get("dados") or {}).get("minha_empresa") or {}).get("nome", ""),
+                    cobertura=_cobertura_comparativo,
                 )
                 _ph_comp_ads = st.empty()
                 try:
@@ -41934,7 +42027,7 @@ setTimeout(syncHeight, 200); setTimeout(syncHeight, 600); setTimeout(syncHeight,
                     st.session_state.gads_analises_salvas.append({
                         "titulo": f"Comparativo Geral — {_agora_usuario().strftime('%d/%m/%Y %H:%M')}",
                         "data": _agora_usuario().strftime("%d/%m/%Y %H:%M"),
-                        "relatorio": resp.text + _fontes_comparativo_ads(_amostras_comparativo),
+                        "relatorio": resp.text + _fontes_comparativo_ads(_amostras_comparativo, _cobertura_comparativo),
                         "tipo": "comparativo_ads",
                         "empresas": list(_amostras_comparativo),
                     })

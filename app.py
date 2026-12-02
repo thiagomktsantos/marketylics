@@ -299,7 +299,7 @@ Compare as diferenças que mais afetam a proposta de valor, a copy e o CTA.
 Explique quais padrões aparecem em várias empresas e onde há diferenciação. Use contagens da amostra quando pertinentes.
 
 ### Leitura por empresa
-Dedique um parágrafo a cada empresa. Mostre a promessa mais recorrente, o principal argumento
+Dedique um parágrafo a cada empresa e comece com **Nome exato da empresa** seguido de dois-pontos. Mostre a promessa mais recorrente, o principal argumento
 ou prova usada para sustentá-la e o padrão de formato ou CTA. Aponte uma lacuna concreta quando houver evidência.
 
 ### Evidências
@@ -314,6 +314,61 @@ Use linhas com os rótulos em negrito: Motivação, Hipótese, Controle, Variaç
 Vincule a motivação a um anúncio citado, altere só uma variável, escreva uma variação concreta
 e indique uma métrica primária e, quando necessário, uma métrica de controle.
 """
+
+
+def _cards_leitura_por_empresa(conteudo, empresas, icone):
+    from html import escape, unescape
+
+    nomes = {str(empresa).casefold(): str(empresa) for empresa in empresas or [] if empresa}
+    if not nomes:
+        return conteudo
+
+    alternativas = "|".join(re.escape(nome) for nome in sorted(nomes, key=len, reverse=True))
+    inicio_empresa = re.compile(rf"^(?:(?:a|o|as|os)\s+)?({alternativas})(?![\w-])", re.IGNORECASE)
+    partes = re.split(r"(<p(?:\s[^>]*)?>.*?</p>)", conteudo, flags=re.DOTALL)
+    cards = {}
+    demais = []
+    icone = icone.replace("<svg ", '<svg width="26" height="26" ', 1)
+
+    for parte in partes:
+        paragrafo = re.fullmatch(r"<p(?:\s[^>]*)?>(.*?)</p>", parte, flags=re.DOTALL)
+        if not paragrafo:
+            if parte.strip():
+                demais.append(parte)
+            continue
+        corpo = paragrafo[1]
+        texto = unescape(re.sub(r"<[^>]+>", "", corpo)).strip()
+        empresa = inicio_empresa.match(texto)
+        if not empresa:
+            demais.append(parte)
+            continue
+        nome = nomes[empresa[1].casefold()]
+        prefixo = re.compile(
+            rf"^(?:<(?:strong|b|em)>)*{re.escape(escape(nome))}"
+            r"(?:</(?:strong|b|em)>)*\s*(?::|[–—])\s*", re.IGNORECASE,
+        )
+        corpo = prefixo.sub("", corpo, count=1) or corpo
+        cards.setdefault(nome, []).append(f'<p style="margin:0 0 8px;">{corpo}</p>')
+
+    if not cards:
+        return conteudo
+
+    grade = "".join(
+        '<article class="leitura-empresa-card" style="min-width:0;overflow:hidden;border:1px solid #dce7f0;'
+        'border-radius:12px;background:#fff;">'
+        '<div style="display:grid;justify-items:center;gap:4px;padding:10px;'
+        'background:#e7f1fb;color:#245b91;text-align:center;font-weight:700;">'
+        f'<span aria-hidden="true" style="display:flex;">{icone}</span><span>{escape(nome)}</span></div>'
+        '<div style="padding:14px 16px 8px;line-height:1.6;overflow-wrap:anywhere;">'
+        + "".join(paragrafos) + '</div></article>'
+        for nome, paragrafos in cards.items()
+    )
+    return (
+        "".join(demais)
+        + '<div class="leitura-empresa-grade" style="display:grid;gap:12px;'
+        'grid-template-columns:repeat(auto-fit,minmax(min(100%,max(350px,calc((100% - 12px)/2))),1fr));">'
+        + grade + '</div>'
+    )
 
 
 def _fontes_comparativo_ads(amostras: dict) -> str:
@@ -26901,6 +26956,8 @@ Seja direto e objetivo, baseando-se apenas no conteúdo real do site.
                     import time as _time; _time.sleep(1.5)
                     modal_site_placeholder.empty()
 
+                    st.session_state.sites_analise_subtab = "individual"
+                    st.session_state["_abrir_relatorio_sites_recente"] = True
                     st.session_state.sites_main_tab = "analise"
                     st.rerun()
 
@@ -26935,6 +26992,9 @@ Seja direto e objetivo, baseando-se apenas no conteúdo real do site.
                 }
 
             relatorio = gerar_relatorio_posicionamento(empresa_principal, concorrentes_data, user_id=user_id)
+            if not relatorio or relatorio.startswith(("Erro", "Nenhum conteúdo", "⏳")):
+                raise RuntimeError(relatorio or "A análise de sites retornou vazia.")
+
 
             nomes_com_url = [f"{s['nome']} ({s['url']})" for s in sites_disponiveis]
             titulo_auto = f"Relatório Geral — {' vs. '.join(nomes_com_url)} — {_agora_usuario().strftime('%d/%m/%Y %H:%M')}"
@@ -26957,61 +27017,54 @@ Seja direto e objetivo, baseando-se apenas no conteúdo real do site.
         except Exception as e:
             atualizar_atividade(atividade_id, "erro", {"motivo": str(e)})
 
-    if gerar_btn:
+    if gerar_btn and not st.session_state.get("_atividade_comparativa_sites"):
         _id_ativ_comparativa = criar_atividade(
             st.session_state.user.id, "analise_ia", "Gerando relatório comparativo de sites"
         )
-        threading.Thread(
-            target=_gerar_comparativa_background,
-            args=(st.session_state.user.id, sites_disponiveis, _id_ativ_comparativa),
-            daemon=True,
-        ).start()
-
-        st.session_state["_comparativa_em_andamento"] = True
-        st.rerun()
-
-    if st.session_state.get("_comparativa_em_andamento"):
-        _ultima_comparativa_ativ = None
-        try:
-            _res_ativ_comp2 = (
-                supabase.table("atividades")
-                .select("status")
-                .eq("user_id", st.session_state.user.id)
-                .eq("tipo", "analise_ia")
-                .order("criado_em", desc=True)
-                .limit(1)
-                .execute()
-            )
-            if _res_ativ_comp2.data:
-                _ultima_comparativa_ativ = _res_ativ_comp2.data[0]
-        except Exception:
-            pass
-
-        if _ultima_comparativa_ativ and _ultima_comparativa_ativ.get("status") in ("concluido", "erro"):
-            try:
-                res_reload = (
-                    supabase.table("ci_dados")
-                    .select("analises_salvas, relatorio_sites")
-                    .eq("user_id", st.session_state.user.id)
-                    .execute()
-                )
-                if res_reload.data:
-                    st.session_state.analises_salvas = res_reload.data[0].get("analises_salvas") or []
-                    st.session_state.relatorio_sites = res_reload.data[0].get("relatorio_sites") or {}
-            except Exception:
-                pass
-            st.session_state["_comparativa_em_andamento"] = False
-            st.session_state.sites_main_tab = "analise"
+        if _id_ativ_comparativa:
+            st.session_state["_atividade_comparativa_sites"] = _id_ativ_comparativa
+            threading.Thread(
+                target=_gerar_comparativa_background,
+                args=(st.session_state.user.id, sites_disponiveis, _id_ativ_comparativa),
+                daemon=True,
+            ).start()
             st.rerun()
         else:
-            st.info(
-                "🔵 Relatório comparativo rodando em background — a página já pode ser usada "
-                "normalmente. Acompanhe no sino de notificações; quando terminar, clique em "
-                "atualizar abaixo pra ver o relatório novo.",
-                icon="🔵",
-            )
-            if st.button("🔄 Verificar se o relatório terminou", key="_btn_verificar_comparativa"):
-                st.rerun()
+            st.error("Não foi possível registrar a análise comparativa de sites.")
+
+    if st.session_state.get("_atividade_comparativa_sites"):
+        @st.fragment(run_every="3s")
+        def _acompanhar_comparativo_sites():
+            atividade_id = st.session_state.get("_atividade_comparativa_sites")
+            user_id = st.session_state.user.id
+            try:
+                registros = (
+                    supabase.table("atividades").select("status, detalhes")
+                    .eq("user_id", user_id).eq("id", atividade_id).execute()
+                ).data or []
+                atividade = registros[0] if registros else {}
+                if atividade.get("status") == "concluido":
+                    resultados = (
+                        supabase.table("ci_dados").select("analises_salvas, relatorio_sites")
+                        .eq("user_id", user_id).execute()
+                    ).data or []
+                    if resultados:
+                        st.session_state.analises_salvas = resultados[0].get("analises_salvas") or []
+                        st.session_state.relatorio_sites = resultados[0].get("relatorio_sites") or {}
+                        st.session_state.pop("_atividade_comparativa_sites", None)
+                        st.session_state.sites_main_tab = "analise"
+                        st.session_state.sites_analise_subtab = "geral"
+                        st.session_state["_abrir_relatorio_sites_recente"] = True
+                        st.rerun(scope="app")
+                elif atividade.get("status") == "erro":
+                    st.session_state.pop("_atividade_comparativa_sites", None)
+                    st.error((atividade.get("detalhes") or {}).get("motivo") or "A análise comparativa de sites falhou.")
+                    return
+            except Exception:
+                pass
+            st.info("Gerando a análise comparativa. O relatório abrirá automaticamente quando estiver pronto.")
+
+        _acompanhar_comparativo_sites()
 
     main_tab = st.session_state.sites_main_tab
     analises_nav = st.session_state.get("analises_salvas", [])
@@ -27792,6 +27845,7 @@ html, body {{ background:transparent; font-family:'DM Sans',sans-serif; overflow
 
         if lista_sites_ativa:
             lista_sites_rev = list(reversed(lista_sites_ativa))
+            abrir_site_recente = st.session_state.pop("_abrir_relatorio_sites_recente", False)
             sites_first = lista_sites_rev[0] if lista_sites_rev else None
             sites_last  = lista_sites_rev[-1] if lista_sites_rev else None
 
@@ -28397,7 +28451,7 @@ html, body {{ background:transparent; font-family:'DM Sans',sans-serif; overflow
 
         (function() {{
             var cards = document.querySelectorAll('[id^="sb_"]');
-            if (cards.length === 1) {{
+            if (cards.length && (cards.length === 1 || {str(abrir_site_recente).lower()})) {{
                 var m = cards[0].id.match(/sb_(\\d+)/);
                 if (m) setTimeout(function() {{ toggleSite(parseInt(m[1])); }}, 150);
             }}
@@ -30460,7 +30514,9 @@ html, body {{ background: transparent; overflow: hidden; height: 100%; }}
                         },
                     })
                     salvar_ads_analises()
-                    st.toast("Análise comparativa gerada! Veja em Análise de IA.", icon="✅")
+                    st.session_state.ads_main_tab = "analise"
+                    st.session_state.ads_analise_subtab = "comparativo_ads"
+                    st.rerun()
                 except Exception as e:
                     st.toast(f"Erro ao gerar comparativo: {e}", icon="⚠️")
             st.rerun()
@@ -32178,6 +32234,7 @@ Use todos os criativos distintos fornecidos como evidência. Não invente elemen
                     _render_modal_redes_ia("concluido", f"Anúncios — {nome}", 100, _ph_ads)
                     salvar_ads_analises()
                     st.session_state.ads_main_tab = "analise"
+                    st.session_state.ads_analise_subtab = "anuncio_completo"
                     import time as _t_ads; _t_ads.sleep(1.2)
                     _ph_ads.empty()
                     st.rerun()
@@ -32252,6 +32309,7 @@ Use a amostra como evidência. Não invente elementos visuais, métricas, preço
                         _render_modal_redes_ia("concluido", f"Estratégia — {nome}", 100, _ph_ads)
                         salvar_ads_analises()
                         st.session_state.ads_main_tab = "analise"
+                        st.session_state.ads_analise_subtab = "estrategia"
                         import time as _t_ads; _t_ads.sleep(1.2)
                         _ph_ads.empty()
                         st.rerun()
@@ -33480,6 +33538,7 @@ setTimeout(syncHeight, 200); setTimeout(syncHeight, 600); setTimeout(syncHeight,
                     salvar_ads_analises()
                     import time as _t_comp_ads; _t_comp_ads.sleep(1.0)
                     _ph_comp_ads.empty()
+                    st.session_state.ads_main_tab = "analise"
                     st.session_state.ads_analise_subtab = "comparativo_ads"
                     st.rerun()
                 except Exception as e:
@@ -33896,7 +33955,7 @@ setTimeout(syncHeightTabs, 800);
                 ]
                 field_icons = {
                     'motivação': 'search', 'hipótese': 'lightbulb', 'métrica': 'chart',
-                    'criativo': 'image', 'cta': 'target', 'copy': 'megaphone',
+                    'criativo': 'image', 'cta': 'target', 'copy': 'megaphone', 'controle': 'clipboard',
                     'título': 'clipboard', 'variação': 'rocket', 'exemplo': 'lightbulb',
                 }
 
@@ -33992,7 +34051,7 @@ setTimeout(syncHeightTabs, 800);
 
                 def render_test(title, content):
                     content = _r2.sub(r'<(p|li)><em>(Exemplo:?)</em>', r'<\1 class="meta-test-example"><strong>\2</strong>', content, flags=_r2.I)
-                    content = _r2.sub(r'(<(?:p|li)><strong>[^<]+?)\s*:?</strong>\s*:?\s*', r'\1</strong>', content)
+                    content = _r2.sub(r'(<(?:p|li)><strong>[^<]+?)\s*:?</strong>\s*:?\s*', r'\1</strong> ', content)
                     content = _r2.sub(
                         r'<(p|li)><strong>(Variação[^<]*)</strong></\1>',
                         r'<\1 class="meta-field-group"><strong>\2</strong></\1>',
@@ -34010,6 +34069,8 @@ setTimeout(syncHeightTabs, 800);
                 while i2 < len(sections):
                     hdr_txt_clean, conteudo = sections[i2]
                     i2 += 1
+                    if comparativo and hdr_txt_clean.casefold() == "leitura por empresa":
+                        conteudo = _cards_leitura_por_empresa(conteudo, empresas, ICON_SVG_ADS["clipboard"])
                     priority = hdr_txt_clean.casefold() == 'prioridades de teste'
                     evidence = hdr_txt_clean.casefold() in ('evidência', 'evidências')
                     compact = priority or evidence or hdr_txt_clean.casefold() in ('diagnóstico', 'mensagem, formatos e cta')
@@ -37877,7 +37938,9 @@ html, body {{ background: transparent; overflow: hidden; height: 100%; }}
                         "empresas": list(_amostras_comparativo),
                     })
                     salvar_gads_analises()
-                    st.toast("Análise comparativa gerada! Veja em Análise de IA.", icon="✅")
+                    st.session_state.gads_main_tab = "analise"
+                    st.session_state.gads_analise_subtab = "comparativo_ads"
+                    st.rerun()
                 except Exception as e:
                     st.toast(f"Erro ao gerar comparativo: {e}", icon="⚠️")
             st.rerun()
@@ -39535,6 +39598,7 @@ Abaixo estão as imagens reais dos criativos e as transcrições dos vídeos (qu
                         _render_modal_redes_ia("concluido", f"Anúncios — {nome}", 100, _ph_ads)
                         salvar_gads_analises()
                         st.session_state.gads_main_tab = "analise"
+                        st.session_state.gads_analise_subtab = "anuncio_completo"
                         import time as _t_ads; _t_ads.sleep(1.2)
                         _ph_ads.empty()
                         st.rerun()
@@ -39600,6 +39664,7 @@ Amostra dos anúncios:
                         _render_modal_redes_ia("concluido", f"Estratégia — {nome}", 100, _ph_ads)
                         salvar_gads_analises()
                         st.session_state.gads_main_tab = "analise"
+                        st.session_state.gads_analise_subtab = "estrategia"
                         import time as _t_ads; _t_ads.sleep(1.2)
                         _ph_ads.empty()
                         st.rerun()
@@ -41876,6 +41941,7 @@ setTimeout(syncHeight, 200); setTimeout(syncHeight, 600); setTimeout(syncHeight,
                     salvar_gads_analises()
                     import time as _t_comp_ads; _t_comp_ads.sleep(1.0)
                     _ph_comp_ads.empty()
+                    st.session_state.gads_main_tab = "analise"
                     st.session_state.gads_analise_subtab = "comparativo_ads"
                     st.rerun()
                 except Exception as e:
@@ -42016,7 +42082,7 @@ setTimeout(syncHeightTabs, 800);
         icon_ativo_ads  = icons_gads_map.get(subtab_gads_ativa, ICON_SVG_ADS["clipboard"])
         label_ativo_ads = labels_gads_map.get(subtab_gads_ativa, "")
  
-        def _md_to_html_ads(txt):
+        def _md_to_html_ads(txt, analise=None):
             if not txt: return ""
             txt, rodape_fontes = _extrair_rodape_fontes_comparativo(txt, ICON_SVG_ADS["chart"])
             import re as _re
@@ -42205,6 +42271,10 @@ setTimeout(syncHeightTabs, 800);
                         hdr_txt       = m_hdr.group(2)
                         hdr_txt_clean = _limpar_titulo_gads_local(hdr_txt)
                         conteudo      = partes[i2 + 1] if i2 + 1 < len(partes) else ""
+                        if (analise or {}).get("tipo") == "comparativo_ads" and hdr_txt_clean.casefold() == "leitura por empresa":
+                            conteudo = _cards_leitura_por_empresa(
+                                conteudo, analise.get("empresas"), ICON_SVG_ADS["clipboard"],
+                            )
                         i2 += 1
                         icon_svg, icon_bg = _get_icon_for_title_ads(hdr_txt_clean)
                         title_color = _get_title_color_ads(hdr_txt_clean)
@@ -42233,7 +42303,7 @@ setTimeout(syncHeightTabs, 800);
             html = _wrap_section_ads(html)
             return html + rodape_fontes
  
-        relatorios_ads      = {str(i): _md_to_html_ads(a.get("relatorio","")) for i, a in enumerate(analises_ads)}
+        relatorios_ads      = {str(i): _md_to_html_ads(a.get("relatorio",""), a) for i, a in enumerate(analises_ads)}
         relatorios_gads_json = _json_analises.dumps(relatorios_ads, ensure_ascii=False)
         relatorios_raw_ads  = {str(i): a.get("relatorio","") for i, a in enumerate(analises_ads)}
         relatorios_raw_json = _json_analises.dumps(relatorios_raw_ads, ensure_ascii=False)
@@ -43787,6 +43857,7 @@ setHeight(false);
             return html + rodape_base
 
         historico_rev = list(reversed(historico))
+        abrir_insight_recente = st.session_state.pop("_abrir_insight_recente", False)
         relatorios_ins = {str(i): _md_to_html_insights(a.get("relatorio", "")) for i, a in enumerate(historico)}
         relatorios_ins_json = _json_ins.dumps(relatorios_ins, ensure_ascii=False)
         relatorios_raw_ins = {str(i): a.get("relatorio", "") for i, a in enumerate(historico)}
@@ -44261,7 +44332,7 @@ document.addEventListener('click', function(e) {{
 
 (function() {{
     var cards = document.querySelectorAll('[id^="rb_"]');
-    if (cards.length === 1) {{
+    if (cards.length && (cards.length === 1 || {str(abrir_insight_recente).lower()})) {{
         var m = cards[0].id.match(/rb_(\d+)/);
         if (m) setTimeout(function() {{ toggleIns(parseInt(m[1])); }}, 150);
     }}
@@ -44405,6 +44476,7 @@ setTimeout(syncH, 600);
                 "empresa": target_gerar,
             })
             salvar_analises_padrao()
+            st.session_state["_abrir_insight_recente"] = True
             st.toast("Insight gerado e salvo!", icon="✅")
         else:
             st.toast(f"{resposta}", icon="⚠️")
@@ -46079,6 +46151,8 @@ Como interpretar as métricas desta postagem?
                                     "post_idx": jp,
                                 })
                                 salvar_redes_analises()
+                                st.session_state.redes_main_tab = "analise"
+                                st.session_state.redes_analise_subtab = "postagem"
                                 st.rerun()
                             except Exception as e_post:
                                 st.session_state[chave_post_ia] = f"Erro: {e_post}"
@@ -47240,16 +47314,17 @@ Abaixo estão as imagens reais dos posts e as transcrições dos Reels (quando d
                         "perfil": r.get("handle", ""),
                         "nome": r["nome"],
                     })
-                except Exception as e:
-                    st.toast(f"Erro: {e}", icon="⚠️")
+                    _render_modal_redes_ia("concluido", _titulo_modal, 100, _ph)
+                    salvar_redes_analises()
+                    _t.sleep(1.2)
+                    _ph.empty()
+                    st.session_state.redes_main_tab = "analise"
+                    st.session_state.redes_analise_subtab = "postagem"
+                    st.rerun()
 
-                _render_modal_redes_ia("concluido", _titulo_modal, 100, _ph)
-                salvar_redes_analises()
-                _t.sleep(1.2)
-                _ph.empty()
-                st.session_state.redes_main_tab = "analise"
-                st.session_state.redes_analise_subtab = "postagem"
-                st.rerun()
+                except Exception as e:
+                    _ph.empty()
+                    st.toast(f"Erro: {e}", icon="⚠️")
 
         if resultados_ia_btns["geral"]:
             if gemini_model is None:

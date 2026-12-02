@@ -4142,26 +4142,51 @@ def verificar_transcricoes_pendentes_automaticamente(user_id: str):
             if len(linhas) < 500:
                 break
             cursor = linhas[-1]["id"]
-        if not empresas:
-            return
         atividades = (
-            supabase.table("atividades").select("detalhes")
+            supabase.table("atividades").select("id, status, detalhes")
             .eq("user_id", user_id).eq("tipo", TIPO_RECUPERACAO_TRANSCRICAO)
-            .in_("status", ["concluido", "concluido_com_erro"]).execute()
+            .execute()
         )
     except Exception:
         return
 
-    recuperadas = {(atividade.get("detalhes") or {}).get("empresa") for atividade in atividades.data or []}
+    recuperadas = set()
+    abertas = {}
+    for atividade in atividades.data or []:
+        detalhes = atividade.get("detalhes") or {}
+        empresa = detalhes.get("empresa")
+        if not empresa or detalhes.get("recuperacao_substituida"):
+            continue
+        if atividade["status"] in ("concluido", "concluido_com_erro"):
+            recuperadas.add(empresa)
+        elif atividade["status"] in ("pendente", "na_fila", "em_andamento"):
+            abertas.setdefault(empresa, []).append(atividade)
+    for empresa, atividades_abertas in abertas.items():
+        if empresa in recuperadas:
+            with _lock_transcricao_pendente:
+                if (user_id, empresa) in _transcricoes_empresa_ativas_agora:
+                    continue
+            for antiga in atividades_abertas:
+                _encerrar_recuperacao_duplicada(antiga)
+        else:
+            empresas.setdefault(empresa, (False, False))
     for empresa, (tem_nova, tem_vazia) in empresas.items():
-        recuperar = tem_vazia and empresa not in recuperadas
+        recuperar = (tem_vazia or empresa in abertas) and empresa not in recuperadas
         if recuperar or tem_nova:
             iniciar_transcricao_pendente_background(
                 user_id, empresa, tentar_sem_texto=recuperar, recuperacao=recuperar,
             )
 
 
-def _transcrever_pendentes_background(user_id: str, empresa: str, atividade_id: str = None, tentar_sem_texto: bool = False, recuperacao: bool = False):
+def _encerrar_recuperacao_duplicada(atividade):
+    detalhes = atividade.get("detalhes") or {}
+    atualizar_atividade(atividade["id"], "erro", {
+        **detalhes, "recuperacao_substituida": True,
+        "aviso": "Atividade duplicada encerrada. A recuperação continua no registro principal da empresa.",
+    }, preservar_data=True)
+
+
+def _transcrever_pendentes_background(user_id: str, empresa: str, atividade_id: str = None, tentar_sem_texto: bool = False, recuperacao: bool = False, checkpoint: dict = None):
     """Processa a fila de transcrição de UMA empresa até esvaziar, indo
     atualizando `atividade_id` a cada vídeo terminado — é essa atualização
     ao vivo (via o mesmo st.fragment de 2s que já anima a migração) que
@@ -4192,7 +4217,21 @@ def _transcrever_pendentes_background(user_id: str, empresa: str, atividade_id: 
     sem_transcricao = 0
     _erros_update_amostra = []  # guarda a mensagem real de até 3 falhas, pra diagnosticar a causa (RLS, coluna estourada, etc.) sem precisar de acesso a log de servidor
     ticket_recuperacao = None
-    cursor_recuperacao = None
+    checkpoint = checkpoint or {}
+    cursor_confirmado = checkpoint.get("cursor_recuperacao")
+    cursor_recuperacao = cursor_confirmado
+    if cursor_confirmado is not None:
+        transcritas = checkpoint.get("transcritas", 0)
+        total = max(transcritas, checkpoint.get("total", total))
+        sem_transcricao = checkpoint.get("sem_transcricao", 0)
+
+    def registrar_progresso(status, detalhes):
+        if recuperacao:
+            detalhes = {
+                **detalhes, "cursor_recuperacao": cursor_confirmado,
+                "sem_transcricao": sem_transcricao,
+            }
+        atualizar_atividade(atividade_id, status, detalhes, preservar_data=recuperacao)
     try:
         while True:
             if ticket_recuperacao is not None:
@@ -4217,7 +4256,7 @@ def _transcrever_pendentes_background(user_id: str, empresa: str, atividade_id: 
             if not pendentes:
                 break
             if recuperacao:
-                atualizar_atividade(atividade_id, "na_fila", {
+                registrar_progresso("na_fila", {
                     "empresa": empresa, "transcritas": transcritas, "total": total,
                     "aviso": "Aguardando a vez do próximo lote de transcrições.",
                 })
@@ -4233,8 +4272,9 @@ def _transcrever_pendentes_background(user_id: str, empresa: str, atividade_id: 
                 ).order("id").execute().data or []
                 total = max(transcritas, total - (len(ids_lote) - len(pendentes)))
                 if not pendentes:
+                    cursor_confirmado = cursor_recuperacao
                     continue
-                atualizar_atividade(atividade_id, "em_andamento", {
+                registrar_progresso("em_andamento", {
                     "empresa": empresa, "transcritas": transcritas, "total": total,
                     "ultimo_heartbeat_em": _agora_iso(),
                 })
@@ -4242,7 +4282,7 @@ def _transcrever_pendentes_background(user_id: str, empresa: str, atividade_id: 
             if total_real > total:
                 total = total_real
                 if atividade_id:
-                    atualizar_atividade(atividade_id, "em_andamento", {
+                    registrar_progresso("em_andamento", {
                         "empresa": empresa,
                         "transcritas": transcritas,
                         "total": total,
@@ -4277,22 +4317,28 @@ def _transcrever_pendentes_background(user_id: str, empresa: str, atividade_id: 
                     )
                     _filtrar_transcricoes_pendentes(gravacao, tentar_sem_texto).execute()
                 except Exception as _e_update:
+                    if recuperacao:
+                        raise RuntimeError("Não foi possível salvar o vídeo. A próxima tentativa retomará este ponto.") from _e_update
                     _ids_falharam.append(str(midia["id"]))
                     if len(_erros_update_amostra) < 3:
                         _erros_update_amostra.append(f"{midia['id']}: {_e_update}")
                 else:
                     sem_transcricao += int(not texto)
                 transcritas += 1
+                if recuperacao:
+                    cursor_confirmado = midia["id"]
                 if atividade_id:
-                    atualizar_atividade(atividade_id, "em_andamento", {
+                    registrar_progresso("em_andamento", {
                         "empresa": empresa,
                         "transcritas": transcritas,
                         "total": max(total, transcritas),
                         "ultimo_heartbeat_em": _agora_iso(),
                     })
+        if recuperacao:
+            total = transcritas
         if atividade_id:
             if _ids_falharam:
-                atualizar_atividade(atividade_id, "erro", {
+                registrar_progresso("erro", {
                     "empresa": empresa,
                     "transcritas": transcritas,
                     "total": max(total, transcritas),
@@ -4308,7 +4354,7 @@ def _transcrever_pendentes_background(user_id: str, empresa: str, atividade_id: 
                 })
             else:
                 status_final = "concluido_com_erro" if sem_transcricao else "concluido"
-                atualizar_atividade(atividade_id, status_final, {
+                registrar_progresso(status_final, {
                     "empresa": empresa,
                     "transcritas": transcritas,
                     "total": max(total, transcritas),
@@ -4318,9 +4364,10 @@ def _transcrever_pendentes_background(user_id: str, empresa: str, atividade_id: 
                 })
     except Exception as e:
         if atividade_id:
-            atualizar_atividade(atividade_id, "erro", {
+            registrar_progresso("erro", {
                 "empresa": empresa,
                 "motivo": str(e),
+                "falhou_em": _agora_iso(),
                 "transcritas": transcritas,
                 "total": max(total, transcritas),
             })
@@ -4330,10 +4377,10 @@ def _transcrever_pendentes_background(user_id: str, empresa: str, atividade_id: 
         with _lock_transcricao_pendente:
             _transcricoes_empresa_ativas_agora.discard(_chave_ativa)
 
-def _transcrever_pendentes_na_fila_global(user_id: str, empresa: str, atividade_id: str = None, tentar_sem_texto: bool = False, recuperacao: bool = False):
+def _transcrever_pendentes_na_fila_global(user_id: str, empresa: str, atividade_id: str = None, tentar_sem_texto: bool = False, recuperacao: bool = False, checkpoint: dict = None):
     """Executa a fila de transcrição sob a MESMA exclusividade do OCR/migração."""
     if recuperacao:
-        _transcrever_pendentes_background(user_id, empresa, atividade_id, tentar_sem_texto, recuperacao=True)
+        _transcrever_pendentes_background(user_id, empresa, atividade_id, tentar_sem_texto, recuperacao=True, checkpoint=checkpoint)
         return
     _ticket = None
     try:
@@ -4378,17 +4425,54 @@ def iniciar_transcricao_pendente_background(user_id: str, empresa: str, *, tenta
             return True
         _transcricoes_empresa_ativas_agora.add((user_id, empresa))
     total = _contar_transcricoes_pendentes(user_id, empresa, tentar_sem_texto=tentar_sem_texto)
-    if not total:
+    checkpoint = {}
+    atividade_id = None
+    if recuperacao:
+        try:
+            resultado = (
+                supabase.table("atividades").select("id, status, detalhes")
+                .eq("user_id", user_id).eq("tipo", TIPO_RECUPERACAO_TRANSCRICAO)
+                .eq("detalhes->>empresa", empresa).order("criado_em", desc=True).execute()
+            )
+            candidatas = [
+                item for item in resultado.data or []
+                if not (item.get("detalhes") or {}).get("recuperacao_substituida")
+            ]
+            if any(item["status"] in ("concluido", "concluido_com_erro") for item in candidatas):
+                with _lock_transcricao_pendente:
+                    _transcricoes_empresa_ativas_agora.discard((user_id, empresa))
+                return False
+            if candidatas:
+                principal = max(candidatas, key=lambda item: (
+                    bool((item.get("detalhes") or {}).get("cursor_recuperacao")),
+                    (item.get("detalhes") or {}).get("transcritas", 0),
+                ))
+                atividade_id = principal["id"]
+                checkpoint = principal.get("detalhes") or {}
+                for item in candidatas:
+                    if item["id"] != atividade_id and item["status"] != "erro":
+                        _encerrar_recuperacao_duplicada(item)
+                if principal["status"] == "erro" and checkpoint.get("falhou_em") and _segundos_desde(checkpoint["falhou_em"]) < 300:
+                    with _lock_transcricao_pendente:
+                        _transcricoes_empresa_ativas_agora.discard((user_id, empresa))
+                    return False
+        except Exception:
+            with _lock_transcricao_pendente:
+                _transcricoes_empresa_ativas_agora.discard((user_id, empresa))
+            return False
+    else:
+        atividade_id = _atividade_transcricao_mais_recente_id(user_id, empresa)
+    if not total and not (recuperacao and atividade_id):
         with _lock_transcricao_pendente:
             _transcricoes_empresa_ativas_agora.discard((user_id, empresa))
         return False
-    atividade_id = None if recuperacao else _atividade_transcricao_mais_recente_id(user_id, empresa)
     if atividade_id:
         atualizar_atividade(atividade_id, "na_fila", {
             "empresa": empresa, "transcritas": 0, "total": total,
+            **checkpoint,
             "status_visual": "na_fila",
             "aviso": "Aguardando a vez na fila global de processamento.",
-        })
+        }, preservar_data=recuperacao)
     else:
         atividade_id = criar_atividade(
             user_id,
@@ -4408,7 +4492,7 @@ def iniciar_transcricao_pendente_background(user_id: str, empresa: str, *, tenta
         return False
     threading.Thread(
         target=_transcrever_pendentes_na_fila_global,
-        args=(user_id, empresa, atividade_id, tentar_sem_texto, recuperacao),
+        args=(user_id, empresa, atividade_id, tentar_sem_texto, recuperacao, checkpoint),
         daemon=True,
         name=f"transcricao-global-{empresa}",
     ).start()
@@ -11450,7 +11534,7 @@ def criar_atividade(user_id: str, tipo: str, titulo: str, detalhes: dict = None,
         print(f"[OCR-DEBUG] criar_atividade EXCEÇÃO tipo={tipo!r} titulo={titulo!r}: {e!r}", flush=True)
         return None
 
-def atualizar_atividade(atividade_id: str, status: str, detalhes: dict = None):
+def atualizar_atividade(atividade_id: str, status: str, detalhes: dict = None, *, preservar_data: bool = False):
     """Atualiza o status de uma atividade (concluido/erro/na_fila/em_andamento).
 
     Statuses terminais ("concluido"/"erro") tentam de novo com backoff
@@ -11473,7 +11557,7 @@ def atualizar_atividade(atividade_id: str, status: str, detalhes: dict = None):
     import time
     _status_db = "pendente" if status == "na_fila" else status
     payload = {"status": _status_db}
-    if status == "na_fila":
+    if status == "na_fila" and not preservar_data:
         payload["criado_em"] = _agora_iso()
     if detalhes is not None:
         _detalhes_db = dict(detalhes or {})

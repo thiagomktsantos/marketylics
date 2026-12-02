@@ -4111,23 +4111,54 @@ def _contar_transcricoes_pendentes(user_id: str, empresa: str, *, tentar_sem_tex
     except Exception:
         return 0
 
+TIPO_RECUPERACAO_TRANSCRICAO = "transcricao_recuperacao_pcm"
+
+
 def verificar_transcricoes_pendentes_automaticamente(user_id: str):
-    """Enfileira vídeos novos. Tentativas sem texto ficam disponíveis para Refazer."""
+    """Retoma o histórico após a correção do Whisper e enfileira vídeos novos."""
+    empresas = {}
+    cursor = None
     try:
-        resultado = (
-            supabase.table("midias").select("empresa")
-            .eq("user_id", user_id).eq("tipo", "video")
-            .is_("transcricao", "null").order("id").limit(2000).execute()
+        while True:
+            consulta = _filtrar_transcricoes_pendentes(
+                supabase.table("midias").select("id, empresa, transcricao")
+                .eq("user_id", user_id).eq("tipo", "video"),
+                tentar_sem_texto=True,
+            )
+            if cursor is not None:
+                consulta = consulta.gt("id", cursor)
+            linhas = consulta.order("id").limit(500).execute().data or []
+            for midia in linhas:
+                empresa = midia.get("empresa")
+                if empresa:
+                    tem_nova, tem_vazia = empresas.get(empresa, (False, False))
+                    empresas[empresa] = (
+                        tem_nova or midia["transcricao"] is None,
+                        tem_vazia or midia["transcricao"] == "",
+                    )
+            if len(linhas) < 500:
+                break
+            cursor = linhas[-1]["id"]
+        if not empresas:
+            return
+        atividades = (
+            supabase.table("atividades").select("detalhes")
+            .eq("user_id", user_id).eq("tipo", TIPO_RECUPERACAO_TRANSCRICAO)
+            .in_("status", ["concluido", "concluido_com_erro"]).execute()
         )
     except Exception:
         return
 
-    empresas = dict.fromkeys(midia["empresa"] for midia in resultado.data or [] if midia.get("empresa"))
-    for empresa in empresas:
-        iniciar_transcricao_pendente_background(user_id, empresa)
+    recuperadas = {(atividade.get("detalhes") or {}).get("empresa") for atividade in atividades.data or []}
+    for empresa, (tem_nova, tem_vazia) in empresas.items():
+        recuperar = tem_vazia and empresa not in recuperadas
+        if recuperar or tem_nova:
+            iniciar_transcricao_pendente_background(
+                user_id, empresa, tentar_sem_texto=recuperar, recuperacao=recuperar,
+            )
 
 
-def _transcrever_pendentes_background(user_id: str, empresa: str, atividade_id: str = None, tentar_sem_texto: bool = False):
+def _transcrever_pendentes_background(user_id: str, empresa: str, atividade_id: str = None, tentar_sem_texto: bool = False, recuperacao: bool = False):
     """Processa a fila de transcrição de UMA empresa até esvaziar, indo
     atualizando `atividade_id` a cada vídeo terminado — é essa atualização
     ao vivo (via o mesmo st.fragment de 2s que já anima a migração) que
@@ -4157,8 +4188,13 @@ def _transcrever_pendentes_background(user_id: str, empresa: str, atividade_id: 
     _ids_falharam = []
     sem_transcricao = 0
     _erros_update_amostra = []  # guarda a mensagem real de até 3 falhas, pra diagnosticar a causa (RLS, coluna estourada, etc.) sem precisar de acesso a log de servidor
+    ticket_recuperacao = None
+    cursor_recuperacao = None
     try:
         while True:
+            if ticket_recuperacao is not None:
+                _sair_fila_acao_pesada(ticket_recuperacao)
+                ticket_recuperacao = None
             _query = (
                 supabase.table("midias")
                 .select("id, url_cdn, hash_conteudo")
@@ -4167,12 +4203,29 @@ def _transcrever_pendentes_background(user_id: str, empresa: str, atividade_id: 
                 .eq("tipo", "video")
             )
             _query = _filtrar_transcricoes_pendentes(_query, tentar_sem_texto)
-            if _ids_tentados_neste_run:
+            if recuperacao:
+                if cursor_recuperacao is not None:
+                    _query = _query.gt("id", cursor_recuperacao)
+                _query = _query.order("id")
+            elif _ids_tentados_neste_run:
                 _query = _query.not_.in_("id", list(_ids_tentados_neste_run))
-            res = _query.limit(5).execute()
+            res = _query.limit(3 if recuperacao else 5).execute()
             pendentes = res.data or []
             if not pendentes:
                 break
+            if recuperacao:
+                atualizar_atividade(atividade_id, "na_fila", {
+                    "empresa": empresa, "transcritas": transcritas, "total": total,
+                    "aviso": "Aguardando a vez do próximo lote de transcrições.",
+                })
+                ticket_recuperacao = _entrar_fila_acao_pesada("RECUPERAÇÃO DE TRANSCRIÇÕES", empresa)
+                if whisper_model_ou_none() is None:
+                    raise RuntimeError("Whisper indisponível para recuperar as transcrições.")
+                cursor_recuperacao = pendentes[-1]["id"]
+                atualizar_atividade(atividade_id, "em_andamento", {
+                    "empresa": empresa, "transcritas": transcritas, "total": total,
+                    "ultimo_heartbeat_em": _agora_iso(),
+                })
             total_real = total if tentar_sem_texto else transcritas + _contar_transcricoes_pendentes(user_id, empresa)
             if total_real > total:
                 total = total_real
@@ -4190,20 +4243,25 @@ def _transcrever_pendentes_background(user_id: str, empresa: str, atividade_id: 
             except Exception:
                 transcricoes_salvas = {}
             for midia in pendentes:
-                _ids_tentados_neste_run.add(midia["id"])
+                if not recuperacao:
+                    _ids_tentados_neste_run.add(midia["id"])
                 hash_video = midia.get("hash_conteudo")
                 texto = transcricoes_salvas.get(hash_video, "")
                 if not texto:
                     try:
                         resp = _http_get(midia["url_cdn"], timeout=30)
                         resp.raise_for_status()
-                        texto = _transcrever_video_whisper(resp.content)
+                        texto = _transcrever_video_whisper(resp.content, diagnosticar=recuperacao)
                     except Exception:
                         pass
                     if texto and hash_video:
                         transcricoes_salvas[hash_video] = texto
                 try:
-                    supabase.table("midias").update({"transcricao": texto or ""}).eq("id", midia["id"]).execute()
+                    gravacao = (
+                        supabase.table("midias").update({"transcricao": texto or ""})
+                        .eq("user_id", user_id).eq("id", midia["id"])
+                    )
+                    _filtrar_transcricoes_pendentes(gravacao, tentar_sem_texto).execute()
                 except Exception as _e_update:
                     _ids_falharam.append(str(midia["id"]))
                     if len(_erros_update_amostra) < 3:
@@ -4253,11 +4311,16 @@ def _transcrever_pendentes_background(user_id: str, empresa: str, atividade_id: 
                 "total": max(total, transcritas),
             })
     finally:
+        if ticket_recuperacao is not None:
+            _sair_fila_acao_pesada(ticket_recuperacao)
         with _lock_transcricao_pendente:
             _transcricoes_empresa_ativas_agora.discard(_chave_ativa)
 
-def _transcrever_pendentes_na_fila_global(user_id: str, empresa: str, atividade_id: str = None, tentar_sem_texto: bool = False):
+def _transcrever_pendentes_na_fila_global(user_id: str, empresa: str, atividade_id: str = None, tentar_sem_texto: bool = False, recuperacao: bool = False):
     """Executa a fila de transcrição sob a MESMA exclusividade do OCR/migração."""
+    if recuperacao:
+        _transcrever_pendentes_background(user_id, empresa, atividade_id, tentar_sem_texto, recuperacao=True)
+        return
     _ticket = None
     try:
         _ticket = _entrar_fila_acao_pesada("TRANSCRIÇÃO", empresa)
@@ -4286,7 +4349,7 @@ def _transcrever_pendentes_na_fila_global(user_id: str, empresa: str, atividade_
             _sair_fila_acao_pesada(_ticket)
 
 
-def iniciar_transcricao_pendente_background(user_id: str, empresa: str, *, tentar_sem_texto: bool = False) -> bool:
+def iniciar_transcricao_pendente_background(user_id: str, empresa: str, *, tentar_sem_texto: bool = False, recuperacao: bool = False) -> bool:
     """Dispara (se ainda não tiver uma rodando pra essa empresa) o
     processamento, em segundo plano, dos vídeos dessa empresa que já
     foram migrados pro R2 mas ainda não têm transcrição salva. Cria/
@@ -4305,7 +4368,7 @@ def iniciar_transcricao_pendente_background(user_id: str, empresa: str, *, tenta
         with _lock_transcricao_pendente:
             _transcricoes_empresa_ativas_agora.discard((user_id, empresa))
         return False
-    atividade_id = _atividade_transcricao_mais_recente_id(user_id, empresa)
+    atividade_id = None if recuperacao else _atividade_transcricao_mais_recente_id(user_id, empresa)
     if atividade_id:
         atualizar_atividade(atividade_id, "na_fila", {
             "empresa": empresa, "transcritas": 0, "total": total,
@@ -4314,7 +4377,10 @@ def iniciar_transcricao_pendente_background(user_id: str, empresa: str, *, tenta
         })
     else:
         atividade_id = criar_atividade(
-            user_id, "transcricao_video", f"{empresa} · Transcrevendo vídeos de anúncios",
+            user_id,
+            TIPO_RECUPERACAO_TRANSCRICAO if recuperacao else "transcricao_video",
+            f"{empresa} · Recuperando transcrições de anúncios" if recuperacao
+            else f"{empresa} · Transcrevendo vídeos de anúncios",
             {
                 "empresa": empresa, "transcritas": 0, "total": total,
                 "status_visual": "na_fila",
@@ -4328,7 +4394,7 @@ def iniciar_transcricao_pendente_background(user_id: str, empresa: str, *, tenta
         return False
     threading.Thread(
         target=_transcrever_pendentes_na_fila_global,
-        args=(user_id, empresa, atividade_id, tentar_sem_texto),
+        args=(user_id, empresa, atividade_id, tentar_sem_texto, recuperacao),
         daemon=True,
         name=f"transcricao-global-{empresa}",
     ).start()
@@ -11803,6 +11869,10 @@ _TIPO_ATIVIDADE_LABELS = {
         "M12,14A3,3 0 0,0 15,11V5A3,3 0 0,0 12,2A3,3 0 0,0 9,5V11A3,3 0 0,0 12,14M19,11H17.7C17.7,14 15.19,15.9 12,15.9C8.81,15.9 6.3,14 6.3,11H5C5,14.41 7.72,17.23 11,17.72V21H13V17.72C16.28,17.23 19,14.41 19,11Z",
         "#8b5cf6", "Transcrição de anúncio",
     ),
+    TIPO_RECUPERACAO_TRANSCRICAO: (
+        "M12,14A3,3 0 0,0 15,11V5A3,3 0 0,0 12,2A3,3 0 0,0 9,5V11A3,3 0 0,0 12,14M19,11H17.7C17.7,14 15.19,15.9 12,15.9C8.81,15.9 6.3,14 6.3,11H5C5,14.41 7.72,17.23 11,17.72V21H13V17.72C16.28,17.23 19,14.41 19,11Z",
+        "#8b5cf6", "Recuperação de transcrições",
+    ),
     "cc_youtube": (
         "M4,5H20V19H4V5M10,9V15L15,12L10,9Z",
         "#ef4444", "Verificando CC dos vídeos do Google Ads",
@@ -11951,7 +12021,7 @@ def _atividade_transcricao_aberta_id(user_id: str, empresa: str, *, somente_em_a
             supabase.table("atividades")
             .select("id, detalhes")
             .eq("user_id", user_id)
-            .eq("tipo", "transcricao_video")
+            .in_("tipo", ["transcricao_video", TIPO_RECUPERACAO_TRANSCRICAO])
             .in_("status", status)
             .order("criado_em", desc=True)
             .execute()
@@ -12105,6 +12175,7 @@ _PARES_PROGRESSO_POR_TIPO = {
     "migracao_midia":        ("migradas", "total"),
     "transcricao_video":     ("transcritas", "total"),
     "transcricao_video_individual": ("transcritas", "total"),
+    TIPO_RECUPERACAO_TRANSCRICAO: ("transcritas", "total"),
     "cc_youtube":             ("verificados", "total"),
     "reprocessamento_midia": ("processadas", "total"),
     "reconciliacao_midia":   ("corrigidos", "verificados"),

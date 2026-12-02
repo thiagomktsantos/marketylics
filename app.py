@@ -4258,6 +4258,55 @@ def _encerrar_recuperacao_duplicada(atividade):
     }, preservar_data=True)
 
 
+def _indexar_anuncios_meta_por_video(user_id):
+    por_url = {}
+    try:
+        cache = _ler_blob_ci_dados_v291(user_id, "ads_cache", padrao={}) or {}
+        for empresa in cache.values():
+            for anuncio in (empresa or {}).get("data") or []:
+                anuncio_id = str(anuncio.get("id") or "").strip()
+                if anuncio_id:
+                    for url in anuncio.get("videos") or []:
+                        if isinstance(url, str) and url.strip():
+                            por_url.setdefault(url.strip(), set()).add(anuncio_id)
+    except Exception:
+        pass
+    return por_url
+
+
+def _ids_anuncios_da_midia_video(midia, por_url):
+    ids = {str(midia.get("ad_id") or "").strip()}
+    for campo in ("url_cdn", "url_origem"):
+        ids.update(por_url.get(str(midia.get(campo) or "").strip(), ()))
+    return sorted(ids - {""})
+
+
+def _resolver_anuncios_de_falhas_transcricao(user_id, atividades):
+    ids = sorted({
+        str(falha["midia_id"])
+        for atividade in atividades
+        if atividade.get("tipo") == TIPO_RECUPERACAO_TRANSCRICAO
+        for falha in (atividade.get("detalhes") or {}).get("falhas_transcricao") or []
+        if falha.get("midia_id") and not (falha.get("ad_id") or falha.get("ad_ids"))
+    })
+    if not user_id or not ids:
+        return {}
+    por_url = _indexar_anuncios_meta_por_video(user_id)
+    resultado = {}
+    for inicio in range(0, len(ids), 30):
+        try:
+            registros = (
+                supabase.table("midias").select("id, ad_id, url_cdn, url_origem")
+                .eq("user_id", user_id).eq("tipo", "video")
+                .in_("id", ids[inicio:inicio + 30]).execute()
+            )
+        except Exception:
+            continue
+        for midia in registros.data or []:
+            resultado[str(midia["id"])] = _ids_anuncios_da_midia_video(midia, por_url)
+    return resultado
+
+
 def _transcrever_pendentes_background(user_id: str, empresa: str, atividade_id: str = None, tentar_sem_texto: bool = False, recuperacao: bool = False, checkpoint: dict = None):
     """Processa a fila de transcrição de UMA empresa até esvaziar, indo
     atualizando `atividade_id` a cada vídeo terminado — é essa atualização
@@ -4287,6 +4336,7 @@ def _transcrever_pendentes_background(user_id: str, empresa: str, atividade_id: 
     _ids_tentados_neste_run = set()
     _ids_falharam = []
     sem_transcricao = 0
+    anuncios_por_url = None
     descartados = 0
     _erros_update_amostra = []  # guarda a mensagem real de até 3 falhas, pra diagnosticar a causa (RLS, coluna estourada, etc.) sem precisar de acesso a log de servidor
     import time
@@ -4337,7 +4387,7 @@ def _transcrever_pendentes_background(user_id: str, empresa: str, atividade_id: 
             liberar_lote()
             _query = (
                 supabase.table("midias")
-                .select("id, ad_id, url_cdn, hash_conteudo")
+                .select("id, ad_id, url_cdn, url_origem, hash_conteudo")
                 .eq("user_id", user_id)
                 .eq("empresa", empresa)
                 .eq("tipo", "video")
@@ -4368,7 +4418,7 @@ def _transcrever_pendentes_background(user_id: str, empresa: str, atividade_id: 
                 cursor_recuperacao = pendentes[-1]["id"]
                 ids_lote = [midia["id"] for midia in pendentes]
                 consulta_lote = (
-                    supabase.table("midias").select("id, ad_id, url_cdn, hash_conteudo")
+                    supabase.table("midias").select("id, ad_id, url_cdn, url_origem, hash_conteudo")
                     .eq("user_id", user_id).in_("id", ids_lote)
                 )
                 pendentes = _filtrar_transcricoes_pendentes(
@@ -4446,14 +4496,18 @@ def _transcrever_pendentes_background(user_id: str, empresa: str, atividade_id: 
                     descartados += int(bool(descarte_video))
                     sem_transcricao += int(not texto and not descarte_video)
                     if recuperacao and not texto and not descarte_video:
-                        anuncio_id = str(midia.get("ad_id") or "").strip()
+                        if not midia.get("ad_id") and anuncios_por_url is None:
+                            anuncios_por_url = _indexar_anuncios_meta_por_video(user_id)
+                        anuncios_ids = _ids_anuncios_da_midia_video(midia, anuncios_por_url or {})
+                        anuncio_id = anuncios_ids[0] if anuncios_ids else ""
                         motivo = (motivo_video or "Nenhuma transcrição retornada.")[:240]
                         print(
-                            f"[TRANSCRICAO-FALHA] anúncio={anuncio_id or 'indisponível'} "
+                            f"[TRANSCRICAO-FALHA] anúncio={','.join(anuncios_ids) or 'indisponível'} "
                             f"mídia={midia['id']} {motivo}", flush=True,
                         )
                         falhas_transcricao.append({
                             "ad_id": anuncio_id,
+                            "ad_ids": anuncios_ids,
                             "midia_id": str(midia["id"]),
                             "motivo": motivo,
                         })
@@ -50473,6 +50527,10 @@ html, body { background: transparent; overflow: hidden; }
             _cards_notif_html = ""
             _altura_total_estim = 20
 
+            _usuario_atividades = st.session_state.get("user")
+            _anuncios_por_midia_ativ = _resolver_anuncios_de_falhas_transcricao(
+                _usuario_atividades.id if _usuario_atividades else None, _todas_atividades,
+            )
             for _pos, _a in enumerate(_todas_atividades):
                 _ui = dict(_ATIVIDADE_STATUS_UI.get(_a.get("status"), _ATIVIDADE_STATUS_UI["pendente"]))
                 if _a.get("status") == "concluido" and (_a.get("detalhes") or {}).get("com_erro"):
@@ -50600,8 +50658,13 @@ html, body { background: transparent; overflow: hidden; }
                     if _resumo_transc_ativ:
                         itens_transcricao = []
                         for falha in _falhas_transc_ativ:
-                            anuncio_id = str(falha.get("ad_id") or "").strip()
-                            if anuncio_id:
+                            anuncios_ids = falha.get("ad_ids") or (
+                                [falha["ad_id"]] if falha.get("ad_id") else
+                                _anuncios_por_midia_ativ.get(str(falha.get("midia_id") or ""), [])
+                            )
+                            referencias = []
+                            for anuncio_id in anuncios_ids:
+                                anuncio_id = str(anuncio_id).strip()
                                 referencia = f'<strong>ID do anúncio:</strong> {_esc_notif(anuncio_id)}'
                                 if re.fullmatch(r"[0-9]+", anuncio_id):
                                     referencia += (
@@ -50609,8 +50672,11 @@ html, body { background: transparent; overflow: hidden; }
                                         'target="_blank" rel="noopener noreferrer" '
                                         'onclick="event.stopPropagation()">Ver no Ad Library</a>'
                                     )
-                            else:
-                                referencia = f'<strong>ID da mídia:</strong> {_esc_notif(falha.get("midia_id"))}'
+                                referencias.append(referencia)
+                            referencia = "</div><div>".join(referencias) or (
+                                f'<strong>ID da mídia:</strong> {_esc_notif(falha.get("midia_id"))}'
+                                ' · anúncio sem vínculo identificado'
+                            )
                             itens_transcricao.append(
                                 '<li class="notif-erro-ocr-item">'
                                 f'<div>{referencia}</div>'

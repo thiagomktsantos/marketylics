@@ -42898,7 +42898,7 @@ setTimeout(syncHeightTabs, 800);
 .meta-report-section .meta-test-fields :is(li,p).meta-test-example > strong:has(> .meta-field-icon) { display:flex; align-items:center; gap:6px; padding:0; margin:0 0 4px; background:none; }
 .meta-report-section .meta-test-fields .meta-test-example > strong > .meta-field-icon { width:18px !important; height:18px !important; margin:0 !important; background:none; }
 .meta-report-section .meta-test-fields .meta-test-example .meta-field-icon svg { width:16px; height:16px; }
-.gads-ad-citation { display:inline-flex; vertical-align:middle; align-items:center; gap:2px; padding:1px 4px; border:0; border-radius:4px; background:#e7f1fb; color:#245b91; font:inherit; font-weight:700; white-space:nowrap; text-decoration:none; }
+.gads-ad-citation { display:inline-flex; vertical-align:middle; align-items:center; gap:2px; padding:1px 4px; border:0; border-radius:4px; background:transparent; color:#245b91; font:inherit; font-weight:700; white-space:nowrap; text-decoration:none; }
 .gads-ad-citation > .gads-ad-citation-icon { display:grid; place-items:center; flex:0 0 14px; width:14px; height:14px; margin:0; }
 .gads-ad-citation > .gads-ad-citation-icon > svg { display:block; width:14px; height:14px; margin:0; color:inherit; }
 .gads-ad-citation-id { font-size:.8em; line-height:1; }
@@ -43421,6 +43421,15 @@ function enhanceAdsReport(root) {{
             var title = strong ? (strong.textContent || '').replace(/:\s*$/, '').trim() : ('Destaque ' + (index + 1));
             var temCitacao = !!clone.querySelector('.gads-ad-citation');
             if (strong) strong.remove();
+            if (temCitacao) {{
+                var textNodes = clone.ownerDocument.createTreeWalker(clone, NodeFilter.SHOW_TEXT);
+                while (textNodes.nextNode()) {{
+                    var firstText = textNodes.currentNode;
+                    if (!firstText.nodeValue.trim()) continue;
+                    firstText.nodeValue = firstText.nodeValue.replace(/^\s*:\s*/, '');
+                    break;
+                }}
+            }}
             var body = (clone.textContent || '').replace(/^\s*:\s*/, '').replace(/\s+/g, ' ').trim();
             if (nestedDetails.length) body += (body ? ' • ' : '') + nestedDetails.join(' • ');
             if (!body && !title) return;

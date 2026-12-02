@@ -1813,6 +1813,19 @@ def _restaurar_cache_gads_r2_mais_completo(user_id: str) -> dict:
         return resultado
 
 
+def _tempo_limite_whisper(chave: str, padrao: float) -> float:
+    import math
+
+    valor = st.secrets.get(chave, padrao)
+    try:
+        segundos = float(valor) if not isinstance(valor, bool) else padrao
+    except (TypeError, ValueError, OverflowError):
+        segundos = padrao
+    if not math.isfinite(segundos) or segundos <= 0:
+        segundos = padrao
+    return segundos
+
+
 @st.cache_resource(show_spinner=False)
 def get_whisper_model():
     """Carrega o modelo Whisper local uma única vez e mantém em cache
@@ -1842,7 +1855,7 @@ def get_whisper_model():
         tamanho_modelo = st.secrets.get("WHISPER_MODEL_SIZE", "base")
         return WhisperModel(tamanho_modelo, device="cpu", compute_type="int8")
 
-    _timeout_carregar = st.secrets.get("WHISPER_LOAD_TIMEOUT_SEGUNDOS", 90)
+    _timeout_carregar = _tempo_limite_whisper("WHISPER_LOAD_TIMEOUT_SEGUNDOS", 90.0)
     try:
         with _cf.ThreadPoolExecutor(max_workers=1) as _exec:
             _future = _exec.submit(_carregar)
@@ -2204,7 +2217,7 @@ def _transcrever_video_whisper(conteudo: bytes, *, diagnosticar: bool = False) -
                     return texto
 
             from concurrent.futures import ThreadPoolExecutor as _TPE, TimeoutError as _TimeoutErr
-            _timeout_whisper = st.secrets.get("WHISPER_TRANSCRIBE_TIMEOUT_SEGUNDOS", )
+            _timeout_whisper = _tempo_limite_whisper("WHISPER_TRANSCRIBE_TIMEOUT_SEGUNDOS", 180.0)
             with _TPE(max_workers=1) as _exec_whisper:
                 _future = _exec_whisper.submit(_transcrever_sync)
                 try:
@@ -2212,7 +2225,10 @@ def _transcrever_video_whisper(conteudo: bytes, *, diagnosticar: bool = False) -
                 except _TimeoutErr:
                     return falha("Whisper: tempo limite de transcrição excedido.")
                 except Exception as erro:
-                    return falha(f"Whisper: falha na inferência ({type(erro).__name__}).")
+                    if diagnosticar:
+                        import traceback
+                        traceback.print_exc()
+                    return falha(f"Whisper: falha na inferência ({type(erro).__name__}). Consulte o log desse horário.")
                 return texto or falha("Whisper: nenhuma fala identificada no áudio extraído.")
     except subprocess.TimeoutExpired:
         return falha("Extração de áudio: tempo limite do FFmpeg excedido.")

@@ -6031,9 +6031,9 @@ document.addEventListener('keydown', function(e) { if (e.key === 'Escape') close
 """
 
 
-def _render_ocr_card_google_ads(_ocr_estr_ad, mostrar_debug=False):
+def _render_ocr_card_google_ads(_ocr_estr_ad, mostrar_debug=False, nome_empresa=""):
     _campos_ocr_html = []
-    if _ocr_estr_ad.get("url_exibida"):
+    if _ocr_estr_ad.get("url_exibida") or nome_empresa:
         _linhas_url_ad = [
             l for l in str(_ocr_estr_ad.get("url_exibida") or "").split("\n") if l
         ]
@@ -6046,6 +6046,7 @@ def _render_ocr_card_google_ads(_ocr_estr_ad, mostrar_debug=False):
         else:
             _nome_pagina_ad = ""
             _resto_url_ad = _linhas_url_ad[0] if _linhas_url_ad else ""
+        _nome_pagina_ad = _nome_pagina_ad or nome_empresa
         _coluna_texto_ad_html = (
             (f'<div style="font-size:11.5px;font-weight:700;color:#4b5563">{_escapar_html_ocr_preview(_nome_pagina_ad)}</div>' if _nome_pagina_ad else '')
             + (f'<div style="font-size:10px;color:#4b5563">{_escapar_html_ocr_preview(_resto_url_ad)}</div>' if _resto_url_ad else '')
@@ -40914,8 +40915,17 @@ Use um item de lista por ponto, com o título em negrito seguido da descrição 
 """, height=0)
 
             ia_ind_ghost_css = []
-            for j in range(len(gads_list) if 'gads_list' in dir() else 0):
-                _gk_ind = f"btn_ia_ind_{sk}_{j}"
+            def chave_analise_individual_gads(ad_id):
+                identificador = hashlib.sha256(f"{nome}\x1f{ad_id}".encode()).hexdigest()
+                return f"btn_ia_ind_gads_{identificador}"
+
+            anuncios_por_id_gads = {}
+            for anuncio_gads in gads_list:
+                identificador = str(anuncio_gads.get("id") or "").strip()
+                if identificador:
+                    anuncios_por_id_gads.setdefault(identificador, anuncio_gads)
+            for identificador in anuncios_por_id_gads:
+                _gk_ind = chave_analise_individual_gads(identificador)
                 ia_ind_ghost_css.append(f"""
                 .st-key-{_gk_ind} {{
                     position:fixed !important; top:-9999px !important; left:-9999px !important;
@@ -41150,9 +41160,10 @@ setTimeout(syncH, 400);
 </script>
 """, height=150, scrolling=False)
 
-            for j, ad_ind in enumerate(gads_list):
-                if st.button(f"ia_ind_{sk}_{j}", key=f"btn_ia_ind_{sk}_{j}"):
-                    chave_ind = f"ia_ad_result_{sk}_{j}"
+            for id_ind, ad_ind in anuncios_por_id_gads.items():
+                chave_botao_ind = chave_analise_individual_gads(id_ind)
+                if st.button(chave_botao_ind, key=chave_botao_ind):
+                    chave_ind = f"ia_ad_result_{chave_botao_ind}"
                     if gemini_model is None:
                         st.session_state[chave_ind] = "Configure GEMINI_API_KEY nos secrets."
                     else:
@@ -41220,7 +41231,7 @@ Vincule cada sugestão a um trecho ou lacuna observável e identifique-a como te
                             st.session_state[chave_ind] = texto_relatorio_ind
                             st.session_state.gads_analises_salvas = [
                                 a for a in st.session_state.gads_analises_salvas
-                                if not (a.get("tipo") == "anuncio_ind" and a.get("empresa") == nome and a.get("ad_idx") == j)
+                                if not (a.get("tipo") == "anuncio_ind" and a.get("empresa") == nome and [str(valor) for valor in (a.get("amostra_ad_ids") or [])] == [id_ind])
                             ]
                             st.session_state.gads_analises_salvas.append({
                                 "titulo": f"{_rotulo_anuncio_analise(ad_ind)} — {nome} — {_agora_usuario().strftime('%d/%m/%Y %H:%M')}",
@@ -41228,10 +41239,10 @@ Vincule cada sugestão a um trecho ou lacuna observável e identifique-a como te
                                 "relatorio": texto_relatorio_ind,
                                 "tipo": "anuncio_ind",
                                 "referencias_por_id": True,
-                                "amostra_ad_ids": [str(ad_ind.get("id") or "")],
+                                "amostra_ad_ids": [id_ind],
                                 "ocr_criativo": ad_ind.get("ocr_estruturado"),
+                                "formato_criativo": ad_ind.get("formato"),
                                 "empresa": nome,
-                                "ad_idx": j,
                             })
                             salvar_gads_analises()
                             _render_modal_redes_ia("concluido", f"{_rotulo_anuncio_analise(ad_ind)} — {nome}", 100, _ph_ind)
@@ -41939,6 +41950,11 @@ Vincule cada sugestão a um trecho ou lacuna observável e identifique-a como te
                     is_dyn      = ad.get("is_dynamic", False)
                     baixo_vol   = ad.get("baixo_volume", False)
                     ad_id       = ad.get("id","")
+                    id_card_analise = str(ad_id or "").strip()
+                    chave_card_analise = (
+                        chave_analise_individual_gads(id_card_analise)
+                        if id_card_analise in anuncios_por_id_gads else ""
+                    )
                     for _url_rec_v286 in _midias_img_por_ad_v286.get(str(ad_id), []):
                         if R2_PUBLIC_BASE and _url_rec_v286.startswith(R2_PUBLIC_BASE):
                             if _url_rec_v286 not in images_b64:
@@ -42408,7 +42424,7 @@ function imgFallback_{uid}(img){{
     </div>''') if (body_display or title_safe or no_copy_html) else ''}
     <div class="card-footer-btns">
         {'<a class="footer-btn lib" href="' + snap_url + '" target="_blank" style="text-align:center">Ver na Central</a>' if snap_url else '<span class="footer-btn lib" style="opacity:0.35;cursor:default;pointer-events:none">Sem link</span>'}
-        <button class="footer-btn ia-btn" id="ia_gads_btn_{uid}" onclick="analisarAd('{uid}', {j})">{'Reanalisar' if False else 'Analisar anúncio'}</button>
+        <button class="footer-btn ia-btn" id="ia_gads_btn_{uid}" data-analysis-key="{chave_card_analise}" onclick="analisarAd(this)" {"disabled" if not chave_card_analise else ""}>Analisar anúncio</button>
     </div>
 </div>"""
                     all_cards_html.append(card_html)
@@ -42503,16 +42519,11 @@ function toggleDebug(uid) {{
     el.style.display = (el.style.display === 'none' || el.style.display === '') ? 'block' : 'none';
     setTimeout(syncHeight, 50);
 }}
-function analisarAd(uid, j) {{
-    var key = 'btn_ia_ind_{sk}_' + j;
+function analisarAd(button) {{
+    var key = button.dataset.analysisKey;
+    if (!key) return;
     var el = window.parent.document.querySelector('.st-key-' + key + ' button');
-    if (el) {{ el.click(); return; }}
-    var label = 'ia_ind_{sk}_' + j;
-    var btns = window.parent.document.querySelectorAll('button');
-    for (var b of btns) {{
-        var txt = (b.textContent || b.innerText || '').replace(/\\s+/g, ' ').trim();
-        if (txt === label) {{ b.click(); return; }}
-    }}
+    if (el && !el.disabled) el.click();
 }}
 function syncHeight() {{
     var h = Math.max(document.body.scrollHeight, document.documentElement.scrollHeight);
@@ -43166,6 +43177,14 @@ setTimeout(syncHeightTabs, 800);
 .gads-preview-dates svg { width:13px; height:13px; flex:none; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
 .gads-preview-open { display:block; width:100%; min-height:41px; padding:10px 12px; border:0; border-top:1px solid #dfe7ed; background:#edf3f8; color:#173653; font:inherit; font-size:12px; line-height:1.4; font-weight:700; cursor:pointer; }
 .gads-preview-open:hover,.gads-preview-open:focus-visible { background:#e3eef6; }
+.gads-preview-media { position:relative; min-height:130px; padding:0; border:0; background:#0f2132; color:#fff; }
+.gads-preview-media:hover,.gads-preview-media:focus-visible { background:#1a3449; }
+.gads-preview-media img { display:block; width:100%; height:180px; object-fit:cover; }
+.gads-format-videos .gads-preview-media img { object-fit:contain; }
+.gads-preview-media span { position:absolute; right:8px; bottom:8px; padding:4px 8px; border-radius:6px; background:#fff; color:#173653; }
+.gads-preview-cc { margin-top:10px; font-size:11px; line-height:1.4; }
+.gads-preview-cc summary { cursor:pointer; color:#245b91; font-weight:700; }
+.gads-preview-cc p { white-space:pre-wrap; }
 .gads-preview-body { padding:12px; }
 .gads-preview-body header { display:flex; align-items:center; gap:8px; color:#173653; }
 .gads-preview-body header div { min-width:0; flex:1; }
@@ -43173,7 +43192,7 @@ setTimeout(syncHeightTabs, 800);
 .gads-preview-body header small { color:#64748b; }
 .gads-preview-avatar { position:relative; display:grid; place-items:center; overflow:hidden; width:28px; height:28px; flex:0 0 28px; border-radius:50%; background:#e5eff9; color:#245b91; font-weight:750; }
 .gads-preview-avatar img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; background:#fff; }
-.gads-preview-body .no-copy { font-family:inherit; font-size:11px; line-height:1.35; min-height:72px; overflow-wrap:anywhere; }
+.gads-preview-body .no-copy { font-family:inherit; font-size:11px; line-height:1.35; overflow-wrap:anywhere; }
 .gads-preview-body .ocr-badge { position:absolute; top:0; right:0; display:inline-flex; align-items:center; justify-content:center; min-width:33px; height:18px; padding:0 7px; border-radius:3px; background:#a7a9ac; color:#fff; font-size:9px; font-weight:700; font-style:normal; line-height:18px; letter-spacing:.2px; cursor:help; }
 .meta-individual-results .sec-content :is(ul,ol) { display:block; grid-template-columns:none; }
 .meta-individual-results .sec-content :is(ul,ol) > li { margin-bottom:8px; }
@@ -43334,8 +43353,10 @@ setTimeout(syncHeightTabs, 800);
                 estruturado = _pos_processar_ocr_estruturado_v281({
                     **ocr_salvo, **{campo: valor for campo, valor in ocr_atual.items() if valor},
                 })
+                formato = _formato_contagem_gads({
+                    "formato": anuncio.get("formato") or registro.get("formato_criativo"),
+                })
                 titulo_bruto, descricao_bruta = _texto_anuncio_individual_gads(anuncio, estruturado)
-                titulo, descricao = escape(titulo_bruto), escape(descricao_bruta)
                 ocr_card = dict(estruturado)
                 if titulo_bruto:
                     ocr_card["titulo"] = titulo_bruto
@@ -43348,7 +43369,7 @@ setTimeout(syncHeightTabs, 800);
                 if titulo_bruto or descricao_bruta or estruturado.get("sitelinks"):
                     if not tem_ocr:
                         ocr_card["_origem_texto"] = "html_google"
-                    texto_html = _render_ocr_card_google_ads(ocr_card)
+                    texto_html = _render_ocr_card_google_ads(ocr_card, nome_empresa=empresa_nome)
                 snapshot = str(anuncio.get("snapshot_url") or "")
                 if not snapshot.startswith("https://adstransparency.google.com/"):
                     snapshot = ""
@@ -43366,12 +43387,35 @@ setTimeout(syncHeightTabs, 800);
                 video = videos[0] if videos else ""
                 youtube_id = _youtube_video_id_v150(video) if video else ""
                 imagens_modal = escape(_json_analises.dumps(list(dict.fromkeys([imagem, *imagens])) if imagem else []), quote=True)
+                dados_criativo = (
+                    f'data-images="{imagens_modal}" data-video="{escape(video, quote=True)}" '
+                    f'data-youtube="{escape(youtube_id, quote=True)}" data-snapshot="{escape(snapshot, quote=True)}"'
+                )
                 botao_criativo = (
                     '<button class="gads-preview-open" type="button" aria-haspopup="dialog" '
-                    f'data-images="{imagens_modal}" data-video="{escape(video, quote=True)}" '
-                    f'data-youtube="{escape(youtube_id, quote=True)}" data-snapshot="{escape(snapshot, quote=True)}">'
-                    'Ver criativo do Google</button>'
+                    f'{dados_criativo}>Ver criativo do Google</button>'
                     if imagem or video or snapshot else ""
+                )
+                miniatura = imagem if formato in ("imagens", "carrosseis", "outros") else ""
+                if formato == "videos":
+                    miniatura = f"https://i.ytimg.com/vi/{youtube_id}/hqdefault.jpg" if youtube_id else imagem
+                midia_html = ""
+                if formato != "textos" and (miniatura or video):
+                    rotulo_midia = "Reproduzir vídeo" if formato == "videos" else (
+                        "Ver carrossel" if formato == "carrosseis" else "Ver criativo"
+                    )
+                    visual = (
+                        f'<img src="{escape(miniatura, quote=True)}" alt="" loading="lazy" referrerpolicy="no-referrer">'
+                        if miniatura else ""
+                    )
+                    midia_html = (
+                        '<button class="gads-preview-media gads-preview-open" type="button" aria-haspopup="dialog" '
+                        f'{dados_criativo}>{visual}<span>{rotulo_midia}</span></button>'
+                    )
+                legenda = str(anuncio.get("video_cc_raw") or "").strip()
+                legenda_html = (
+                    f'<details class="gads-preview-cc"><summary>Closed Caption</summary><p>{escape(legenda)}</p></details>'
+                    if formato == "videos" and legenda else ""
                 )
                 ativo = anuncio.get("ativo")
                 status = "Ativo" if ativo is True else "Inativo" if ativo is False else ""
@@ -43385,13 +43429,15 @@ setTimeout(syncHeightTabs, 800);
                     if inicio or ultima else ""
                 )
                 criativo = (
-                    '<aside class="gads-individual-preview">'
+                    f'<aside class="gads-individual-preview gads-format-{formato}">'
                     f'<div class="gads-preview-status{" is-active" if ativo is True else ""}">'
                     f'<strong>{status}</strong><span class="gads-preview-id">ID {escape(aid)}</span></div>{datas}'
+                    + midia_html
                     + '<div class="gads-preview-body">'
                     + (texto_html or f'<header>{avatar_html}<div><strong>{escape(empresa_nome)}</strong></div></header>')
                     + ("<p>Prévia indisponível.</p>" if not (texto_html or botao_criativo) else "")
-                    + f'</div><footer>{botao_criativo}</footer></aside>'
+                    + legenda_html
+                    + f'</div><footer>{botao_criativo if not midia_html else ""}</footer></aside>'
                 )
                 html = (
                     f'<div class="meta-individual-layout">{criativo}'

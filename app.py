@@ -5564,6 +5564,473 @@ def _escapar_html_ocr_preview(s: str) -> str:
     )
 
 
+_JS_MODAL_CRIATIVO_GOOGLE_ADS = r"""function openModalEmbedGads(snapUrl) {
+    var doc = window.parent.document;
+    var old = doc.getElementById('gads_modal_overlay');
+    if (old) old.remove();
+
+    var overlay = doc.createElement('div');
+    overlay.id = 'gads_modal_overlay';
+    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.88);z-index:999999;display:flex;align-items:center;justify-content:center;padding:20px;';
+    overlay.onclick = function(e) { if (e.target === overlay) closeModal(); };
+
+    var box = doc.createElement('div');
+    box.style.cssText = 'background:#111;border-radius:16px;overflow:hidden;position:relative;display:flex;flex-direction:column;align-items:center;gap:14px;max-width:min(90vw,820px);max-height:92vh;padding:24px 20px 20px;';
+
+    var closeBtn = doc.createElement('button');
+    closeBtn.textContent = '✕';
+    closeBtn.style.cssText = 'position:absolute;top:10px;right:12px;background:#0e1e35;border:1px solid #1e395e;border-radius:50%;width:34px;height:34px;font-size:17px;color:#22c45e;cursor:pointer;z-index:10;display:flex;align-items:center;justify-content:center;';
+    closeBtn.onclick = closeModal;
+    box.appendChild(closeBtn);
+
+    if (snapUrl) {
+        var frame = doc.createElement('iframe');
+        frame.src = snapUrl;
+        frame.style.cssText = 'width:min(84vw,760px);height:min(70vh,560px);border:none;border-radius:10px;background:#fff;';
+        frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-popups');
+        box.appendChild(frame);
+
+        var hint = doc.createElement('div');
+        hint.style.cssText = 'color:rgba(255,255,255,0.55);font-size:11px;font-family:DM Sans,sans-serif;text-align:center;max-width:640px;';
+        hint.textContent = 'Se o criativo não carregar aqui dentro, o Google pode estar bloqueando a incorporação — use o botão abaixo para abrir direto na Central de Transparência.';
+        box.appendChild(hint);
+
+        var btn = doc.createElement('a');
+        btn.href = snapUrl; btn.target = '_blank';
+        btn.style.cssText = 'display:inline-flex;align-items:center;gap:8px;background:#1a73e8;color:#fff;padding:12px 24px;border-radius:10px;font-size:14px;font-weight:700;text-decoration:none;font-family:DM Sans,sans-serif;';
+        btn.textContent = '↗ Abrir na Central de Transparência';
+        box.appendChild(btn);
+    } else {
+        var msg = doc.createElement('div');
+        msg.style.cssText = 'color:#aaa;font-size:14px;padding:32px;text-align:center;font-family:DM Sans,sans-serif;';
+        msg.textContent = 'Criativo não disponível.';
+        box.appendChild(msg);
+    }
+
+    overlay.appendChild(box);
+    doc.body.appendChild(overlay);
+
+    window.parent.__gadsModalEscFn = function(e) { if (e.key === 'Escape') closeModal(); };
+    doc.addEventListener('keydown', window.parent.__gadsModalEscFn);
+}
+
+// Anúncio de vídeo do Google Ads cujo criativo é um vídeo do YouTube (ver
+// _yt_id_gads/_normalizar_item_apify): em vez de tentar (e sempre falhar)
+// tocar o link do YouTube como se fosse um arquivo .mp4, abre o player
+// oficial embutido do YouTube (iframe /embed/) dentro do mesmo modal usado
+// pelos outros criativos.
+function openModalEmbedYoutubeGads(videoId, snapUrl) {
+    var doc = window.parent.document;
+    var old = doc.getElementById('gads_modal_overlay');
+    if (old) old.remove();
+
+    var overlay = doc.createElement('div');
+    overlay.id = 'gads_modal_overlay';
+    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.88);z-index:999999;display:flex;align-items:center;justify-content:center;padding:20px;';
+    overlay.onclick = function(e) { if (e.target === overlay) closeModal(); };
+
+    var box = doc.createElement('div');
+    box.style.cssText = 'background:#111;border-radius:16px;overflow:hidden;position:relative;display:flex;flex-direction:column;align-items:center;gap:14px;max-width:min(90vw,860px);max-height:92vh;padding:24px 20px 20px;';
+
+    var closeBtn = doc.createElement('button');
+    closeBtn.textContent = '✕';
+    closeBtn.style.cssText = 'position:absolute;top:10px;right:12px;background:#0e1e35;border:1px solid #1e395e;border-radius:50%;width:34px;height:34px;font-size:17px;color:#22c45e;cursor:pointer;z-index:10;display:flex;align-items:center;justify-content:center;';
+    closeBtn.onclick = closeModal;
+    box.appendChild(closeBtn);
+
+    if (videoId) {
+        var frame = doc.createElement('iframe');
+        frame.id = 'gads_modal_youtube_frame';
+        frame.src = 'https://www.youtube.com/embed/' + videoId + '?autoplay=1&rel=0';
+        frame.style.cssText = 'width:min(84vw,800px);height:min(70vh,450px);border:none;border-radius:10px;background:#000;aspect-ratio:16/9;';
+        frame.setAttribute('allow', 'autoplay; encrypted-media; picture-in-picture');
+        frame.setAttribute('allowfullscreen', '');
+        box.appendChild(frame);
+
+        if (snapUrl) {
+            var btn = doc.createElement('a');
+            btn.href = snapUrl; btn.target = '_blank';
+            btn.style.cssText = 'display:inline-flex;align-items:center;gap:8px;background:#1a73e8;color:#fff;padding:10px 20px;border-radius:10px;font-size:13px;font-weight:700;text-decoration:none;font-family:DM Sans,sans-serif;';
+            btn.textContent = '↗ Abrir na Central de Transparência';
+            box.appendChild(btn);
+        }
+    } else {
+        var msg = doc.createElement('div');
+        msg.style.cssText = 'color:#aaa;font-size:14px;padding:32px;text-align:center;font-family:DM Sans,sans-serif;';
+        msg.textContent = 'Vídeo não disponível.';
+        box.appendChild(msg);
+    }
+
+    overlay.appendChild(box);
+    doc.body.appendChild(overlay);
+
+    window.parent.__gadsModalEscFn = function(e) { if (e.key === 'Escape') closeModal(); };
+    doc.addEventListener('keydown', window.parent.__gadsModalEscFn);
+}
+
+function openModal(mediaSrc, snapUrl, isVideo) {
+    var doc = window.parent.document;
+    var old = doc.getElementById('gads_modal_overlay');
+    if (old) old.remove();
+
+    var overlay = doc.createElement('div');
+    overlay.id = 'gads_modal_overlay';
+    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.88);z-index:999999;display:flex;align-items:center;justify-content:center;padding:20px;';
+    overlay.onclick = function(e) { if (e.target === overlay) closeModal(); };
+
+    var box = doc.createElement('div');
+    box.style.cssText = 'background:#111;border-radius:16px;overflow:hidden;position:relative;display:inline-flex;flex-direction:column;align-items:center;max-width:min(88vw,860px);max-height:90vh;';
+
+    var closeBtn = doc.createElement('button');
+    closeBtn.textContent = '✕';
+    closeBtn.style.cssText = 'position:absolute;top:10px;right:12px;background:#0e1e35;border:1px solid #1e395e;border-radius:50%;width:34px;height:34px;font-size:17px;color:#22c45e;cursor:pointer;z-index:10;display:flex;align-items:center;justify-content:center;';
+    closeBtn.onclick = closeModal;
+
+    var content = doc.createElement('div');
+    content.id = 'gads_modal_content';
+
+    box.appendChild(closeBtn);
+    box.appendChild(content);
+    overlay.appendChild(box);
+    doc.body.appendChild(overlay);
+
+    window.parent.__gadsModalEscFn = function(e) { if (e.key === 'Escape') closeModal(); };
+    doc.addEventListener('keydown', window.parent.__gadsModalEscFn);
+
+    if (isVideo) {
+        var isDirectVideo = mediaSrc && (mediaSrc.indexOf('.mp4') !== -1 || mediaSrc.indexOf('fbcdn') !== -1);
+        if (isDirectVideo) {
+            var vid = doc.createElement('video');
+            vid.id = 'gads_modal_video';
+            vid.src = mediaSrc;
+            vid.controls = true;
+            vid.autoplay = true;
+            vid.playsInline = true;
+            vid.style.cssText = 'display:block;max-width:min(84vw,820px);max-height:min(82vh,700px);width:auto;height:auto;border-radius:10px;background:#000;outline:none;';
+            vid.onerror = function() {
+                content.innerHTML = '';
+                if (snapUrl) {
+                    var wrap = doc.createElement('div');
+                    wrap.style.cssText = 'display:flex;flex-direction:column;align-items:center;gap:16px;padding:48px 40px;min-width:280px;font-family:DM Sans,sans-serif;';
+                    var btn = doc.createElement('a');
+                    btn.href = snapUrl; btn.target = '_blank';
+                    btn.style.cssText = 'display:inline-flex;align-items:center;gap:8px;background:#1877F2;color:#fff;padding:14px 28px;border-radius:10px;font-size:15px;font-weight:700;text-decoration:none;';
+                    btn.textContent = '↗ Abrir na Central de Transparência';
+                    wrap.appendChild(btn);
+                    content.appendChild(wrap);
+                }
+            };
+            content.appendChild(vid);
+        } else {
+            var wrap = doc.createElement('div');
+            wrap.style.cssText = 'display:flex;flex-direction:column;align-items:center;gap:16px;padding:48px 40px;min-width:280px;font-family:DM Sans,sans-serif;';
+            if (snapUrl) {
+                var btn = doc.createElement('a');
+                btn.href = snapUrl; btn.target = '_blank';
+                btn.style.cssText = 'display:inline-flex;align-items:center;gap:8px;background:#1877F2;color:#fff;padding:14px 28px;border-radius:10px;font-size:15px;font-weight:700;text-decoration:none;';
+                btn.textContent = '↗ Abrir vídeo na Central de Transparência';
+                wrap.appendChild(btn);
+            }
+            content.appendChild(wrap);
+        }
+    } else {
+        if (!mediaSrc && snapUrl) { window.parent.open(snapUrl, '_blank'); closeModal(); return; }
+        if (!mediaSrc) { closeModal(); return; }
+
+        var loading = doc.createElement('div');
+        loading.style.cssText = 'padding:40px;color:rgba(255,255,255,0.6);font-size:14px;text-align:center;font-family:DM Sans,sans-serif;';
+        loading.textContent = 'Carregando…';
+        content.appendChild(loading);
+
+        var tmp = new window.parent.Image();
+        tmp.onload = function() {
+            content.innerHTML = '';
+            var img = doc.createElement('img');
+            img.style.cssText = 'display:block;max-width:min(84vw,820px);max-height:min(82vh,820px);width:auto;height:auto;object-fit:contain;border-radius:10px;';
+            img.src = mediaSrc;
+            content.appendChild(img);
+        };
+        tmp.onerror = function() {
+            content.innerHTML = '';
+            if (snapUrl) { window.parent.open(snapUrl, '_blank'); closeModal(); }
+            else {
+                var msg = doc.createElement('div');
+                msg.style.cssText = 'color:#aaa;font-size:14px;padding:32px;text-align:center;font-family:DM Sans,sans-serif;';
+                msg.textContent = 'Imagem não disponível.';
+                content.appendChild(msg);
+            }
+        };
+        tmp.src = mediaSrc;
+    }
+}
+
+
+function openModalHQ(hqImgs, allImgs, snapUrl) {
+    var doc = window.parent.document;
+    var old = doc.getElementById('gads_modal_overlay');
+    if (old) old.remove();
+    var overlay = doc.createElement('div');
+    overlay.id = 'gads_modal_overlay';
+    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.88);z-index:999999;display:flex;align-items:center;justify-content:center;padding:20px;overflow-y:auto;';
+    overlay.onclick = function(e) { if (e.target === overlay) closeModal(); };
+    var box = doc.createElement('div');
+    box.style.cssText = 'background:transparent;border-radius:16px;position:relative;padding:40px 24px 24px;min-width:320px;max-width:min(92vw,900px);';
+    var closeBtn = doc.createElement('button');
+    closeBtn.textContent = '✕';
+    closeBtn.style.cssText = 'position:absolute;top:10px;right:12px;background:#0e1e35;border:1.5px solid #22c45e;border-radius:50%;width:34px;height:34px;font-size:17px;color:#22c45e;cursor:pointer;z-index:10;display:flex;align-items:center;justify-content:center;';
+    closeBtn.onclick = closeModal;
+
+    if (hqImgs.length > 2) {
+        renderSlider(hqImgs);
+    } else if (hqImgs.length <= 1) {
+        renderGrid(hqImgs);
+    } else {
+        var results = [];
+        var done    = 0;
+        hqImgs.slice(0, 2).forEach(function(src, i) {
+            var tmp = new window.parent.Image();
+            tmp.onload = function() {
+                results.push({ src: src, ratio: this.naturalHeight / (this.naturalWidth || 1) });
+                done++;
+                if (done === hqImgs.slice(0,2).length) {
+                    results.sort(function(a, b) { return a.ratio - b.ratio; });
+                    var srcs = results.map(function(r) { return r.src; });
+                    var diff = Math.abs(results[0].ratio - results[1].ratio);
+                    var maxR = Math.max(results[0].ratio, results[1].ratio) || 1;
+                    if ((diff / maxR) < 0.15) { srcs = [srcs[0]]; }
+                    renderGrid(srcs);
+                }
+            };
+            tmp.onerror = function() {
+                results.push({ src: src, ratio: i === 0 ? 0 : 999 });
+                done++;
+                if (done === hqImgs.slice(0,2).length) {
+                    results.sort(function(a, b) { return a.ratio - b.ratio; });
+                    renderGrid(results.map(function(r) { return r.src; }));
+                }
+            };
+            tmp.src = src || '';
+        });
+    }
+
+    // Carrossel de verdade (3+ slides): uma imagem grande por vez, com setas
+    // e bolinhas de navegação — em vez do grid de 2 colunas (pensado só pra
+    // comparar 2 recortes da mesma arte), que ficava espremido/estranho com
+    // várias fotos diferentes.
+    function renderSlider(imgs) {
+        var idx = 0;
+        var stage = doc.createElement('div');
+        stage.style.cssText = 'position:relative;display:flex;align-items:center;justify-content:center;';
+
+        var cell = doc.createElement('div');
+        cell.style.cssText = 'background:#0a0a0a;border-radius:10px;overflow:hidden;display:flex;align-items:center;justify-content:center;min-width:280px;';
+        var imgEl = doc.createElement('img');
+        imgEl.style.cssText = 'display:block;max-width:min(80vw,760px);max-height:74vh;width:auto;height:auto;object-fit:contain;';
+        imgEl.onerror = function() {
+            cell.innerHTML = '<div style="color:#555;font-size:12px;font-family:DM Sans,sans-serif;text-align:center;padding:32px;">Imagem não disponível</div>';
+        };
+        cell.appendChild(imgEl);
+
+        var counter = doc.createElement('div');
+        counter.style.cssText = 'position:absolute;top:-30px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,0.55);color:#fff;font-size:12px;font-weight:700;padding:4px 14px;border-radius:20px;font-family:DM Sans,sans-serif;white-space:nowrap;';
+
+        var dotsWrap = doc.createElement('div');
+        dotsWrap.style.cssText = 'position:absolute;bottom:10px;left:50%;transform:translateX(-50%);display:flex;gap:5px;';
+
+        function render() {
+            imgEl.src = imgs[idx] || '';
+            counter.textContent = (idx + 1) + ' / ' + imgs.length;
+            dotsWrap.innerHTML = '';
+            imgs.forEach(function(_, d) {
+                var dot = doc.createElement('div');
+                dot.style.cssText = 'width:' + (d === idx ? '18px' : '6px') + ';height:6px;border-radius:3px;background:' + (d === idx ? 'rgba(255,255,255,0.95)' : 'rgba(255,255,255,0.4)') + ';transition:all 0.2s;';
+                dotsWrap.appendChild(dot);
+            });
+        }
+
+        function nav(dir) {
+            idx = (idx + dir + imgs.length) % imgs.length;
+            render();
+        }
+
+        var prev = doc.createElement('button');
+        prev.innerHTML = '&#8249;';
+        prev.style.cssText = 'position:absolute;left:-46px;top:50%;transform:translateY(-50%);width:40px;height:40px;border-radius:50%;background:rgba(255,255,255,0.15);border:none;color:#fff;font-size:26px;cursor:pointer;display:flex;align-items:center;justify-content:center;line-height:1;z-index:2;';
+        prev.onclick = function(e) { e.stopPropagation(); nav(-1); };
+
+        var next = doc.createElement('button');
+        next.innerHTML = '&#8250;';
+        next.style.cssText = 'position:absolute;right:-46px;top:50%;transform:translateY(-50%);width:40px;height:40px;border-radius:50%;background:rgba(255,255,255,0.15);border:none;color:#fff;font-size:26px;cursor:pointer;display:flex;align-items:center;justify-content:center;line-height:1;z-index:2;';
+        next.onclick = function(e) { e.stopPropagation(); nav(1); };
+
+        stage.appendChild(cell);
+        stage.appendChild(counter);
+        stage.appendChild(dotsWrap);
+        stage.appendChild(prev);
+        stage.appendChild(next);
+
+        window.parent.__gadsModalKbFn = function(e) {
+            if (e.key === 'ArrowLeft')  nav(-1);
+            if (e.key === 'ArrowRight') nav(1);
+        };
+        doc.addEventListener('keydown', window.parent.__gadsModalKbFn);
+
+        render();
+        box.appendChild(closeBtn);
+        box.appendChild(stage);
+        overlay.appendChild(box);
+        doc.body.appendChild(overlay);
+    }
+
+    function renderGrid(imgs) {
+        var grid = doc.createElement('div');
+        grid.style.cssText = 'display:grid;grid-template-columns:' + (imgs.length > 1 ? '1.4fr 1fr' : 'auto') + ';gap:14px;align-items:start;justify-content:center;';
+        imgs.forEach(function(src) {
+            var cell  = doc.createElement('div');
+            cell.style.cssText = 'background:#0a0a0a;border-radius:10px;overflow:hidden;display:flex;flex-direction:column;';
+            var imgEl = doc.createElement('img');
+            imgEl.style.cssText = 'display:block;width:100%;height:auto;object-fit:contain;max-height:65vh;';
+            imgEl.onerror = function() {
+                cell.innerHTML = '<div style="color:#555;font-size:12px;font-family:DM Sans,sans-serif;text-align:center;padding:32px;">Imagem não disponível</div>';
+            };
+            imgEl.src = src || '';
+            cell.appendChild(imgEl);
+            grid.appendChild(cell);
+        });
+        box.appendChild(closeBtn);
+        box.appendChild(grid);
+        overlay.appendChild(box);
+        doc.body.appendChild(overlay);
+    }
+
+    window.parent.__gadsModalEscFn = function(e) { if (e.key === 'Escape') closeModal(); };
+    doc.addEventListener('keydown', window.parent.__gadsModalEscFn);
+}
+
+function openImagesModal(imgs, snapUrl) {
+    var doc = window.parent.document;
+    var old = doc.getElementById('gads_modal_overlay');
+    if (old) old.remove();
+
+    var overlay = doc.createElement('div');
+    overlay.id = 'gads_modal_overlay';
+    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.88);z-index:999999;display:flex;align-items:center;justify-content:center;padding:20px;overflow-y:auto;';
+    overlay.onclick = function(e) { if (e.target === overlay) closeModal(); };
+
+    var box = doc.createElement('div');
+    box.style.cssText = 'background:transparent;border-radius:16px;position:relative;padding:44px 24px 24px;max-width:min(92vw,900px);';
+
+    var closeBtn = doc.createElement('button');
+    closeBtn.textContent = '✕';
+    closeBtn.style.cssText = 'position:absolute;top:10px;right:12px;background:#0e1e35;border:1.5px solid #22c45e;border-radius:50%;width:34px;height:34px;font-size:17px;color:#22c45e;cursor:pointer;z-index:10;display:flex;align-items:center;justify-content:center;';
+    closeBtn.onclick = closeModal;
+
+    var label = doc.createElement('div');
+    label.textContent = 'Imagens alternativas deste anúncio dinâmico';
+    label.style.cssText = 'color:#fff;font-size:13px;font-weight:600;text-align:center;margin-bottom:14px;font-family:DM Sans,sans-serif;';
+
+    var grid = doc.createElement('div');
+    grid.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;';
+    (imgs || []).forEach(function(src) {
+        var cell = doc.createElement('div');
+        cell.style.cssText = 'background:#0a0a0a;border-radius:10px;overflow:hidden;display:flex;align-items:center;justify-content:center;min-height:120px;';
+        var imgEl = doc.createElement('img');
+        imgEl.style.cssText = 'display:block;width:100%;height:auto;max-height:55vh;object-fit:contain;';
+        imgEl.onerror = function() {
+            cell.innerHTML = '<div style="color:#555;font-size:12px;font-family:DM Sans,sans-serif;text-align:center;padding:24px;">Imagem não disponível' +
+                (snapUrl ? '<br><a href="' + snapUrl + '" target="_blank" style="color:#3a9fd6">Ver no Ad Library →</a>' : '') + '</div>';
+        };
+        imgEl.src = src || '';
+        cell.appendChild(imgEl);
+        grid.appendChild(cell);
+    });
+
+    box.appendChild(closeBtn);
+    box.appendChild(label);
+    box.appendChild(grid);
+    overlay.appendChild(box);
+    doc.body.appendChild(overlay);
+
+    window.parent.__gadsModalEscFn = function(e) { if (e.key === 'Escape') closeModal(); };
+    doc.addEventListener('keydown', window.parent.__gadsModalEscFn);
+}
+
+function mostrarTranscricaoTip(ev) {
+    if (window.__transcTipHideTimer) { clearTimeout(window.__transcTipHideTimer); window.__transcTipHideTimer = null; }
+    var el = ev.currentTarget;
+    var texto = el.getAttribute('data-texto') || '';
+    if (!texto) return;
+    var old = document.getElementById('transc_tip_flutuante');
+    if (old) old.remove();
+    // Usa o documento LOCAL do iframe (não window.parent.document) e
+    // position:fixed — assim o tooltip escapa do overflow:hidden do
+    // .card/.media-block sem precisar traduzir coordenadas entre o
+    // iframe e a página pai (o que os modais fazem, mas eles cobrem a
+    // tela inteira; aqui precisamos de um balão posicionado perto do
+    // badge, então fica mais simples e correto ficar dentro do iframe).
+    var rect = el.getBoundingClientRect();
+    var tip = document.createElement('div');
+    tip.id = 'transc_tip_flutuante';
+    tip.textContent = texto;
+    // pointer-events:auto (em vez de none) + os listeners abaixo são o
+    // que permite passar o mouse do badge pro balão pra rolar um texto
+    // longo sem ele sumir no meio do caminho — antes, com pointer-events
+    // none, o mouse "atravessava" o balão, contava como se tivesse saído
+    // do badge, e escondia o tooltip bem na hora de tentar ler/rolar.
+    tip.style.cssText = 'position:fixed;z-index:999999;max-width:240px;max-height:200px;overflow-y:auto;' +
+        'background:#111;color:#fff;font-size:11px;line-height:1.5;padding:10px 12px;border-radius:8px;' +
+        'box-shadow:0 6px 20px rgba(0,0,0,0.45);font-family:"DM Sans",sans-serif;pointer-events:auto;' +
+        'white-space:pre-wrap;';
+    tip.addEventListener('mouseenter', function() {
+        if (window.__transcTipHideTimer) { clearTimeout(window.__transcTipHideTimer); window.__transcTipHideTimer = null; }
+    });
+    tip.addEventListener('mouseleave', function() { esconderTranscricaoTip(); });
+    document.body.appendChild(tip);
+    var tipRect = tip.getBoundingClientRect();
+    var top  = rect.bottom + 6;
+    var left = rect.right - tipRect.width;
+    if (left < 6) left = 6;
+    if (top + tipRect.height > window.innerHeight - 6) { top = rect.top - tipRect.height - 6; }
+    if (top < 6) top = 6;
+    tip.style.top  = top + 'px';
+    tip.style.left = left + 'px';
+}
+
+function esconderTranscricaoTip() {
+    // Pequeno atraso antes de remover: dá tempo do mouse entrar no
+    // próprio balão (mostrarTranscricaoTip cancela esse timer) sem o
+    // tooltip desaparecer no instante em que o cursor sai do badge.
+    if (window.__transcTipHideTimer) clearTimeout(window.__transcTipHideTimer);
+    window.__transcTipHideTimer = setTimeout(function() {
+        var old = document.getElementById('transc_tip_flutuante');
+        if (old) old.remove();
+        window.__transcTipHideTimer = null;
+    }, 200);
+}
+
+
+function closeModal() {
+    var doc = window.parent.document;
+    var vid = doc.getElementById('gads_modal_video');
+    if (vid) { vid.pause(); vid.src = ''; }
+    var ytFrame = doc.getElementById('gads_modal_youtube_frame');
+    if (ytFrame) { ytFrame.src = ''; }
+    var overlay = doc.getElementById('gads_modal_overlay');
+    if (overlay) overlay.remove();
+    if (window.parent.__gadsModalEscFn) {
+        doc.removeEventListener('keydown', window.parent.__gadsModalEscFn);
+        window.parent.__gadsModalEscFn = null;
+    }
+    if (window.parent.__gadsModalKbFn) {
+        doc.removeEventListener('keydown', window.parent.__gadsModalKbFn);
+        window.parent.__gadsModalKbFn = null;
+    }
+}
+
+document.addEventListener('keydown', function(e) { if (e.key === 'Escape') closeModal(); });
+"""
+
+
 def _render_ocr_card_google_ads(_ocr_estr_ad, mostrar_debug=False):
     _campos_ocr_html = []
     if _ocr_estr_ad.get("url_exibida"):
@@ -41949,250 +42416,7 @@ function imgFallback_{uid}(img){{
                 cards_joined = "\n".join(all_cards_html)
                 n_cols = st.session_state.get(col_key, 4)
 
-                _js_modal_hq = """
-function openModalHQ(hqImgs, allImgs, snapUrl) {
-    var doc = window.parent.document;
-    var old = doc.getElementById('gads_modal_overlay');
-    if (old) old.remove();
-    var overlay = doc.createElement('div');
-    overlay.id = 'gads_modal_overlay';
-    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.88);z-index:999999;display:flex;align-items:center;justify-content:center;padding:20px;overflow-y:auto;';
-    overlay.onclick = function(e) { if (e.target === overlay) closeModal(); };
-    var box = doc.createElement('div');
-    box.style.cssText = 'background:transparent;border-radius:16px;position:relative;padding:40px 24px 24px;min-width:320px;max-width:min(92vw,900px);';
-    var closeBtn = doc.createElement('button');
-    closeBtn.textContent = '✕';
-    closeBtn.style.cssText = 'position:absolute;top:10px;right:12px;background:#0e1e35;border:1.5px solid #22c45e;border-radius:50%;width:34px;height:34px;font-size:17px;color:#22c45e;cursor:pointer;z-index:10;display:flex;align-items:center;justify-content:center;';
-    closeBtn.onclick = closeModal;
 
-    if (hqImgs.length > 2) {
-        renderSlider(hqImgs);
-    } else if (hqImgs.length <= 1) {
-        renderGrid(hqImgs);
-    } else {
-        var results = [];
-        var done    = 0;
-        hqImgs.slice(0, 2).forEach(function(src, i) {
-            var tmp = new window.parent.Image();
-            tmp.onload = function() {
-                results.push({ src: src, ratio: this.naturalHeight / (this.naturalWidth || 1) });
-                done++;
-                if (done === hqImgs.slice(0,2).length) {
-                    results.sort(function(a, b) { return a.ratio - b.ratio; });
-                    var srcs = results.map(function(r) { return r.src; });
-                    var diff = Math.abs(results[0].ratio - results[1].ratio);
-                    var maxR = Math.max(results[0].ratio, results[1].ratio) || 1;
-                    if ((diff / maxR) < 0.15) { srcs = [srcs[0]]; }
-                    renderGrid(srcs);
-                }
-            };
-            tmp.onerror = function() {
-                results.push({ src: src, ratio: i === 0 ? 0 : 999 });
-                done++;
-                if (done === hqImgs.slice(0,2).length) {
-                    results.sort(function(a, b) { return a.ratio - b.ratio; });
-                    renderGrid(results.map(function(r) { return r.src; }));
-                }
-            };
-            tmp.src = src || '';
-        });
-    }
-
-    // Carrossel de verdade (3+ slides): uma imagem grande por vez, com setas
-    // e bolinhas de navegação — em vez do grid de 2 colunas (pensado só pra
-    // comparar 2 recortes da mesma arte), que ficava espremido/estranho com
-    // várias fotos diferentes.
-    function renderSlider(imgs) {
-        var idx = 0;
-        var stage = doc.createElement('div');
-        stage.style.cssText = 'position:relative;display:flex;align-items:center;justify-content:center;';
-
-        var cell = doc.createElement('div');
-        cell.style.cssText = 'background:#0a0a0a;border-radius:10px;overflow:hidden;display:flex;align-items:center;justify-content:center;min-width:280px;';
-        var imgEl = doc.createElement('img');
-        imgEl.style.cssText = 'display:block;max-width:min(80vw,760px);max-height:74vh;width:auto;height:auto;object-fit:contain;';
-        imgEl.onerror = function() {
-            cell.innerHTML = '<div style="color:#555;font-size:12px;font-family:DM Sans,sans-serif;text-align:center;padding:32px;">Imagem não disponível</div>';
-        };
-        cell.appendChild(imgEl);
-
-        var counter = doc.createElement('div');
-        counter.style.cssText = 'position:absolute;top:-30px;left:50%;transform:translateX(-50%);background:rgba(0,0,0,0.55);color:#fff;font-size:12px;font-weight:700;padding:4px 14px;border-radius:20px;font-family:DM Sans,sans-serif;white-space:nowrap;';
-
-        var dotsWrap = doc.createElement('div');
-        dotsWrap.style.cssText = 'position:absolute;bottom:10px;left:50%;transform:translateX(-50%);display:flex;gap:5px;';
-
-        function render() {
-            imgEl.src = imgs[idx] || '';
-            counter.textContent = (idx + 1) + ' / ' + imgs.length;
-            dotsWrap.innerHTML = '';
-            imgs.forEach(function(_, d) {
-                var dot = doc.createElement('div');
-                dot.style.cssText = 'width:' + (d === idx ? '18px' : '6px') + ';height:6px;border-radius:3px;background:' + (d === idx ? 'rgba(255,255,255,0.95)' : 'rgba(255,255,255,0.4)') + ';transition:all 0.2s;';
-                dotsWrap.appendChild(dot);
-            });
-        }
-
-        function nav(dir) {
-            idx = (idx + dir + imgs.length) % imgs.length;
-            render();
-        }
-
-        var prev = doc.createElement('button');
-        prev.innerHTML = '&#8249;';
-        prev.style.cssText = 'position:absolute;left:-46px;top:50%;transform:translateY(-50%);width:40px;height:40px;border-radius:50%;background:rgba(255,255,255,0.15);border:none;color:#fff;font-size:26px;cursor:pointer;display:flex;align-items:center;justify-content:center;line-height:1;z-index:2;';
-        prev.onclick = function(e) { e.stopPropagation(); nav(-1); };
-
-        var next = doc.createElement('button');
-        next.innerHTML = '&#8250;';
-        next.style.cssText = 'position:absolute;right:-46px;top:50%;transform:translateY(-50%);width:40px;height:40px;border-radius:50%;background:rgba(255,255,255,0.15);border:none;color:#fff;font-size:26px;cursor:pointer;display:flex;align-items:center;justify-content:center;line-height:1;z-index:2;';
-        next.onclick = function(e) { e.stopPropagation(); nav(1); };
-
-        stage.appendChild(cell);
-        stage.appendChild(counter);
-        stage.appendChild(dotsWrap);
-        stage.appendChild(prev);
-        stage.appendChild(next);
-
-        window.parent.__gadsModalKbFn = function(e) {
-            if (e.key === 'ArrowLeft')  nav(-1);
-            if (e.key === 'ArrowRight') nav(1);
-        };
-        doc.addEventListener('keydown', window.parent.__gadsModalKbFn);
-
-        render();
-        box.appendChild(closeBtn);
-        box.appendChild(stage);
-        overlay.appendChild(box);
-        doc.body.appendChild(overlay);
-    }
-
-    function renderGrid(imgs) {
-        var grid = doc.createElement('div');
-        grid.style.cssText = 'display:grid;grid-template-columns:' + (imgs.length > 1 ? '1.4fr 1fr' : 'auto') + ';gap:14px;align-items:start;justify-content:center;';
-        imgs.forEach(function(src) {
-            var cell  = doc.createElement('div');
-            cell.style.cssText = 'background:#0a0a0a;border-radius:10px;overflow:hidden;display:flex;flex-direction:column;';
-            var imgEl = doc.createElement('img');
-            imgEl.style.cssText = 'display:block;width:100%;height:auto;object-fit:contain;max-height:65vh;';
-            imgEl.onerror = function() {
-                cell.innerHTML = '<div style="color:#555;font-size:12px;font-family:DM Sans,sans-serif;text-align:center;padding:32px;">Imagem não disponível</div>';
-            };
-            imgEl.src = src || '';
-            cell.appendChild(imgEl);
-            grid.appendChild(cell);
-        });
-        box.appendChild(closeBtn);
-        box.appendChild(grid);
-        overlay.appendChild(box);
-        doc.body.appendChild(overlay);
-    }
-
-    window.parent.__gadsModalEscFn = function(e) { if (e.key === 'Escape') closeModal(); };
-    doc.addEventListener('keydown', window.parent.__gadsModalEscFn);
-}
-
-function openImagesModal(imgs, snapUrl) {
-    var doc = window.parent.document;
-    var old = doc.getElementById('gads_modal_overlay');
-    if (old) old.remove();
-
-    var overlay = doc.createElement('div');
-    overlay.id = 'gads_modal_overlay';
-    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.88);z-index:999999;display:flex;align-items:center;justify-content:center;padding:20px;overflow-y:auto;';
-    overlay.onclick = function(e) { if (e.target === overlay) closeModal(); };
-
-    var box = doc.createElement('div');
-    box.style.cssText = 'background:transparent;border-radius:16px;position:relative;padding:44px 24px 24px;max-width:min(92vw,900px);';
-
-    var closeBtn = doc.createElement('button');
-    closeBtn.textContent = '✕';
-    closeBtn.style.cssText = 'position:absolute;top:10px;right:12px;background:#0e1e35;border:1.5px solid #22c45e;border-radius:50%;width:34px;height:34px;font-size:17px;color:#22c45e;cursor:pointer;z-index:10;display:flex;align-items:center;justify-content:center;';
-    closeBtn.onclick = closeModal;
-
-    var label = doc.createElement('div');
-    label.textContent = 'Imagens alternativas deste anúncio dinâmico';
-    label.style.cssText = 'color:#fff;font-size:13px;font-weight:600;text-align:center;margin-bottom:14px;font-family:DM Sans,sans-serif;';
-
-    var grid = doc.createElement('div');
-    grid.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;';
-    (imgs || []).forEach(function(src) {
-        var cell = doc.createElement('div');
-        cell.style.cssText = 'background:#0a0a0a;border-radius:10px;overflow:hidden;display:flex;align-items:center;justify-content:center;min-height:120px;';
-        var imgEl = doc.createElement('img');
-        imgEl.style.cssText = 'display:block;width:100%;height:auto;max-height:55vh;object-fit:contain;';
-        imgEl.onerror = function() {
-            cell.innerHTML = '<div style="color:#555;font-size:12px;font-family:DM Sans,sans-serif;text-align:center;padding:24px;">Imagem não disponível' +
-                (snapUrl ? '<br><a href="' + snapUrl + '" target="_blank" style="color:#3a9fd6">Ver no Ad Library →</a>' : '') + '</div>';
-        };
-        imgEl.src = src || '';
-        cell.appendChild(imgEl);
-        grid.appendChild(cell);
-    });
-
-    box.appendChild(closeBtn);
-    box.appendChild(label);
-    box.appendChild(grid);
-    overlay.appendChild(box);
-    doc.body.appendChild(overlay);
-
-    window.parent.__gadsModalEscFn = function(e) { if (e.key === 'Escape') closeModal(); };
-    doc.addEventListener('keydown', window.parent.__gadsModalEscFn);
-}
-
-function mostrarTranscricaoTip(ev) {
-    if (window.__transcTipHideTimer) { clearTimeout(window.__transcTipHideTimer); window.__transcTipHideTimer = null; }
-    var el = ev.currentTarget;
-    var texto = el.getAttribute('data-texto') || '';
-    if (!texto) return;
-    var old = document.getElementById('transc_tip_flutuante');
-    if (old) old.remove();
-    // Usa o documento LOCAL do iframe (não window.parent.document) e
-    // position:fixed — assim o tooltip escapa do overflow:hidden do
-    // .card/.media-block sem precisar traduzir coordenadas entre o
-    // iframe e a página pai (o que os modais fazem, mas eles cobrem a
-    // tela inteira; aqui precisamos de um balão posicionado perto do
-    // badge, então fica mais simples e correto ficar dentro do iframe).
-    var rect = el.getBoundingClientRect();
-    var tip = document.createElement('div');
-    tip.id = 'transc_tip_flutuante';
-    tip.textContent = texto;
-    // pointer-events:auto (em vez de none) + os listeners abaixo são o
-    // que permite passar o mouse do badge pro balão pra rolar um texto
-    // longo sem ele sumir no meio do caminho — antes, com pointer-events
-    // none, o mouse "atravessava" o balão, contava como se tivesse saído
-    // do badge, e escondia o tooltip bem na hora de tentar ler/rolar.
-    tip.style.cssText = 'position:fixed;z-index:999999;max-width:240px;max-height:200px;overflow-y:auto;' +
-        'background:#111;color:#fff;font-size:11px;line-height:1.5;padding:10px 12px;border-radius:8px;' +
-        'box-shadow:0 6px 20px rgba(0,0,0,0.45);font-family:"DM Sans",sans-serif;pointer-events:auto;' +
-        'white-space:pre-wrap;';
-    tip.addEventListener('mouseenter', function() {
-        if (window.__transcTipHideTimer) { clearTimeout(window.__transcTipHideTimer); window.__transcTipHideTimer = null; }
-    });
-    tip.addEventListener('mouseleave', function() { esconderTranscricaoTip(); });
-    document.body.appendChild(tip);
-    var tipRect = tip.getBoundingClientRect();
-    var top  = rect.bottom + 6;
-    var left = rect.right - tipRect.width;
-    if (left < 6) left = 6;
-    if (top + tipRect.height > window.innerHeight - 6) { top = rect.top - tipRect.height - 6; }
-    if (top < 6) top = 6;
-    tip.style.top  = top + 'px';
-    tip.style.left = left + 'px';
-}
-
-function esconderTranscricaoTip() {
-    // Pequeno atraso antes de remover: dá tempo do mouse entrar no
-    // próprio balão (mostrarTranscricaoTip cancela esse timer) sem o
-    // tooltip desaparecer no instante em que o cursor sai do badge.
-    if (window.__transcTipHideTimer) clearTimeout(window.__transcTipHideTimer);
-    window.__transcTipHideTimer = setTimeout(function() {
-        var old = document.getElementById('transc_tip_flutuante');
-        if (old) old.remove();
-        window.__transcTipHideTimer = null;
-    }, 200);
-}
-"""
 
                 components.html(f"""
 <!DOCTYPE html><html><head>
@@ -42272,227 +42496,7 @@ function carregarMaisGads() {{
     var btn = window.parent.document.querySelector('.st-key-{_carregar_key_v288} button');
     if (btn && !btn.disabled) btn.click();
 }}
-function openModalEmbedGads(snapUrl) {{
-    var doc = window.parent.document;
-    var old = doc.getElementById('gads_modal_overlay');
-    if (old) old.remove();
-
-    var overlay = doc.createElement('div');
-    overlay.id = 'gads_modal_overlay';
-    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.88);z-index:999999;display:flex;align-items:center;justify-content:center;padding:20px;';
-    overlay.onclick = function(e) {{ if (e.target === overlay) closeModal(); }};
-
-    var box = doc.createElement('div');
-    box.style.cssText = 'background:#111;border-radius:16px;overflow:hidden;position:relative;display:flex;flex-direction:column;align-items:center;gap:14px;max-width:min(90vw,820px);max-height:92vh;padding:24px 20px 20px;';
-
-    var closeBtn = doc.createElement('button');
-    closeBtn.textContent = '✕';
-    closeBtn.style.cssText = 'position:absolute;top:10px;right:12px;background:#0e1e35;border:1px solid #1e395e;border-radius:50%;width:34px;height:34px;font-size:17px;color:#22c45e;cursor:pointer;z-index:10;display:flex;align-items:center;justify-content:center;';
-    closeBtn.onclick = closeModal;
-    box.appendChild(closeBtn);
-
-    if (snapUrl) {{
-        var frame = doc.createElement('iframe');
-        frame.src = snapUrl;
-        frame.style.cssText = 'width:min(84vw,760px);height:min(70vh,560px);border:none;border-radius:10px;background:#fff;';
-        frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-popups');
-        box.appendChild(frame);
-
-        var hint = doc.createElement('div');
-        hint.style.cssText = 'color:rgba(255,255,255,0.55);font-size:11px;font-family:DM Sans,sans-serif;text-align:center;max-width:640px;';
-        hint.textContent = 'Se o criativo não carregar aqui dentro, o Google pode estar bloqueando a incorporação — use o botão abaixo para abrir direto na Central de Transparência.';
-        box.appendChild(hint);
-
-        var btn = doc.createElement('a');
-        btn.href = snapUrl; btn.target = '_blank';
-        btn.style.cssText = 'display:inline-flex;align-items:center;gap:8px;background:#1a73e8;color:#fff;padding:12px 24px;border-radius:10px;font-size:14px;font-weight:700;text-decoration:none;font-family:DM Sans,sans-serif;';
-        btn.textContent = '↗ Abrir na Central de Transparência';
-        box.appendChild(btn);
-    }} else {{
-        var msg = doc.createElement('div');
-        msg.style.cssText = 'color:#aaa;font-size:14px;padding:32px;text-align:center;font-family:DM Sans,sans-serif;';
-        msg.textContent = 'Criativo não disponível.';
-        box.appendChild(msg);
-    }}
-
-    overlay.appendChild(box);
-    doc.body.appendChild(overlay);
-
-    window.parent.__gadsModalEscFn = function(e) {{ if (e.key === 'Escape') closeModal(); }};
-    doc.addEventListener('keydown', window.parent.__gadsModalEscFn);
-}}
-
-// Anúncio de vídeo do Google Ads cujo criativo é um vídeo do YouTube (ver
-// _yt_id_gads/_normalizar_item_apify): em vez de tentar (e sempre falhar)
-// tocar o link do YouTube como se fosse um arquivo .mp4, abre o player
-// oficial embutido do YouTube (iframe /embed/) dentro do mesmo modal usado
-// pelos outros criativos.
-function openModalEmbedYoutubeGads(videoId, snapUrl) {{
-    var doc = window.parent.document;
-    var old = doc.getElementById('gads_modal_overlay');
-    if (old) old.remove();
-
-    var overlay = doc.createElement('div');
-    overlay.id = 'gads_modal_overlay';
-    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.88);z-index:999999;display:flex;align-items:center;justify-content:center;padding:20px;';
-    overlay.onclick = function(e) {{ if (e.target === overlay) closeModal(); }};
-
-    var box = doc.createElement('div');
-    box.style.cssText = 'background:#111;border-radius:16px;overflow:hidden;position:relative;display:flex;flex-direction:column;align-items:center;gap:14px;max-width:min(90vw,860px);max-height:92vh;padding:24px 20px 20px;';
-
-    var closeBtn = doc.createElement('button');
-    closeBtn.textContent = '✕';
-    closeBtn.style.cssText = 'position:absolute;top:10px;right:12px;background:#0e1e35;border:1px solid #1e395e;border-radius:50%;width:34px;height:34px;font-size:17px;color:#22c45e;cursor:pointer;z-index:10;display:flex;align-items:center;justify-content:center;';
-    closeBtn.onclick = closeModal;
-    box.appendChild(closeBtn);
-
-    if (videoId) {{
-        var frame = doc.createElement('iframe');
-        frame.id = 'gads_modal_youtube_frame';
-        frame.src = 'https://www.youtube.com/embed/' + videoId + '?autoplay=1&rel=0';
-        frame.style.cssText = 'width:min(84vw,800px);height:min(70vh,450px);border:none;border-radius:10px;background:#000;aspect-ratio:16/9;';
-        frame.setAttribute('allow', 'autoplay; encrypted-media; picture-in-picture');
-        frame.setAttribute('allowfullscreen', '');
-        box.appendChild(frame);
-
-        if (snapUrl) {{
-            var btn = doc.createElement('a');
-            btn.href = snapUrl; btn.target = '_blank';
-            btn.style.cssText = 'display:inline-flex;align-items:center;gap:8px;background:#1a73e8;color:#fff;padding:10px 20px;border-radius:10px;font-size:13px;font-weight:700;text-decoration:none;font-family:DM Sans,sans-serif;';
-            btn.textContent = '↗ Abrir na Central de Transparência';
-            box.appendChild(btn);
-        }}
-    }} else {{
-        var msg = doc.createElement('div');
-        msg.style.cssText = 'color:#aaa;font-size:14px;padding:32px;text-align:center;font-family:DM Sans,sans-serif;';
-        msg.textContent = 'Vídeo não disponível.';
-        box.appendChild(msg);
-    }}
-
-    overlay.appendChild(box);
-    doc.body.appendChild(overlay);
-
-    window.parent.__gadsModalEscFn = function(e) {{ if (e.key === 'Escape') closeModal(); }};
-    doc.addEventListener('keydown', window.parent.__gadsModalEscFn);
-}}
-
-function openModal(mediaSrc, snapUrl, isVideo) {{
-    var doc = window.parent.document;
-    var old = doc.getElementById('gads_modal_overlay');
-    if (old) old.remove();
-
-    var overlay = doc.createElement('div');
-    overlay.id = 'gads_modal_overlay';
-    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.88);z-index:999999;display:flex;align-items:center;justify-content:center;padding:20px;';
-    overlay.onclick = function(e) {{ if (e.target === overlay) closeModal(); }};
-
-    var box = doc.createElement('div');
-    box.style.cssText = 'background:#111;border-radius:16px;overflow:hidden;position:relative;display:inline-flex;flex-direction:column;align-items:center;max-width:min(88vw,860px);max-height:90vh;';
-
-    var closeBtn = doc.createElement('button');
-    closeBtn.textContent = '✕';
-    closeBtn.style.cssText = 'position:absolute;top:10px;right:12px;background:#0e1e35;border:1px solid #1e395e;border-radius:50%;width:34px;height:34px;font-size:17px;color:#22c45e;cursor:pointer;z-index:10;display:flex;align-items:center;justify-content:center;';
-    closeBtn.onclick = closeModal;
-
-    var content = doc.createElement('div');
-    content.id = 'gads_modal_content';
-
-    box.appendChild(closeBtn);
-    box.appendChild(content);
-    overlay.appendChild(box);
-    doc.body.appendChild(overlay);
-
-    window.parent.__gadsModalEscFn = function(e) {{ if (e.key === 'Escape') closeModal(); }};
-    doc.addEventListener('keydown', window.parent.__gadsModalEscFn);
-
-    if (isVideo) {{
-        var isDirectVideo = mediaSrc && (mediaSrc.indexOf('.mp4') !== -1 || mediaSrc.indexOf('fbcdn') !== -1);
-        if (isDirectVideo) {{
-            var vid = doc.createElement('video');
-            vid.id = 'gads_modal_video';
-            vid.src = mediaSrc;
-            vid.controls = true;
-            vid.autoplay = true;
-            vid.playsInline = true;
-            vid.style.cssText = 'display:block;max-width:min(84vw,820px);max-height:min(82vh,700px);width:auto;height:auto;border-radius:10px;background:#000;outline:none;';
-            vid.onerror = function() {{
-                content.innerHTML = '';
-                if (snapUrl) {{
-                    var wrap = doc.createElement('div');
-                    wrap.style.cssText = 'display:flex;flex-direction:column;align-items:center;gap:16px;padding:48px 40px;min-width:280px;font-family:DM Sans,sans-serif;';
-                    var btn = doc.createElement('a');
-                    btn.href = snapUrl; btn.target = '_blank';
-                    btn.style.cssText = 'display:inline-flex;align-items:center;gap:8px;background:#1877F2;color:#fff;padding:14px 28px;border-radius:10px;font-size:15px;font-weight:700;text-decoration:none;';
-                    btn.textContent = '↗ Abrir na Central de Transparência';
-                    wrap.appendChild(btn);
-                    content.appendChild(wrap);
-                }}
-            }};
-            content.appendChild(vid);
-        }} else {{
-            var wrap = doc.createElement('div');
-            wrap.style.cssText = 'display:flex;flex-direction:column;align-items:center;gap:16px;padding:48px 40px;min-width:280px;font-family:DM Sans,sans-serif;';
-            if (snapUrl) {{
-                var btn = doc.createElement('a');
-                btn.href = snapUrl; btn.target = '_blank';
-                btn.style.cssText = 'display:inline-flex;align-items:center;gap:8px;background:#1877F2;color:#fff;padding:14px 28px;border-radius:10px;font-size:15px;font-weight:700;text-decoration:none;';
-                btn.textContent = '↗ Abrir vídeo na Central de Transparência';
-                wrap.appendChild(btn);
-            }}
-            content.appendChild(wrap);
-        }}
-    }} else {{
-        if (!mediaSrc && snapUrl) {{ window.parent.open(snapUrl, '_blank'); closeModal(); return; }}
-        if (!mediaSrc) {{ closeModal(); return; }}
-
-        var loading = doc.createElement('div');
-        loading.style.cssText = 'padding:40px;color:rgba(255,255,255,0.6);font-size:14px;text-align:center;font-family:DM Sans,sans-serif;';
-        loading.textContent = 'Carregando…';
-        content.appendChild(loading);
-
-        var tmp = new window.parent.Image();
-        tmp.onload = function() {{
-            content.innerHTML = '';
-            var img = doc.createElement('img');
-            img.style.cssText = 'display:block;max-width:min(84vw,820px);max-height:min(82vh,820px);width:auto;height:auto;object-fit:contain;border-radius:10px;';
-            img.src = mediaSrc;
-            content.appendChild(img);
-        }};
-        tmp.onerror = function() {{
-            content.innerHTML = '';
-            if (snapUrl) {{ window.parent.open(snapUrl, '_blank'); closeModal(); }}
-            else {{
-                var msg = doc.createElement('div');
-                msg.style.cssText = 'color:#aaa;font-size:14px;padding:32px;text-align:center;font-family:DM Sans,sans-serif;';
-                msg.textContent = 'Imagem não disponível.';
-                content.appendChild(msg);
-            }}
-        }};
-        tmp.src = mediaSrc;
-    }}
-}}
-
-{_js_modal_hq}
-
-function closeModal() {{
-    var doc = window.parent.document;
-    var vid = doc.getElementById('gads_modal_video');
-    if (vid) {{ vid.pause(); vid.src = ''; }}
-    var ytFrame = doc.getElementById('gads_modal_youtube_frame');
-    if (ytFrame) {{ ytFrame.src = ''; }}
-    var overlay = doc.getElementById('gads_modal_overlay');
-    if (overlay) overlay.remove();
-    if (window.parent.__gadsModalEscFn) {{
-        doc.removeEventListener('keydown', window.parent.__gadsModalEscFn);
-        window.parent.__gadsModalEscFn = null;
-    }}
-    if (window.parent.__gadsModalKbFn) {{
-        doc.removeEventListener('keydown', window.parent.__gadsModalKbFn);
-        window.parent.__gadsModalKbFn = null;
-    }}
-}}
-
-document.addEventListener('keydown', function(e) {{ if (e.key === 'Escape') closeModal(); }});
+{_JS_MODAL_CRIATIVO_GOOGLE_ADS}
 function toggleDebug(uid) {{
     var el = document.getElementById('debug_' + uid);
     if (!el) return;
@@ -43158,12 +43162,10 @@ setTimeout(syncHeightTabs, 800);
 .gads-preview-status.is-active { background:#c4efcf; color:#135831; }
 .gads-preview-id { background:#eef0f3; color:#465568; border-radius:4px; padding:2px 5px; font-size:10px; font-weight:700; overflow-wrap:anywhere; min-width:0; }
 .gads-preview-dates { display:flex; justify-content:space-between; flex-wrap:wrap; gap:4px 8px; padding:6px 12px; border-bottom:1px solid #e3ebf3; font-size:11px; color:#465568; }
-.gads-preview-media { position:relative; min-height:38px; background:#f1f4f6; }
-.gads-preview-media summary { cursor:pointer; list-style:none; padding:5px 9px; background:#fff; color:#173653; border-radius:7px; text-align:center; font-size:11px; font-weight:700; }
-.gads-preview-media[open] summary { position:absolute; top:9px; right:9px; z-index:1; }
-.gads-preview-media:not([open]) .gads-preview-hide, .gads-preview-media[open] .gads-preview-show { display:none; }
-.gads-preview-media summary::-webkit-details-marker { display:none; }
-.gads-preview-media img { display:block; width:100%; max-height:260px; object-fit:contain; }
+.gads-preview-dates span { display:inline-flex; align-items:center; gap:5px; }
+.gads-preview-dates svg { width:13px; height:13px; flex:none; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+.gads-preview-open { display:block; width:100%; padding:9px 12px; border:0; border-top:1px solid #e3ebf3; background:#fff; color:#173653; font:inherit; font-size:12px; font-weight:700; cursor:pointer; }
+.gads-preview-open:hover,.gads-preview-open:focus-visible { background:#f0f5fa; }
 .gads-preview-body { padding:12px; }
 .gads-preview-body header { display:flex; align-items:center; gap:8px; color:#173653; }
 .gads-preview-body header div { min-width:0; flex:1; }
@@ -43178,8 +43180,6 @@ setTimeout(syncHeightTabs, 800);
 .meta-individual-results .sec-content li > :is(ul,ol) { margin-top:8px; }
 .meta-individual-results > p { margin:0 0 12px; }
 .gads-individual-preview footer:empty { display:none; }
-.gads-individual-preview footer { margin-top:12px; }
-.gads-individual-preview footer a { font-weight:700; color:#245b91; }
 .meta-report-section.sec-card { position:relative; overflow:hidden; margin:0 0 14px; padding:0; background:#fff; border:1px solid #dce6ef; border-radius:12px; }
 .meta-report-section .sec-icon-wrap { position:absolute; top:12px; left:16px; width:28px; height:28px; display:grid; place-items:center; border-radius:7px; background:#e5eff9 !important; color:#245b91 !important; }
 .meta-report-section .sec-icon-wrap svg { width:16px; height:16px; }
@@ -43350,11 +43350,8 @@ setTimeout(syncHeightTabs, 800);
                         ocr_card["_origem_texto"] = "html_google"
                     texto_html = _render_ocr_card_google_ads(ocr_card)
                 snapshot = str(anuncio.get("snapshot_url") or "")
-                abrir = (
-                    f'<a href="{escape(snapshot, quote=True)}" target="_blank" rel="noopener noreferrer">'
-                    'Ver no Google Ads</a>'
-                    if snapshot.startswith("https://adstransparency.google.com/") else ""
-                )
+                if not snapshot.startswith("https://adstransparency.google.com/"):
+                    snapshot = ""
                 imagens = [
                     url for campo in ("images_b64", "images", "carousel_images")
                     for url in (anuncio.get(campo) or [])
@@ -43364,9 +43361,17 @@ setTimeout(syncHeightTabs, 800);
                     (url for url in imagens if R2_PUBLIC_BASE and url.startswith(R2_PUBLIC_BASE.rstrip("/") + "/")),
                     imagens[0] if imagens else "",
                 )
-                midia = (
-                    f'<img loading="lazy" alt="Criativo do anúncio" src="{escape(imagem, quote=True)}">'
-                    if isinstance(imagem, str) and imagem.startswith(("https://", "data:image/")) else ""
+                videos = [url for url in anuncio.get("videos") or []
+                          if isinstance(url, str) and url.startswith("https://")]
+                video = videos[0] if videos else ""
+                youtube_id = _youtube_video_id_v150(video) if video else ""
+                imagens_modal = escape(_json_analises.dumps(list(dict.fromkeys([imagem, *imagens])) if imagem else []), quote=True)
+                botao_criativo = (
+                    '<button class="gads-preview-open" type="button" aria-haspopup="dialog" '
+                    f'data-images="{imagens_modal}" data-video="{escape(video, quote=True)}" '
+                    f'data-youtube="{escape(youtube_id, quote=True)}" data-snapshot="{escape(snapshot, quote=True)}">'
+                    'Ver criativo</button>'
+                    if imagem or video or snapshot else ""
                 )
                 ativo = anuncio.get("ativo")
                 status = "Ativo" if ativo is True else "Inativo" if ativo is False else ""
@@ -43375,19 +43380,18 @@ setTimeout(syncHeightTabs, 800);
                 ultima = escape(_dias_ativo(str(ultima_raw)).split(" (")[0]) if ultima_raw else ""
                 datas = (
                     '<div class="gads-preview-dates">'
-                    + (f'<span>Início {inicio}</span>' if inicio else "")
-                    + (f'<span>Visto em {ultima}</span>' if ultima else "") + '</div>'
+                    + (f'<span title="Início"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></svg>{inicio}</span>' if inicio else "")
+                    + (f'<span title="Última exibição"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>{ultima}</span>' if ultima else "") + '</div>'
                     if inicio or ultima else ""
                 )
                 criativo = (
                     '<aside class="gads-individual-preview">'
                     f'<div class="gads-preview-status{" is-active" if ativo is True else ""}">'
                     f'<strong>{status}</strong><span class="gads-preview-id">ID {escape(aid)}</span></div>{datas}'
-                    + (f'<details class="gads-preview-media" open><summary><span class="gads-preview-show">Ver criativo</span><span class="gads-preview-hide">Ocultar criativo</span></summary>{midia}</details>' if midia else "")
                     + '<div class="gads-preview-body">'
                     + (texto_html or f'<header>{avatar_html}<div><strong>{escape(empresa_nome)}</strong></div></header>')
-                    + ("<p>Prévia indisponível.</p>" if not (midia or texto_html or abrir) else "")
-                    + f'<footer>{abrir}</footer></div></aside>'
+                    + ("<p>Prévia indisponível.</p>" if not (texto_html or botao_criativo) else "")
+                    + f'</div><footer>{botao_criativo}</footer></aside>'
                 )
                 html = (
                     f'<div class="meta-individual-layout">{criativo}'
@@ -43818,6 +43822,8 @@ body { padding-bottom:8px; }
 </div>
  
 <script>
+{_JS_MODAL_CRIATIVO_GOOGLE_ADS}
+
 var RELS     = {relatorios_gads_json};
 var RELS_RAW = {relatorios_raw_json};
 var ACTIVE_TYPE = { _json_analises.dumps(subtab_gads_ativa, ensure_ascii=False) };
@@ -44072,6 +44078,17 @@ function syncH() {{
 }}
  
 function bindGadsAdPreviews(root) {{
+    root.querySelectorAll('.gads-preview-open').forEach(function(button) {{
+        button.addEventListener('click', function() {{
+            closeModal();
+            var data = button.dataset;
+            var imagens = JSON.parse(data.images);
+            if (data.youtube) openModalEmbedYoutubeGads(data.youtube, data.snapshot);
+            else if (data.video) openModal(data.video, data.snapshot, true);
+            else if (imagens.length) openModalHQ(imagens, imagens, data.snapshot);
+            else if (data.snapshot) openModalEmbedGads(data.snapshot);
+        }});
+    }});
     var doc = root.ownerDocument;
     var win = doc.defaultView;
     var preview = doc.createElement('div');
@@ -44202,7 +44219,7 @@ function abrirModal(idx) {{
  
     window.__gadsAnaliseModalShowingRaw = false;
  
-    window.parent.__gadsAnaliseModalEsc = function(e) {{ if (e.key === 'Escape') fecharModal(); }};
+    window.parent.__gadsAnaliseModalEsc = function(e) {{ if (e.key === 'Escape' && !doc.getElementById('gads_modal_overlay')) fecharModal(); }};
     doc.addEventListener('keydown', window.parent.__gadsAnaliseModalEsc);
 }}
  

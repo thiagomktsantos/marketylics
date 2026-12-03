@@ -45099,8 +45099,14 @@ setHeight(false);
 .insight-report .sec-content .insight-topic-heading strong { color:inherit; overflow-wrap:anywhere; }
 .insight-topic-icon { width:28px; height:28px; display:grid; place-items:center; }
 .insight-topic-icon svg { display:block; width:27px; height:27px; }
-.insight-report .sec-content li :is(ul,ol) { margin:8px 0 0; padding-left:20px; }
-.insight-report .sec-content li li { margin:4px 0; padding:0; }
+.insight-report .sec-content .insight-topic > :is(ul,ol) {
+    list-style:none; margin:0; padding:0; text-align:left;
+}
+.insight-report .sec-content .insight-topic li { margin:0; padding:8px 0; }
+.insight-report .sec-content .insight-topic li + li { border-top:1px solid #e2eaf2; }
+.insight-report .sec-content .insight-topic li > strong:first-child {
+    display:block; color:#245b91; margin-bottom:3px;
+}
 .insight-report .sec-content li li::before { content:none; }
 .insight-report .sec-card { position:relative; display:block; padding:0 22px 20px; overflow:hidden; }
 .insight-report .sec-icon-wrap { position:absolute; z-index:2; top:0; left:0; width:70px; height:64px; border-radius:10px 0 0 0; }
@@ -45160,62 +45166,58 @@ setHeight(false);
             def close_until(target_indent):
                 while list_stack and list_stack[-1][1] >= target_indent:
                     tag, _ = list_stack.pop()
-                    output.append(f'</{tag}>')
+                    output.append(f'</li></{tag}>')
 
-            def close_all():
-                while list_stack:
-                    tag, _ = list_stack.pop()
-                    output.append(f'</{tag}>')
-
-            i = 0
-            while i < len(lines):
-                line = lines[i]
-                if not line.strip():
-                    i += 1
-                    continue
+            for line in lines:
                 stripped = line.strip()
-                if _re_ins.match(r'^\s*<(h[123]|hr)', line):
-                    close_all()
-                    output.append(stripped)
-                    i += 1
+                if not stripped:
                     continue
                 m_ol = _get_ol_match(line)
-                if m_ol:
-                    item_indent = len(m_ol.group(1))
-                    content = _apply_inline(m_ol.group(3))
-                    close_until(item_indent + 1)
-                    if not list_stack or list_stack[-1][1] < item_indent or list_stack[-1][0] != 'ol':
-                        if list_stack and list_stack[-1][1] == item_indent and list_stack[-1][0] != 'ol':
-                            tag, _ = list_stack.pop()
-                            output.append(f'</{tag}>')
-                        output.append('<ol>')
-                        list_stack.append(('ol', item_indent))
-                    output.append(f'<li>{content}</li>')
-                    i += 1
-                    continue
                 m_ul = _get_ul_match(line)
-                if m_ul:
-                    item_indent = len(m_ul.group(1))
-                    content = _apply_inline(m_ul.group(2))
+                if m_ol or m_ul:
+                    tag = "ol" if m_ol else "ul"
+                    match = m_ol or m_ul
+                    item_indent = len(match[1].expandtabs(4))
+                    content = _apply_inline(match[3] if m_ol else match[2])
                     close_until(item_indent + 1)
-                    if not list_stack or list_stack[-1][1] < item_indent or list_stack[-1][0] != 'ul':
-                        if list_stack and list_stack[-1][1] == item_indent and list_stack[-1][0] != 'ul':
-                            tag, _ = list_stack.pop()
-                            output.append(f'</{tag}>')
-                        output.append('<ul>')
-                        list_stack.append(('ul', item_indent))
-                    output.append(f'<li>{content}</li>')
-                    i += 1
+                    if list_stack and list_stack[-1][1] == item_indent and list_stack[-1][0] != tag:
+                        close_until(item_indent)
+                    if not list_stack or list_stack[-1][1] < item_indent:
+                        output.append(f'<{tag}>')
+                        list_stack.append((tag, item_indent))
+                    else:
+                        output.append('</li>')
+                    classe_item = ' class="insight-topic"' if len(list_stack) == 1 else ''
+                    output.append(f'<li{classe_item}>{content}')
                     continue
-                close_all()
-                output.append(f'<p>{_apply_inline(stripped)}</p>')
-                i += 1
+                if list_stack and not stripped.startswith(("<h", "<hr")) and len(line) - len(line.lstrip()) > list_stack[-1][1]:
+                    output.append(f'<p>{_apply_inline(stripped)}</p>')
+                    continue
+                close_until(0)
+                output.append(stripped if stripped.startswith(("<h", "<hr")) else f'<p>{_apply_inline(stripped)}</p>')
 
-            close_all()
+            close_until(0)
             html = '\n'.join(output)
 
             def _get_icon_for_title(title_clean):
                 t = title_clean.lower()
+                icones_por_assunto = (
+                    (("instagram", "redes sociais"), '<rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><path d="M17.5 6.5h.01"/>', "#e9e7fa"),
+                    (("contato", "atendimento", "suporte", "whatsapp"), '<path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H5l1.5-4A7.5 7.5 0 1 1 20 11.5Z"/><path d="M9 11h7m-7 3h4"/>', "#dceef5"),
+                    (("anúncio", "ads", "mídia paga", "tráfego pago"), '<path d="m3 11 18-5v12L3 14zM6 15l2 5h3l-2-4"/>', "#e3e8f7"),
+                    (("preço", "orçamento", "receita", "taxa"), '<path d="M12 2v20m5-15H9a3 3 0 0 0 0 6h6a3 3 0 0 1 0 6H6"/>', "#dcebe7"),
+                    (("segurança", "fraude", "confiança", "garantia"), '<path d="M12 3 20 6v5c0 4-3 7-8 10-5-3-8-6-8-10V6z"/><path d="m8 12 3 3 5-5"/>', "#dcebe7"),
+                    (("site", "navegação", "página", "seo"), '<circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/>', "#dbeafe"),
+                    (("engajamento", "métrica", "desempenho", "conversão"), '<path d="M4 4v16h16M8 16v-4m4 4V8m4 8v-6"/>', "#dbeafe"),
+                    (("prazo", "cronograma", "frequência"), '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', "#eef1f5"),
+                )
+                for termos, desenho, fundo in icones_por_assunto:
+                    if any(termo in t for termo in termos):
+                        return (
+                            '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" '
+                            'stroke-linecap="round" stroke-linejoin="round">' + desenho + '</svg>',
+                            fundo,
+                        )
                 if any(w in t for w in ['posicionamento', 'identidade', 'vis', 'panorama', 'resumo', 'geral', 'sobre']):
                     return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>', '#dbeafe'
                 if any(w in t for w in ['forte', 'positivo', 'destaque', 'funciona', 'vantagem']):
@@ -45226,7 +45228,7 @@ setHeight(false);
                     return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z"/><path d="m12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z"/></svg>', '#dceef5'
                 if any(w in t for w in ['oportunidade', 'crescimento', 'potencial']):
                     return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polygon points="16.24 7.76 14.12 14.12 7.76 16.24 9.88 9.88 16.24 7.76"/></svg>', '#e3e8f7'
-                return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg>', '#eef1f5'
+                return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>', '#eef1f5'
 
             def _get_title_color(title_clean):
                 t = title_clean.lower()
@@ -45276,8 +45278,11 @@ setHeight(false);
                                 f'{titulo_topico}</div>'
                             )
 
+                        hdr_txt_clean = _re_ins.sub(
+                            r'^(\d+\.\s+)\d+\s+(?=ações práticas)', r'\1', hdr_txt_clean, flags=_re_ins.I,
+                        )
                         conteudo = _re_ins.sub(
-                            r'<li>(?:\s*<strong>([^<]+)</strong>\s*:?\s*)?',
+                            r'<li class="insight-topic">(?:\s*<strong>([^<]+)</strong>\s*:?\s*)?',
                             ilustrar_topico, conteudo,
                         )
                         caixa = (

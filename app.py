@@ -15368,11 +15368,39 @@ def _ocr_com_extensoes_gads(anuncios, user_id):
     return enriquecidos
 
 
-def _sitelinks_para_analise_gads(anuncio):
+def _titulos_sitelinks_gads(anuncio):
     estruturado = _ocr_regression_parse_dict(anuncio.get("ocr_estruturado")) or {}
     sitelinks = estruturado.get("sitelinks") or []
-    titulos = [str(item.get("titulo") or "").strip() for item in sitelinks if isinstance(item, dict)]
-    return ", ".join(dict.fromkeys(filter(None, titulos))) or "sem sitelinks confirmados no OCR disponível"
+    titulos = {}
+    for item in sitelinks:
+        if isinstance(item, dict):
+            titulo = " ".join(str(item.get("titulo") or "").split())
+            if titulo:
+                titulos.setdefault(titulo.casefold(), titulo)
+    return list(titulos.values())
+
+
+def _sitelinks_para_analise_gads(anuncio):
+    return ", ".join(_titulos_sitelinks_gads(anuncio)) or "sem sitelinks confirmados no OCR disponível"
+
+
+def _resumo_sitelinks_amostra_gads(anuncios):
+    frequencias = {}
+    com_sitelinks = 0
+    for anuncio in anuncios:
+        titulos = _titulos_sitelinks_gads(anuncio)
+        com_sitelinks += int(bool(titulos))
+        for titulo in titulos:
+            chave = titulo.casefold()
+            nome, quantidade = frequencias.get(chave, (titulo, 0))
+            frequencias[chave] = (nome, quantidade + 1)
+    recorrentes = sorted(frequencias.values(), key=lambda item: -item[1])
+    resumo = f"Sitelinks confirmados no OCR de {com_sitelinks} de {len(anuncios)} criativos da amostra."
+    if recorrentes:
+        resumo += " Frequências por criativo: " + "; ".join(
+            f"{titulo} ({qtd})" for titulo, qtd in recorrentes
+        ) + "."
+    return resumo
 
 
 def _formato_contagem_gads(anuncio):
@@ -40020,6 +40048,8 @@ Empresa: {nome} | Total: {len(gads_list)} | {n_img} imagens | {n_vid} vídeos | 
 Dados de criativos distintos:
 {resumo_completo}
 
+{_resumo_sitelinks_amostra_gads(amostra_gads)}
+
 Repetições por criativo da amostra: {_resumo_repeticoes_ads(amostra_gads, repeticoes_gads)}.
 Ao citar um anúncio, use seu ID real no formato Anúncio ID IDENTIFICADOR, sem numerar a amostra.
 Use a frequência como indício de distribuição. Ela não comprova desempenho.
@@ -40071,7 +40101,11 @@ Abaixo estão as imagens reais dos criativos e o Closed Caption dos vídeos (qua
 ### 🎨 Estilo Visual e Mix de Formatos
 ### ✍️ Tom de Voz e Principais Mensagens
 ### 📣 Extensões
-Descreva somente as extensões verificáveis na amostra, como sitelinks coletados. Se faltarem dados, informe a limitação. Trate chamadas no título ou na copy na seção de mensagens.
+Interprete os sitelinks confirmados pelo OCR. Organize a análise em até três itens com títulos descritivos, como **Padrão observado**, **Papel na jornada** e **Oportunidade de teste**.
+Identifique os temas que se repetem e suas diferenças, com frequências quando disponíveis. Explique a função provável dos temas observados, como direcionar para eventos específicos, reforçar confiança ou facilitar a navegação, somente quando o texto da extensão sustentar essa leitura.
+Use poucos exemplos com IDs reais dentro dos próprios achados. Evite inventário de links, introdução genérica e um item por anúncio.
+Proponha uma melhoria testável ligada a uma lacuna observada e indique uma métrica para avaliá-la. Diferencie interpretação, teste proposto e dado observado. Não infira o destino, o desempenho ou a configuração da campanha.
+Se houver poucos dados, faça apenas as observações sustentadas. Se nenhum sitelink for confirmado, informe a limitação em uma frase. Trate chamadas no título ou na copy na seção de mensagens.
 ### ⏱️ Tempo de Veiculação e Impressões
 ### ✅ Pontos Fortes (3 pontos)
 ### ⚠️ O que Melhorar (2 pontos)

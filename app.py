@@ -45087,6 +45087,13 @@ setHeight(false);
     border-radius:9px; background:#f8fafc; color:#374151; line-height:1.55;
 }
 .insight-report .sec-content > :is(ul,ol) > li::before { content:none; }
+.insight-report .sec-content li.insight-topic { position:relative; padding-left:50px; min-height:48px; }
+.insight-topic > .insight-topic-icon {
+    position:absolute; top:10px; left:10px; width:28px; height:28px;
+    display:grid; place-items:center; border-radius:7px;
+}
+.insight-topic-icon svg { display:block; width:16px; height:16px; }
+
 .insight-report .sec-content li :is(ul,ol) { margin:8px 0 0; padding-left:20px; }
 .insight-report .sec-content li li { margin:4px 0; padding:0; }
 .insight-report .sec-content li li::before { content:none; }
@@ -45252,6 +45259,22 @@ setHeight(false);
                             continue
                         icon_svg, icon_bg = _get_icon_for_title(hdr_txt_clean)
                         title_color = _get_title_color(hdr_txt_clean)
+
+                        def ilustrar_topico(match):
+                            rotulo = (match[1] or "").strip().rstrip(":")
+                            icone, fundo = _get_icon_for_title(rotulo or hdr_txt_clean)
+                            cor = _get_title_color(rotulo or hdr_txt_clean)
+                            return (
+                                '<li class="insight-topic">'
+                                f'<span class="insight-topic-icon" aria-hidden="true" '
+                                f'style="background:{fundo};color:{cor}">{icone}</span>'
+                            )
+
+                        conteudo = _re_ins.sub(
+                            r'<li>(?=(?:<strong>([^<]+)</strong>)?)',
+                            ilustrar_topico, conteudo,
+                        )
+
                         caixa = (
                             f'<div class="sec-card">'
                             f'  <div class="sec-icon-wrap" style="background:{icon_bg};color:{title_color};">{icon_svg}</div>'

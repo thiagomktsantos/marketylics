@@ -43149,14 +43149,25 @@ setTimeout(syncHeightTabs, 800);
 .meta-individual-results .sec-card { margin:0 0 16px; padding:0; border:0; border-radius:0; background:transparent; overflow:visible; }
 .meta-individual-results .sec-icon-wrap { position:absolute; inset:0 auto auto 0; width:28px; height:28px; display:grid; place-items:center; border-radius:8px; background:#e5eff9 !important; color:#245b91 !important; } .meta-individual-results .sec-icon-wrap svg { width:16px; height:16px; } .meta-individual-results .sec-title { display:flex; align-items:center; box-sizing:content-box; min-height:28px; margin:0; padding:0 0 8px 38px; background:transparent; border:0; border-bottom:1px solid #dce6ef; border-radius:0; font-size:14px; text-transform:uppercase; color:#173653 !important; }
 .meta-individual-results .sec-content { padding:10px 0 0; } .meta-individual-results .meta-illustrated-finding { display:block; } .meta-individual-results .meta-illustrated-finding > span:first-child { display:none !important; }
-.gads-individual-preview { min-width:0; border:1px solid #dbe7f3; border-radius:12px; padding:14px; background:#fff; }
-.gads-individual-preview header { display:flex; align-items:center; gap:10px; padding-bottom:10px; color:#173653; }
-.gads-individual-preview header strong,.gads-individual-preview header small { display:block; }
-.gads-preview-avatar { position:relative; display:grid; place-items:center; overflow:hidden; width:36px; height:36px; flex:0 0 36px; border-radius:50%; background:#e5eff9; color:#245b91; font-weight:750; }
+.gads-individual-preview { min-width:0; border:1px solid #dbe7f3; border-radius:14px; overflow:hidden; background:#fff; }
+.gads-preview-status { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:3px 8px; padding:8px 12px; background:#eef0f3; color:#465568; font-size:11px; }
+.gads-preview-status.is-active { background:#c4efcf; color:#135831; }
+.gads-preview-id { background:#eef0f3; color:#465568; border-radius:4px; padding:2px 5px; font-size:10px; font-weight:700; overflow-wrap:anywhere; min-width:0; }
+.gads-preview-dates { display:flex; justify-content:space-between; flex-wrap:wrap; gap:4px 8px; padding:6px 12px; border-bottom:1px solid #e3ebf3; font-size:11px; color:#465568; }
+.gads-preview-media { position:relative; min-height:38px; background:#f1f4f6; }
+.gads-preview-media summary { cursor:pointer; list-style:none; padding:5px 9px; background:#fff; color:#173653; border-radius:7px; text-align:center; font-size:11px; font-weight:700; }
+.gads-preview-media[open] summary { position:absolute; top:9px; right:9px; z-index:1; }
+.gads-preview-media:not([open]) .gads-preview-hide, .gads-preview-media[open] .gads-preview-show { display:none; }
+.gads-preview-media summary::-webkit-details-marker { display:none; }
+.gads-preview-media img { display:block; width:100%; max-height:260px; object-fit:contain; }
+.gads-preview-body { padding:12px; }
+.gads-preview-body header { display:flex; align-items:center; gap:8px; color:#173653; }
+.gads-preview-body header div { min-width:0; flex:1; }
+.gads-preview-body header strong,.gads-preview-body header small { display:block; overflow-wrap:anywhere; }
+.gads-preview-body header small { color:#64748b; }
+.gads-preview-avatar { position:relative; display:grid; place-items:center; overflow:hidden; width:28px; height:28px; flex:0 0 28px; border-radius:50%; background:#e5eff9; color:#245b91; font-weight:750; }
 .gads-preview-avatar img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; background:#fff; }
-.gads-preview-id { width:fit-content; max-width:100%; border-radius:6px; padding:3px 8px; background:#eef0f3; color:#465568; font-size:12px; overflow-wrap:anywhere; }
-.gads-individual-preview header small { color:#64748b; overflow-wrap:anywhere; }
-.gads-individual-preview > img { display:block; width:100%; max-height:340px; object-fit:contain; margin-bottom:12px; }
+.gads-preview-ocr { padding:2px 6px; border-radius:4px; background:#eef0f3; color:#465568; font-size:10px; font-weight:700; }
 .gads-individual-preview .gads-preview-text, .gads-individual-preview .gads-preview-links {
     margin-top:12px; padding-top:12px; border-top:1px solid #e3ebf3;
 }
@@ -43333,8 +43344,7 @@ setTimeout(syncHeightTabs, 800);
                 titulo, descricao = escape(titulo_bruto), escape(descricao_bruta)
                 dominio = escape(str(estruturado.get("url_exibida") or anuncio.get("caption") or "").strip())
                 texto_html = (
-                    '<section class="gads-preview-text"><h4>Texto do anúncio</h4>'
-                    + (f'<small>{dominio}</small>' if dominio else "")
+                    '<section class="gads-preview-text">'
                     + (f'<strong>{titulo}</strong>' if titulo else "")
                     + (f'<p>{descricao}</p>' if descricao else "") + '</section>'
                     if titulo or descricao else ""
@@ -43368,14 +43378,29 @@ setTimeout(syncHeightTabs, 800);
                     f'<img loading="lazy" alt="Criativo do anúncio" src="{escape(imagem, quote=True)}">'
                     if isinstance(imagem, str) and imagem.startswith(("https://", "data:image/")) else ""
                 )
+                ativo = anuncio.get("ativo")
+                status = "Ativo" if ativo is True else "Inativo" if ativo is False else ""
+                inicio = escape(str(anuncio.get("data_inicio") or "").strip())
+                ultima_raw = anuncio.get("data_fim_raw")
+                ultima = escape(_dias_ativo(str(ultima_raw)).split(" (")[0]) if ultima_raw else ""
+                datas = (
+                    '<div class="gads-preview-dates">'
+                    + (f'<span>Início {inicio}</span>' if inicio else "")
+                    + (f'<span>Visto em {ultima}</span>' if ultima else "") + '</div>'
+                    if inicio or ultima else ""
+                )
                 criativo = (
                     '<aside class="gads-individual-preview">'
-                    f'<header>{avatar_html}<div><strong>{escape(empresa_nome)}</strong><small>Patrocinado</small></div></header>'
-                    f'<div class="gads-preview-id">ID {escape(aid)}</div>'
-                    f'{(midia if not texto_html or _formato_contagem_gads(anuncio) != "textos" else "")}{texto_html}{extensoes_html}'
+                    f'<div class="gads-preview-status{" is-active" if ativo is True else ""}">'
+                    f'<strong>{status}</strong><span class="gads-preview-id">ID {escape(aid)}</span></div>{datas}'
+                    + (f'<details class="gads-preview-media" open><summary><span class="gads-preview-show">Ver criativo</span><span class="gads-preview-hide">Ocultar criativo</span></summary>{midia}</details>' if midia else "")
+                    + '<div class="gads-preview-body">'
+                    f'<header>{avatar_html}<div><strong>{escape(empresa_nome)}</strong>'
+                    + (f'<small>{dominio}</small>' if dominio else "") + '</div>'
+                    + ('<span class="gads-preview-ocr">OCR</span>' if any(estruturado.get(campo) for campo in ("titulo", "descricao", "sitelinks")) else "")
+                    + f'</header>{texto_html}{extensoes_html}'
                     + ("<p>Prévia indisponível.</p>" if not (midia or texto_html or extensoes_html or abrir) else "")
-                    +
-                    f'<footer>{abrir}</footer></aside>'
+                    + f'<footer>{abrir}</footer></div></aside>'
                 )
                 html = (
                     f'<div class="meta-individual-layout">{criativo}'

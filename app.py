@@ -43157,15 +43157,15 @@ setTimeout(syncHeightTabs, 800);
 .meta-individual-results .sec-card { margin:0 0 16px; padding:0; border:0; border-radius:0; background:transparent; overflow:visible; }
 .meta-individual-results .sec-icon-wrap { position:absolute; inset:0 auto auto 0; width:28px; height:28px; display:grid; place-items:center; border-radius:8px; background:#e5eff9 !important; color:#245b91 !important; } .meta-individual-results .sec-icon-wrap svg { width:16px; height:16px; } .meta-individual-results .sec-title { display:flex; align-items:center; box-sizing:content-box; min-height:28px; margin:0; padding:0 0 8px 38px; background:transparent; border:0; border-bottom:1px solid #dce6ef; border-radius:0; font-size:14px; text-transform:uppercase; color:#173653 !important; }
 .meta-individual-results .sec-content { padding:10px 0 0; } .meta-individual-results .meta-illustrated-finding { display:block; } .meta-individual-results .meta-illustrated-finding > span:first-child { display:none !important; }
-.gads-individual-preview { min-width:0; border:1px solid #dbe7f3; border-radius:14px; overflow:hidden; background:#fff; }
-.gads-preview-status { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:3px 8px; padding:8px 12px; background:#eef0f3; color:#465568; font-size:11px; }
+.gads-individual-preview { min-width:0; border:1px solid #dfe7ed; border-radius:14px; overflow:hidden; background:#fff; }
+.gads-preview-status { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:3px 8px; min-height:37px; padding:8px 12px; background:#eef0f3; color:#465568; font-size:11px; line-height:1.35; }
 .gads-preview-status.is-active { background:#c4efcf; color:#135831; }
-.gads-preview-id { background:#eef0f3; color:#465568; border-radius:4px; padding:2px 5px; font-size:10px; font-weight:700; overflow-wrap:anywhere; min-width:0; }
-.gads-preview-dates { display:flex; justify-content:space-between; flex-wrap:wrap; gap:4px 8px; padding:6px 12px; border-bottom:1px solid #e3ebf3; font-size:11px; color:#465568; }
+.gads-preview-id { color:#465568; font-size:10px; font-weight:700; overflow-wrap:anywhere; min-width:0; }
+.gads-preview-dates { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:4px 8px; min-height:32px; padding:6px 12px; border-bottom:1px solid #e3ebf3; background:#edf3f8; font-size:11px; line-height:1.3; color:#465568; }
 .gads-preview-dates span { display:inline-flex; align-items:center; gap:5px; }
 .gads-preview-dates svg { width:13px; height:13px; flex:none; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
-.gads-preview-open { display:block; width:100%; padding:9px 12px; border:0; border-top:1px solid #e3ebf3; background:#fff; color:#173653; font:inherit; font-size:12px; font-weight:700; cursor:pointer; }
-.gads-preview-open:hover,.gads-preview-open:focus-visible { background:#f0f5fa; }
+.gads-preview-open { display:block; width:100%; min-height:41px; padding:10px 12px; border:0; border-top:1px solid #dfe7ed; background:#edf3f8; color:#173653; font:inherit; font-size:12px; line-height:1.4; font-weight:700; cursor:pointer; }
+.gads-preview-open:hover,.gads-preview-open:focus-visible { background:#e3eef6; }
 .gads-preview-body { padding:12px; }
 .gads-preview-body header { display:flex; align-items:center; gap:8px; color:#173653; }
 .gads-preview-body header div { min-width:0; flex:1; }
@@ -43370,7 +43370,7 @@ setTimeout(syncHeightTabs, 800);
                     '<button class="gads-preview-open" type="button" aria-haspopup="dialog" '
                     f'data-images="{imagens_modal}" data-video="{escape(video, quote=True)}" '
                     f'data-youtube="{escape(youtube_id, quote=True)}" data-snapshot="{escape(snapshot, quote=True)}">'
-                    'Ver criativo</button>'
+                    'Ver criativo do Google</button>'
                     if imagem or video or snapshot else ""
                 )
                 ativo = anuncio.get("ativo")

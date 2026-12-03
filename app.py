@@ -533,16 +533,16 @@ _ESTILO_CARDS_RELATORIO = """<style>
 .insight-report .sec-icon-wrap { display:grid; place-items:center; }
 .insight-report .sec-title { font-weight:800; letter-spacing:.045em; text-transform:uppercase; }
 .insight-report .sec-content :is(p,ul,ol) { margin:0 0 8px; }
-.insight-report .sec-content > :is(ul,ol) {
+.insight-report:not(.relatorio-visual) .sec-content > :is(ul,ol) {
     display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,285px),1fr));
     gap:10px; padding:0; list-style:none;
 }
-.insight-report .sec-content > :is(ul,ol) > li {
+.insight-report:not(.relatorio-visual) .sec-content > :is(ul,ol) > li {
     min-width:0; margin:0; padding:12px 14px; border:1px solid #e2e8f0;
     border-radius:9px; background:#f8fafc; color:#374151; line-height:1.55;
 }
-.insight-report .sec-content > :is(ul,ol) > li::before { content:none; }
-.insight-report .sec-content > :is(ul,ol) > li.insight-topic {
+.insight-report:not(.relatorio-visual) .sec-content > :is(ul,ol) > li::before { content:none; }
+.insight-report:not(.relatorio-visual) .sec-content > :is(ul,ol) > li.insight-topic {
     background:#fff; overflow:hidden; text-align:center; padding:0 14px 16px;
     border:1px solid #dbe6ef; border-radius:12px;
 }
@@ -562,7 +562,7 @@ _ESTILO_CARDS_RELATORIO = """<style>
 .insight-report .sec-content .insight-topic li > strong:first-child {
     display:block; color:#245b91; margin-bottom:3px;
 }
-.insight-report .sec-content li li::before { content:none; }
+.insight-report:not(.relatorio-visual) .sec-content li li::before { content:none; }
 .insight-report .sec-card { position:relative; display:block; padding:0 22px 20px; overflow:hidden; }
 .insight-report .sec-icon-wrap { position:absolute; z-index:2; top:0; left:0; width:70px; height:64px; border-radius:10px 0 0 0; }
 .insight-report .sec-icon-wrap svg { width:22px; height:22px; }
@@ -576,12 +576,59 @@ _ESTILO_CARDS_RELATORIO = """<style>
 .insight-report .sec-content { font-size:clamp(13px,.66vw,17px); line-height:1.68; }
 .insight-report .sec-content > p { max-width:112ch; }
 
+.relatorio-visual hr, .insight-report hr { display:none; }
+.leitura-empresa-card {
+    min-width:0; overflow:hidden; border:1px solid #dce7f0;
+    border-radius:14px; background:#fff;
+}
+.leitura-empresa-card.relatorio-empresa-propria {
+    grid-column:1/-1; border-color:#b3d9c3; border-top:3px solid #20845a;
+}
+.relatorio-empresa-header {
+    display:flex; align-items:center; flex-wrap:wrap; gap:8px 10px;
+    padding:13px 14px; text-align:left; background:#f0f5fa; color:#234667;
+    border-bottom:1px solid #dce7f0;
+}
+.relatorio-empresa-header.relatorio-empresa-propria {
+    background:#eaf6ef; color:#125839; border-color:#b3d9c3;
+}
+.relatorio-empresa-header > strong {
+    flex:1 1 min-content; color:inherit; font-size:15px; line-height:1.2; overflow-wrap:anywhere;
+}
+.relatorio-empresa-icone {
+    display:grid; place-items:center; width:34px; height:34px; flex:0 0 34px;
+    border-radius:8px; background:#fff;
+}
+.relatorio-empresa-icone svg { width:22px; height:22px; }
+.relatorio-empresa-etiqueta {
+    padding:5px 9px; border-radius:999px; white-space:nowrap;
+    background:#e0ebf6; color:#234667; font-size:11px; font-weight:750; line-height:1.15;
+}
+.relatorio-empresa-propria > .relatorio-empresa-etiqueta { background:#145a3b; color:#fff; }
+
 @media (max-width:560px) {
     .insight-report .sec-card { padding:0 14px 14px; }
     .insight-report .sec-icon-wrap { width:52px; min-height:56px; height:56px; }
     .insight-report .sec-title { margin:0 -14px 14px; padding:10px 12px 10px 64px; min-height:56px; }
 }
 </style>"""
+
+def _envolver_relatorio_visual(html):
+    return _ESTILO_CARDS_RELATORIO + '<div class="insight-report relatorio-visual">' + html + '</div>'
+
+
+def _cabecalho_card_empresa(nome_html, icone, minha, exibir_etiqueta=True):
+    etiqueta = ""
+    if exibir_etiqueta:
+        texto = "Minha empresa" if minha else "Concorrente"
+        etiqueta = f'<span class="relatorio-empresa-etiqueta">{texto}</span>'
+    variante = " relatorio-empresa-propria" if minha else ""
+    return (
+        f'<header class="relatorio-empresa-header{variante}">'
+        f'<span class="relatorio-empresa-icone" aria-hidden="true">{icone}</span>'
+        f'<strong>{nome_html}</strong>{etiqueta}</header>'
+    )
+
 
 def _contexto_visual_empresas_relatorio(registro, minha_empresa):
     from html import escape
@@ -684,29 +731,11 @@ def _cards_leitura_por_empresa(conteudo, empresas, icone, minha_empresa=None):
 
     def render_card(nome, paragrafos):
         minha = _papel_empresa_analise(nome, minha_empresa)
-        fundo, cor, borda = ("#eaf6ef", "#125839", "#b3d9c3") if minha else ("#f0f5fa", "#234667", "#dce7f0")
-        etiqueta = "Minha empresa" if minha else ("Concorrente" if minha_empresa.get("nome") else "")
-        cor_etiqueta = "#145a3b" if minha else "#e0ebf6"
-        texto_etiqueta = "#fff" if minha else "#234667"
-        destaque = "grid-column:1/-1;border-top:3px solid #20845a;" if minha else ""
-        selo = (
-            f'<span style="display:inline-flex;align-items:center;gap:6px;flex:none;padding:5px 10px;'
-            f'border-radius:999px;background:{cor_etiqueta};color:{texto_etiqueta};'
-            f'font-size:11px;font-weight:750;line-height:1.15;">'
-            + ('<span aria-hidden="true" style="width:6px;height:6px;border-radius:50%;background:currentColor;"></span>' if minha else '')
-            + f'{etiqueta}</span>'
-        ) if etiqueta else ""
+        classe = " relatorio-empresa-propria" if minha else ""
         return (
-            f'<article class="leitura-empresa-card" style="min-width:0;overflow:hidden;border:1px solid {borda};'
-            f'border-radius:14px;background:#fff;{destaque}">'
-            '<header style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;'
-            f'gap:8px 12px;padding:13px 16px;background:{fundo};color:{cor};border-bottom:1px solid {borda};">'
-            '<div style="display:flex;align-items:center;gap:10px;min-width:0;">'
-            f'<span aria-hidden="true" style="display:grid;place-items:center;width:38px;height:38px;flex:0 0 38px;'
-            f'border-radius:9px;background:#fff;color:{cor};">{icone}</span>'
-            f'<strong style="color:{cor};font-size:{19 if minha else 15}px;line-height:1.2;overflow-wrap:anywhere;">'
-            f'{escape(nome)}</strong></div>{selo}</header>'
-            '<div style="padding:16px 17px 10px;line-height:1.65;overflow-wrap:anywhere;">'
+            f'<article class="leitura-empresa-card{classe}">'
+            + _cabecalho_card_empresa(escape(nome), icone, minha, bool(minha_empresa.get("nome") or minha_empresa.get("instagram")))
+            + '<div style="padding:16px 17px 10px;line-height:1.65;overflow-wrap:anywhere;">'
             + "".join(paragrafos) + '</div></article>'
         )
 
@@ -29045,7 +29074,7 @@ html, body {{ background:transparent; font-family:'DM Sans',sans-serif; overflow
                 html
             )
             html = _wrap_section(html)
-            return _contexto_visual_empresas_relatorio(analise, _minha_empresa_analises()) + html + rodape_base
+            return _contexto_visual_empresas_relatorio(analise, _minha_empresa_analises()) + _envolver_relatorio_visual(html) + rodape_base
 
         relatorios_sites_html     = {str(i): _md_to_html_sites(a.get("relatorio",""), a) for i, a in enumerate(analises)}
         relatorios_sites_json     = _json_sites.dumps(relatorios_sites_html, ensure_ascii=False)
@@ -35637,7 +35666,7 @@ setTimeout(syncHeightTabs, 800);
             fragments = _re.split(r'(<[^>]+>)', html)
             for i in range(0, len(fragments), 2):
                 fragments[i] = _localizar_ctas_meta(fragments[i])
-            conteudo = ''.join(fragments)
+            conteudo = _envolver_relatorio_visual(''.join(fragments))
             if criativo_individual:
                 conteudo = (
                     f'<div class="meta-individual-layout">{criativo_individual}'
@@ -43646,8 +43675,10 @@ setTimeout(syncHeightTabs, 800);
                 )
                 html = (
                     f'<div class="meta-individual-layout">{criativo}'
-                    f'<div class="meta-individual-results">{html}</div></div>'
+                    f'<div class="meta-individual-results">{_envolver_relatorio_visual(html)}</div></div>'
                 )
+            else:
+                html = _envolver_relatorio_visual(html)
             return estilo_introducao + amostra_html + lista_amostra + estilos_citacoes + _contexto_visual_empresas_relatorio(analise, _minha_empresa_analises()) + html + rodape_fontes
  
         ocr_individual_por_id = {}
@@ -49233,11 +49264,12 @@ setTimeout(syncHeightTabs, 800);
                             elif oportunidades_redes:
                                 icone = icone_oportunidade(rotulo)
                             titulo_topico = f'<strong>{rotulo}</strong>' if rotulo else ''
-                            selo = '<span class="redes-perfil-selo">Minha empresa</span>' if pontos_fortes and proprio else ''
+                            if pontos_fortes and rotulo:
+                                return f'<li class="{classe}">' + _cabecalho_card_empresa(rotulo, icone, proprio)
                             return (
                                 f'<li class="{classe}"><div class="insight-topic-heading">'
                                 f'<span class="insight-topic-icon" aria-hidden="true">{icone}</span>'
-                                f'{titulo_topico}{selo}</div>'
+                                f'{titulo_topico}</div>'
                             )
 
                         conteudo = _r2.sub(
@@ -49306,6 +49338,8 @@ setTimeout(syncHeightTabs, 800);
                             conteudo = realcar_termos(conteudo)
 
                         classe_secao = " redes-topicos-visuais" if comparativo else ""
+                        if pontos_fortes:
+                            classe_secao += " redes-grade-perfis"
                         if destaque:
                             classe_secao += " redes-destaque"
                         caixa = (
@@ -49336,14 +49370,14 @@ setTimeout(syncHeightTabs, 800);
                 + '<style>.insight-report hr{display:none!important}.insight-report .redes-destaque > :is(ul,ol){grid-template-columns:1fr}.insight-report .redes-destaque li.insight-topic{text-align:left}</style>'
                 + """<style>
 .insight-report .redes-topicos-visuais li.redes-perfil-proprio {
-    border-color:#77af94; background:#f6fbf8;
+    grid-column:1/-1; border-color:#b3d9c3; border-top:3px solid #20845a; background:#fff;
 }
-.insight-report .redes-topicos-visuais .redes-perfil-proprio .insight-topic-heading {
-    background:#d6f2e2; color:#145638;
+.insight-report .redes-topicos-visuais.redes-grade-perfis > :is(ul,ol) {
+    grid-template-columns:repeat(auto-fit,minmax(min(100%,max(320px,calc((100% - 10px) / 2))),1fr));
 }
-.insight-report .redes-topicos-visuais .redes-perfil-selo {
-    padding:3px 9px; border-radius:999px; background:#145638; color:white;
-    font-size:12px; line-height:1.35;
+.insight-report .redes-perfil-proprio > .relatorio-empresa-header,
+.insight-report .redes-topicos-visuais li.insight-topic > .relatorio-empresa-header {
+    margin:0 -14px 12px;
 }
 .insight-report .sec-content.redes-topicos-visuais > :is(ul,ol) > li.insight-topic {
     text-align:left;

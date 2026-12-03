@@ -15349,6 +15349,10 @@ def _ocr_com_extensoes_gads(anuncios, user_id):
             fontes.extend(por_url.get(url, []))
         extensoes = {}
         for fonte in fontes:
+            for campo in ("titulo", "descricao", "url_exibida"):
+                valor = fonte.get(campo)
+                if not str(base.get(campo) or "").strip() and isinstance(valor, str) and valor.strip():
+                    base[campo] = valor
             sitelinks = fonte.get("sitelinks")
             for item in sitelinks if isinstance(sitelinks, (list, tuple)) else []:
                 if isinstance(item, dict):
@@ -40556,8 +40560,10 @@ setTimeout(syncH, 400);
                             _vids_ind = ad_ind.get("videos") or []
                             _transcricao_ind = str(ad_ind.get("video_cc_raw") or "").strip()
                             repeticoes_ind = _repeticoes_do_anuncio_ads(gads_list, ad_ind)
+                            ocr_ind = _pos_processar_ocr_estruturado_v281(ad_ind["ocr_estruturado"])
+                            ad_ind["ocr_estruturado"] = ocr_ind
                             resp_ind = gerar_com_ia(f"""Você é especialista em mídia paga e copywriting.
-Analise este anúncio de "{nome}" e dê feedback estratégico em português.
+Analise este anúncio de "{nome}" em português. Use o texto coletado como evidência e comece pelo achado, sem apresentar seu papel como especialista. Separe observações de hipóteses e não estime desempenho sem dados.
 
 Identificação: {_rotulo_anuncio_analise(ad_ind)}.
 Ao citar o anúncio, use seu ID real no formato Anúncio ID IDENTIFICADOR.
@@ -40566,8 +40572,8 @@ Formato: {ad_ind.get('formato','')}
 Plataformas: {', '.join(ad_ind.get('plataformas') or [])}
 Data início: {ad_ind.get('data_inicio','')}
 Impressões: {ad_ind.get('impressoes','')}
-Body: {ad_ind.get('body','') or '—'}
-Título: {ad_ind.get('title','') or '—'}
+Descrição do anúncio (inclui OCR quando disponível): {ad_ind.get('body') or ocr_ind.get('descricao') or 'não disponível'}
+Título do anúncio (inclui OCR quando disponível): {ad_ind.get('title') or ocr_ind.get('titulo') or 'não disponível'}
 Sitelinks coletados: {_sitelinks_para_analise_gads(ad_ind)}
 Closed Caption do vídeo (quando o anúncio é em vídeo): {_truncar(_transcricao_ind, 800) if _transcricao_ind else '—'}
 
@@ -43013,6 +43019,11 @@ setTimeout(syncHeightTabs, 800);
                         icon_svg, icon_bg, icon_color = _SVG_LEITURA_EMPRESAS, "#ede3fb", "#6c37a9"
                     if extensoes:
                         icon_svg, icon_bg, icon_color = ICON_SVG_ADS["target"], "#e2f3f7", "#087e96"
+                    if (analise or {}).get("tipo") == "anuncio_ind":
+                        conteudo = _r2.sub(
+                            r'(<li\b[^>]*>(?:(?!</?li\b).)*)(</li>)(\s*<(ul|ol)>\s*.*?</\4>)',
+                            r'\1\3\2', conteudo, flags=_r2.S,
+                        )
                     mensagens = hdr_txt_clean.casefold().rstrip(":") == "tom de voz e principais mensagens"
                     if mensagens:
                         conteudo = _r2.sub(
@@ -43114,6 +43125,21 @@ setTimeout(syncHeightTabs, 800);
 .gads-individual-preview header { display:grid; gap:2px; padding-bottom:12px; color:#173653; }
 .gads-individual-preview header small { color:#64748b; overflow-wrap:anywhere; }
 .gads-individual-preview > img { display:block; width:100%; max-height:340px; object-fit:contain; margin-bottom:12px; }
+.gads-individual-preview .gads-preview-text, .gads-individual-preview .gads-preview-links {
+    margin-top:12px; padding-top:12px; border-top:1px solid #e3ebf3;
+}
+.gads-individual-preview h4 { margin:0 0 6px; font-size:12px; color:#475569; }
+.gads-preview-text > strong { display:block; color:#245b91; }
+.gads-individual-preview p { margin:4px 0 0; line-height:1.55; }
+.gads-preview-links ul { list-style:none; margin:0; padding:0; }
+.gads-preview-links li { padding:6px 0; overflow-wrap:anywhere; }
+.gads-preview-links li + li { border-top:1px solid #e3ebf3; }
+.gads-preview-links li strong { color:#245b91; }
+.gads-preview-links li small { display:block; }
+.meta-individual-results .sec-content :is(ul,ol) { display:block; grid-template-columns:none; }
+.meta-individual-results .sec-content :is(ul,ol) > li { margin-bottom:8px; }
+.meta-individual-results .sec-content li > :is(ul,ol) { margin-top:8px; }
+.meta-individual-results > p { margin:0 0 12px; }
 .gads-individual-preview footer:empty { display:none; }
 .gads-individual-preview footer { margin-top:12px; }
 .gads-individual-preview footer a { font-weight:700; color:#245b91; }
@@ -43256,17 +43282,31 @@ setTimeout(syncHeightTabs, 800);
                 aid = str(registro["amostra_ad_ids"][0] or "")
                 anuncio = por_id.get(aid, {}) if registro.get("referencias_por_id") else {}
                 anunciante = escape(str(anuncio.get("page_name") or registro.get("empresa") or "Anunciante"))
-                estruturado = registro.get("ocr_criativo") or _ocr_regression_parse_dict(anuncio.get("ocr_estruturado")) or {}
-                preview_data = {campo: estruturado[campo] for campo in (
-                    "url_exibida", "url_final", "titulo", "descricao", "sitelinks", "cta", "cta_subtitulo",
-                ) if estruturado.get(campo)}
-                for campo, valor in (
-                    ("titulo", anuncio.get("title")), ("descricao", anuncio.get("body")),
-                    ("url_exibida", anuncio.get("caption")),
-                ):
-                    if valor:
-                        preview_data.setdefault(campo, valor)
-                previa_texto = _montar_html_preview_ocr_estruturado(preview_data)
+                ocr_salvo = _ocr_regression_parse_dict(registro.get("ocr_criativo")) or {}
+                ocr_atual = ocr_individual_por_id.get(aid) or _ocr_regression_parse_dict(anuncio.get("ocr_estruturado")) or {}
+                estruturado = _pos_processar_ocr_estruturado_v281({
+                    **ocr_salvo, **{campo: valor for campo, valor in ocr_atual.items() if valor},
+                })
+                titulo = escape(str(anuncio.get("title") or estruturado.get("titulo") or "").strip())
+                descricao = escape(str(anuncio.get("body") or estruturado.get("descricao") or "").strip())
+                dominio = escape(str(estruturado.get("url_exibida") or anuncio.get("caption") or "").strip())
+                texto_html = (
+                    '<section class="gads-preview-text"><h4>Texto do anúncio</h4>'
+                    + (f'<small>{dominio}</small>' if dominio else "")
+                    + (f'<strong>{titulo}</strong>' if titulo else "")
+                    + (f'<p>{descricao}</p>' if descricao else "") + '</section>'
+                    if titulo or descricao else ""
+                )
+                links_html = []
+                for item in estruturado.get("sitelinks") or []:
+                    if isinstance(item, dict) and item.get("titulo"):
+                        rotulo = escape(str(item["titulo"]))
+                        detalhe = escape(str(item.get("descricao") or ""))
+                        links_html.append(f'<li><strong>{rotulo}</strong>' + (f'<small>{detalhe}</small>' if detalhe else "") + '</li>')
+                extensoes_html = (
+                    '<section class="gads-preview-links"><h4>Sitelinks</h4><ul>'
+                    + "".join(links_html) + '</ul></section>' if links_html else ""
+                )
                 snapshot = str(anuncio.get("snapshot_url") or "")
                 abrir = (
                     f'<a href="{escape(snapshot, quote=True)}" target="_blank" rel="noopener noreferrer">'
@@ -43289,7 +43329,9 @@ setTimeout(syncHeightTabs, 800);
                 criativo = (
                     '<aside class="gads-individual-preview">'
                     f'<header><strong>{anunciante}</strong><small>Patrocinado · ID {escape(aid)}</small></header>'
-                    f'{midia}{previa_texto or ("<p>Prévia indisponível.</p>" if not midia and not abrir else "")}'
+                    f'{(midia if not texto_html or _formato_contagem_gads(anuncio) != "textos" else "")}{texto_html}{extensoes_html}'
+                    + ("<p>Prévia indisponível.</p>" if not (midia or texto_html or extensoes_html or abrir) else "")
+                    +
                     f'<footer>{abrir}</footer></aside>'
                 )
                 html = (
@@ -43298,6 +43340,25 @@ setTimeout(syncHeightTabs, 800);
                 )
             return estilo_introducao + amostra_html + lista_amostra + estilos_citacoes + _contexto_visual_empresas_relatorio(analise, _minha_empresa_analises()) + html + rodape_fontes
  
+        ocr_individual_por_id = {}
+        if subtab_gads_ativa == "anuncio_ind":
+            cache_google = st.session_state.get("gads_cache") or {}
+            anuncios_individuais = {}
+            for _, registro_ind in lista_gads_ativa:
+                ids = registro_ind.get("amostra_ad_ids") or []
+                if not ids or not ids[0] or not registro_ind.get("referencias_por_id"):
+                    continue
+                aid = str(ids[0])
+                entrada = cache_google.get(registro_ind.get("empresa")) or {}
+                anuncios = entrada.get("data") if isinstance(entrada, dict) else entrada
+                anuncios_individuais.setdefault(aid, next(
+                    (ad for ad in anuncios or [] if isinstance(ad, dict) and str(ad.get("id")) == aid),
+                    {"id": aid},
+                ))
+            ocr_individual_por_id = {
+                str(ad["id"]): ad["ocr_estruturado"]
+                for ad in _ocr_com_extensoes_gads(list(anuncios_individuais.values()), st.session_state.user.id)
+            }
         relatorios_ads      = {str(i): _md_to_html_ads(a.get("relatorio",""), a) for i, a in enumerate(analises_ads)}
         relatorios_gads_json = _json_analises.dumps(relatorios_ads, ensure_ascii=False)
         relatorios_raw_ads  = {str(i): _texto_exportavel_analise_ads(a) for i, a in enumerate(analises_ads)}

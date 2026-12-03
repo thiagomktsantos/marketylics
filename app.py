@@ -49200,10 +49200,16 @@ setTimeout(syncHeightTabs, 800);
                             )
 
                             def realcar_termos(match):
-                                return _r2.sub(
+                                conteudo_realce = _r2.sub(
                                     rf'<strong\b[^>]*>.*?</strong>|<[^>]+>|({termos})',
                                     lambda termo: f'<strong>{termo[1]}</strong>' if termo[1] else termo[0],
                                     match[0], flags=_r2.I | _r2.S,
+                                )
+
+                                return _r2.sub(
+                                    r'<strong>(\d+(?:[.,]\d+)?\s*%|\d+ comentários|test(?:e|ar) A/B)</strong>',
+                                    r'<strong class="redes-oportunidade-destaque">\1</strong>',
+                                    conteudo_realce, flags=_r2.I,
                                 )
 
                             conteudo = _r2.sub(
@@ -49337,15 +49343,22 @@ setTimeout(syncHeightTabs, 800);
     border-radius:7px; background:var(--ponto-fundo);
 }
 .insight-report .redes-topicos-visuais .redes-ponto-icon svg { width:17px; height:17px; }
-.insight-report .redes-topicos-visuais li.redes-oportunidade-campo {
-    list-style:none; text-align:left;
+.insight-report .redes-topicos-visuais .insight-topic li.redes-oportunidade-campo {
+    list-style:none; text-align:left; padding:12px 0; line-height:1.55;
 }
+.insight-report .redes-topicos-visuais .insight-topic li.redes-oportunidade-campo:first-child { padding-top:0; }
+.insight-report .redes-topicos-visuais .insight-topic li.redes-oportunidade-campo:last-child { padding-bottom:0; }
 .insight-report .redes-topicos-visuais .redes-oportunidade-rotulo {
-    display:flex; align-items:center; gap:7px; margin-bottom:4px; color:#275677;
+    display:flex; align-items:center; gap:8px; margin-bottom:7px;
+    padding:6px 8px; border-radius:5px; background:#edf4fb; color:#204f72;
 }
 .insight-report .redes-topicos-visuais .redes-oportunidade-rotulo strong { color:inherit; }
 .insight-report .redes-topicos-visuais .redes-oportunidade-rotulo svg {
     display:block; width:16px; height:16px;
+}
+.insight-report .redes-topicos-visuais .redes-oportunidade-destaque {
+    white-space:nowrap; padding:1px 4px; border-radius:4px; background:#edf4fb;
+    color:#204f72; font-variant-numeric:tabular-nums;
 }
 </style>"""
                 + '<div class="insight-report">'

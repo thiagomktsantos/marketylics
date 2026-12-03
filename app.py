@@ -49125,6 +49125,12 @@ setTimeout(syncHeightTabs, 800);
                         icon_svg, _ = _get_icon_for_title(hdr_txt_clean)
                         title_color = _get_title_color(hdr_txt_clean)
 
+                        def faixa_subtitulo(titulo, icone):
+                            return (
+                                '<div class="redes-oportunidade-rotulo">'
+                                f'<span aria-hidden="true">{icone}</span><strong>{titulo}</strong></div>'
+                            )
+
                         destaque = (
                             registro.get("tipo") == "comparativo"
                             and _r2.search(r"quem se destaca e por qu[eê]", hdr_txt_clean, _r2.I)
@@ -49134,16 +49140,17 @@ setTimeout(syncHeightTabs, 800);
                                 r'(<li class="insight-topic">\s*<strong>Melhor desempenho geral:?</strong>'
                                 r'(?:(?!</?li\b).)*?)\s*</li>\s*'
                                 r'<li class="insight-topic">\s*<strong>Por qu[eê]:?</strong>\s*:?\s*',
-                                r'\1<br><strong>Por quê</strong><br>',
+                                lambda match: match[1] + faixa_subtitulo("Por quê", ICON_SVG["target"]),
                                 conteudo, count=1, flags=_r2.I | _r2.S,
                             )
 
+                        comparativo = registro.get("tipo") == "comparativo"
                         pontos_fortes = (
-                            registro.get("tipo") == "comparativo"
+                            comparativo
                             and _r2.search(r"pontos fortes de cada perfil", hdr_txt_clean, _r2.I)
                         )
                         oportunidades_redes = (
-                            registro.get("tipo") == "comparativo"
+                            comparativo
                             and _r2.search(r"oportunidades identificadas", hdr_txt_clean, _r2.I)
                         )
                         if oportunidades_redes:
@@ -49180,9 +49187,7 @@ setTimeout(syncHeightTabs, 800);
                             def ilustrar_campo(match):
                                 titulo, icone = campos[match[1].casefold()]
                                 return (
-                                    '<li class="redes-oportunidade-campo">'
-                                    '<div class="redes-oportunidade-rotulo">'
-                                    f'<span aria-hidden="true">{icone}</span><strong>{titulo}</strong></div>'
+                                    '<li class="redes-oportunidade-campo">' + faixa_subtitulo(titulo, icone)
                                 )
 
                             conteudo = _r2.sub(
@@ -49191,30 +49196,25 @@ setTimeout(syncHeightTabs, 800);
                                 ilustrar_campo, conteudo, flags=_r2.I,
                             )
 
-                            termos = (
-                                r"@[\w.]+(?<!\.)|\b\d+(?:[.,]\d+)?\s*%|\b\d+ comentários\b|"
-                                r"\b(?:Ingressos? Válidos?|WhatsApp|Lista VIP|cupons? e ofertas exclusivas|"
-                                r"engajamento (?:médio|orgânico)|eventos esportivos|cauda longa|"
-                                r"segurança antifraude|teste A/B|testar A/B|conversões finalizadas|"
-                                r"cliques no link da bio|cadastros de ingressos)\b"
+                        termos = (
+                            r"@[\w.]+(?<!\.)|\b\d+(?:[.,]\d+)?\s*%|\b\d+ comentários\b|"
+                            r"\b(?:Ingressos? Válidos?|WhatsApp|Lista VIP|cupons? e ofertas exclusivas|"
+                            r"engajamento (?:médio|orgânico)|eventos esportivos|cauda longa|"
+                            r"segurança antifraude|teste A/B|testar A/B|conversões finalizadas|"
+                            r"cliques no link da bio|cadastros de ingressos)\b"
+                        )
+
+                        def realcar_termos(texto):
+                            conteudo_realce = _r2.sub(
+                                rf'<strong\b[^>]*>.*?</strong>|<[^>]+>|({termos})',
+                                lambda termo: f'<strong>{termo[1]}</strong>' if termo[1] else termo[0],
+                                texto, flags=_r2.I | _r2.S,
                             )
 
-                            def realcar_termos(match):
-                                conteudo_realce = _r2.sub(
-                                    rf'<strong\b[^>]*>.*?</strong>|<[^>]+>|({termos})',
-                                    lambda termo: f'<strong>{termo[1]}</strong>' if termo[1] else termo[0],
-                                    match[0], flags=_r2.I | _r2.S,
-                                )
-
-                                return _r2.sub(
-                                    r'<strong>(\d+(?:[.,]\d+)?\s*%|\d+ comentários|test(?:e|ar) A/B)</strong>',
-                                    r'<strong class="redes-oportunidade-destaque">\1</strong>',
-                                    conteudo_realce, flags=_r2.I,
-                                )
-
-                            conteudo = _r2.sub(
-                                r'<li class="redes-oportunidade-campo"[^>]*>.*?</li>',
-                                realcar_termos, conteudo, flags=_r2.S,
+                            return _r2.sub(
+                                r'<strong>(\d+(?:[.,]\d+)?\s*%|\d+ comentários|test(?:e|ar) A/B)</strong>',
+                                r'<strong class="redes-oportunidade-destaque">\1</strong>',
+                                conteudo_realce, flags=_r2.I,
                             )
 
                         minha_empresa = _minha_empresa_analises() if pontos_fortes else {}
@@ -49245,15 +49245,15 @@ setTimeout(syncHeightTabs, 800);
                             ilustrar_topico, conteudo,
                         )
 
-                        if pontos_fortes:
+                        if comparativo and not oportunidades_redes:
                             temas = (
-                                (r"evento|cobertura|esport", "calendar", "#1d4ed8", "#e0eaff"),
-                                (r"urgência|promoç|oferta", "bolt", "#92400e", "#fef0d2"),
-                                (r"engajamento|interaç|seguidores|porte|alcance", "chart", "#0f766e", "#d9f4ee"),
-                                (r"internacional|global", "globe", "#5b21b6", "#eee7fc"),
-                                (r"comunidade|linguagem|atendimento|suporte", "message", "#075985", "#e0f2fe"),
-                                (r"consumidor|fraude|segurança|confiança", "shield", "#166534", "#dcf5e5"),
-                                (r"tecnolog|inova|digital", "chip", "#6b21a8", "#f3e6fa"),
+                                (r"evento|cobertura|esport", "calendar"),
+                                (r"urgência|promoç|oferta", "bolt"),
+                                (r"engajamento|interaç|seguidores|porte|alcance", "chart"),
+                                (r"internacional|global", "globe"),
+                                (r"comunidade|linguagem|atendimento|suporte", "message"),
+                                (r"consumidor|fraude|segurança|confiança", "shield"),
+                                (r"tecnolog|inova|digital", "chip"),
                             )
                             tracos = {
                                 "calendar": '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4m8-4v4"/>',
@@ -49266,10 +49266,10 @@ setTimeout(syncHeightTabs, 800);
 
                             def ilustrar_ponto(match):
                                 titulo = match[1].strip().rstrip(":").rstrip()
-                                tema, cor, fundo = next(
-                                    ((tema, cor, fundo) for padrao, tema, cor, fundo in temas
+                                tema = next(
+                                    (tema for padrao, tema in temas
                                      if _r2.search(padrao, titulo, _r2.I)),
-                                    ("star", "#275677", "#e4eef6"),
+                                    "star",
                                 )
                                 icone = ICON_SVG.get(tema)
                                 if icone is None:
@@ -49279,18 +49279,35 @@ setTimeout(syncHeightTabs, 800);
                                         f'{tracos[tema]}</svg>'
                                     )
                                 return (
-                                    f'<li class="redes-ponto" style="--ponto-cor:{cor};--ponto-fundo:{fundo}">'
-                                    '<div class="redes-ponto-titulo"><span class="redes-ponto-icon" '
-                                    f'aria-hidden="true">{icone}</span><strong>{titulo}</strong></div>'
+                                    '<li class="redes-oportunidade-campo">' + faixa_subtitulo(titulo, icone)
                                 )
 
                             conteudo = _r2.sub(
                                 r'<li>\s*<strong>([^<]+)</strong>\s*:?\s*',
                                 ilustrar_ponto, conteudo,
                             )
-                            icon_svg, title_color = ICON_SVG["trophy"], "#0f766e"
+                            if pontos_fortes:
+                                icon_svg, title_color = ICON_SVG["trophy"], "#0f766e"
 
-                        classe_secao = " redes-destaque" if destaque else " redes-topicos-visuais" if pontos_fortes or oportunidades_redes else ""
+                        if comparativo:
+                            def ilustrar_paragrafo(match):
+                                titulo, corpo = match.groups()
+                                icone, _ = _get_icon_for_title(titulo)
+                                return (
+                                    '<div class="redes-oportunidade-campo">'
+                                    + faixa_subtitulo(titulo, icone)
+                                    + f'<p>{corpo}</p></div>'
+                                )
+
+                            conteudo = _r2.sub(
+                                r'<p>\s*<strong>([^<]+?):</strong>\s*(.*?)</p>',
+                                ilustrar_paragrafo, conteudo, flags=_r2.S,
+                            )
+                            conteudo = realcar_termos(conteudo)
+
+                        classe_secao = " redes-topicos-visuais" if comparativo else ""
+                        if destaque:
+                            classe_secao += " redes-destaque"
                         caixa = (
                             f'<div class="sec-card">'
                             f'  <div class="sec-icon-wrap" style="background:{title_color};color:#fff;" aria-hidden="true">{icon_svg}</div>'
@@ -49328,26 +49345,26 @@ setTimeout(syncHeightTabs, 800);
     padding:3px 9px; border-radius:999px; background:#145638; color:white;
     font-size:12px; line-height:1.35;
 }
-.insight-report .redes-topicos-visuais .insight-topic li.redes-ponto {
-    list-style:none; margin:0 0 8px; padding:9px 10px;
-    border:1px solid #e2eaf2; border-inline-start:3px solid var(--ponto-cor);
-    border-radius:8px; background:#f7f9fb; text-align:left;
+.insight-report .sec-content.redes-topicos-visuais > :is(ul,ol) > li.insight-topic {
+    text-align:left;
 }
-.insight-report .redes-topicos-visuais .insight-topic li.redes-ponto:last-child { margin-bottom:0; }
-.insight-report .redes-topicos-visuais .redes-ponto-titulo {
-    display:flex; align-items:center; gap:8px; margin-bottom:5px; color:var(--ponto-cor);
+.insight-report .redes-topicos-visuais > p {
+    line-height:1.55;
 }
-.insight-report .redes-topicos-visuais .redes-ponto-titulo strong { color:inherit; }
-.insight-report .redes-topicos-visuais .redes-ponto-icon {
-    flex:0 0 28px; height:28px; display:grid; place-items:center;
-    border-radius:7px; background:var(--ponto-fundo);
-}
-.insight-report .redes-topicos-visuais .redes-ponto-icon svg { width:17px; height:17px; }
 .insight-report .redes-topicos-visuais .insight-topic li.redes-oportunidade-campo {
     list-style:none; text-align:left; padding:12px 0; line-height:1.55;
 }
 .insight-report .redes-topicos-visuais .insight-topic li.redes-oportunidade-campo:first-child { padding-top:0; }
 .insight-report .redes-topicos-visuais .insight-topic li.redes-oportunidade-campo:last-child { padding-bottom:0; }
+.insight-report .sec-content.redes-topicos-visuais .insight-topic li + li {
+    border-top:0;
+}
+.insight-report .redes-topicos-visuais > div.redes-oportunidade-campo {
+    margin-bottom:16px;
+}
+.insight-report .redes-destaque .insight-topic > .redes-oportunidade-rotulo {
+    margin-top:16px;
+}
 .insight-report .redes-topicos-visuais .redes-oportunidade-rotulo {
     display:flex; align-items:center; gap:8px; margin-bottom:7px;
     padding:6px 8px; border-radius:5px; background:#edf4fb; color:#204f72;

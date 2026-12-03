@@ -526,6 +526,63 @@ def _titulo_relatorio_analise(registro, secao, minha_empresa):
     return " — ".join(filter(None, (rotulo, secao, ", ".join(empresas))))
 
 
+_ESTILO_CARDS_RELATORIO = """<style>
+.insight-report { color:#374151; line-height:1.68; }
+.insight-report > p { margin:0 0 14px; }
+.insight-report .sec-card { border:1px solid #dbe3ec; border-radius:14px; background:#fff; margin:0 0 12px; }
+.insight-report .sec-icon-wrap { display:grid; place-items:center; }
+.insight-report .sec-title { font-weight:800; letter-spacing:.045em; text-transform:uppercase; }
+.insight-report .sec-content :is(p,ul,ol) { margin:0 0 8px; }
+.insight-report .sec-content > :is(ul,ol) {
+    display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,285px),1fr));
+    gap:10px; padding:0; list-style:none;
+}
+.insight-report .sec-content > :is(ul,ol) > li {
+    min-width:0; margin:0; padding:12px 14px; border:1px solid #e2e8f0;
+    border-radius:9px; background:#f8fafc; color:#374151; line-height:1.55;
+}
+.insight-report .sec-content > :is(ul,ol) > li::before { content:none; }
+.insight-report .sec-content > :is(ul,ol) > li.insight-topic {
+    background:#fff; overflow:hidden; text-align:center; padding:0 14px 16px;
+    border:1px solid #dbe6ef; border-radius:12px;
+}
+.insight-topic-heading {
+    display:flex; flex-direction:column; justify-content:center; align-items:center; gap:8px;
+    min-height:72px; margin:0 -14px 12px; padding:10px 14px;
+    background:#e7f1fb; color:#245b91; line-height:1.35;
+}
+.insight-report .sec-content .insight-topic-heading strong { color:inherit; overflow-wrap:anywhere; }
+.insight-topic-icon { width:28px; height:28px; display:grid; place-items:center; }
+.insight-topic-icon svg { display:block; width:27px; height:27px; }
+.insight-report .sec-content .insight-topic > :is(ul,ol) {
+    list-style:none; margin:0; padding:0; text-align:left;
+}
+.insight-report .sec-content .insight-topic li { margin:0; padding:8px 0; }
+.insight-report .sec-content .insight-topic li + li { border-top:1px solid #e2eaf2; }
+.insight-report .sec-content .insight-topic li > strong:first-child {
+    display:block; color:#245b91; margin-bottom:3px;
+}
+.insight-report .sec-content li li::before { content:none; }
+.insight-report .sec-card { position:relative; display:block; padding:0 22px 20px; overflow:hidden; }
+.insight-report .sec-icon-wrap { position:absolute; z-index:2; top:0; left:0; width:70px; height:64px; border-radius:10px 0 0 0; }
+.insight-report .sec-icon-wrap svg { width:22px; height:22px; }
+.insight-report .sec-title {
+    color:#123252 !important; font-size:clamp(14px,.76vw,19px); line-height:1.25;
+    min-height:64px; display:flex; align-items:center;
+    padding:12px 18px 12px 92px; margin:0 -22px 22px; border-left:0;
+    border-radius:10px 10px 0 0; background:#eef3f8;
+}
+.insight-report .sec-divider { display:none; }
+.insight-report .sec-content { font-size:clamp(13px,.66vw,17px); line-height:1.68; }
+.insight-report .sec-content > p { max-width:112ch; }
+
+@media (max-width:560px) {
+    .insight-report .sec-card { padding:0 14px 14px; }
+    .insight-report .sec-icon-wrap { width:52px; min-height:56px; height:56px; }
+    .insight-report .sec-title { margin:0 -14px 14px; padding:10px 12px 10px 64px; min-height:56px; }
+}
+</style>"""
+
 def _contexto_visual_empresas_relatorio(registro, minha_empresa):
     from html import escape
 
@@ -28871,11 +28928,11 @@ html, body {{ background:transparent; font-family:'DM Sans',sans-serif; overflow
                     return limpo.strip()
 
                 def _make_card(hdr_txt_clean, conteudo):
-                    icon_svg, icon_bg = _get_icon_for_title(hdr_txt_clean)
+                    icon_svg, _ = _get_icon_for_title(hdr_txt_clean)
                     title_color = _get_title_color(hdr_txt_clean)
                     return (
                         f'<div class="sec-card">'
-                        f'  <div class="sec-icon-wrap" style="background:{icon_bg};color:{title_color};">{icon_svg}</div>'
+                        f'  <div class="sec-icon-wrap" style="background:{title_color};color:#fff;" aria-hidden="true">{icon_svg}</div>'
                         f'  <div class="sec-body">'
                         f'    <div class="sec-title" style="color:{title_color};">{hdr_txt_clean.upper()}</div>'
                         f'    <div class="sec-divider" style="background:{title_color}33;"></div>'
@@ -28885,11 +28942,11 @@ html, body {{ background:transparent; font-family:'DM Sans',sans-serif; overflow
                     )
 
                 def _make_banner(hdr_txt_clean):
-                    icon_svg, icon_bg = _get_icon_for_title(hdr_txt_clean)
+                    icon_svg, _ = _get_icon_for_title(hdr_txt_clean)
                     title_color = _get_title_color(hdr_txt_clean)
                     return (
                         f'<div class="sec-banner">'
-                        f'  <div class="sec-banner-icon" style="background:{icon_bg};color:{title_color};">{icon_svg}</div>'
+                        f'  <div class="sec-banner-icon" style="background:{title_color};color:#fff;" aria-hidden="true">{icon_svg}</div>'
                         f'  <span class="sec-banner-text">{hdr_txt_clean}</span>'
                         f'</div>'
                     )
@@ -28903,14 +28960,14 @@ html, body {{ background:transparent; font-family:'DM Sans',sans-serif; overflow
 
                 def _make_compare_card(hdr_txt_clean, conteudo, role):
                     if role == 'own':
-                        icon_bg, title_color = '#dbeafe', '#1d4ed8'
+                        title_color = '#1d4ed8'
                     else:
-                        icon_bg, title_color = '#f1f5f9', '#475569'
+                        title_color = '#475569'
                     icon_svg, _ = _get_icon_for_title(hdr_txt_clean)
                     return (
                         f'<div class="compare-card {role}">'
                         f'  <div class="compare-hdr">'
-                        f'    <div class="sec-icon-wrap" style="background:{icon_bg};color:{title_color};">{icon_svg}</div>'
+                        f'    <div class="sec-icon-wrap" style="background:{title_color};color:#fff;" aria-hidden="true">{icon_svg}</div>'
                         f'    <div class="compare-title" style="color:{title_color};">{hdr_txt_clean.upper()}</div>'
                         f'  </div>'
                         f'  <div class="sec-divider" style="background:{title_color}33;"></div>'
@@ -35339,7 +35396,7 @@ setTimeout(syncHeightTabs, 800);
                             conteudo, flags=_r2.DOTALL,
                         )
                     if hdr_txt_clean:
-                        icon_svg, icon_bg = (ICON_SVG_ADS['image'], '#e5eff9') if evidence else _get_icon_for_title_ads(hdr_txt_clean)
+                        icon_svg, _ = (ICON_SVG_ADS['image'], '#e5eff9') if evidence else _get_icon_for_title_ads(hdr_txt_clean)
                         if (analise or {}).get('tipo') == 'anuncio_ind':
                             heading_icon = {'diagnóstico': 'diagnostic', 'exemplo para testar': 'rocket'}.get(hdr_txt_clean.casefold())
                             if heading_icon:
@@ -35347,10 +35404,10 @@ setTimeout(syncHeightTabs, 800);
                         title_color = _get_title_color_ads(hdr_txt_clean)
                         icon_color = title_color
                         if hdr_txt_clean.casefold() == "leitura por empresa":
-                            icon_svg, icon_bg, icon_color = _SVG_LEITURA_EMPRESAS, "#ede3fb", "#6c37a9"
+                            icon_svg, _, icon_color = _SVG_LEITURA_EMPRESAS, "#ede3fb", "#6c37a9"
                         caixa = (
                             f'<div class="sec-card{" meta-report-section" if compact else ""}">'
-                            f'  <div class="sec-icon-wrap" style="background:{icon_bg};color:{icon_color};">{icon_svg}</div>'
+                            f'  <div class="sec-icon-wrap" style="background:{icon_color};color:#fff;" aria-hidden="true">{icon_svg}</div>'
                             f'  <div class="sec-body">'
                             f'    <div class="sec-title" style="color:{title_color};">{hdr_txt_clean.upper()}</div>'
                             f'    <div class="sec-divider" style="background:{title_color}33;"></div>'
@@ -35490,7 +35547,7 @@ setTimeout(syncHeightTabs, 800);
             styles = (
                 '<style>\n'
                 '.meta-report-section.sec-card { position:relative; overflow:hidden; margin:0 0 14px; padding:0; background:#fff; border:1px solid #dce6ef; border-radius:12px; }\n'
-                '.meta-report-section .sec-icon-wrap { position:absolute; top:12px; left:16px; width:28px; height:28px; display:grid; place-items:center; border-radius:7px; background:#e5eff9 !important; color:#245b91 !important; }\n'
+                '.meta-report-section .sec-icon-wrap { position:absolute; top:12px; left:16px; width:28px; height:28px; display:grid; place-items:center; border-radius:7px; }\n'
                 '.meta-report-section .sec-icon-wrap svg { width:16px; height:16px; }\n'
                 '.meta-report-section .sec-title { display:flex; align-items:center; min-height:52px; margin:0; padding:10px 16px 10px 55px; background:#f4f8fc; border:0; border-bottom:1px solid #e3ecf4; border-radius:0; font-size:13px; font-weight:800; letter-spacing:.035em; color:#173653 !important; }\n'
                 '.meta-report-section .sec-divider { display:none; }\n'
@@ -35552,7 +35609,7 @@ setTimeout(syncHeightTabs, 800);
                 '@media (max-width:700px) { .meta-individual-layout { grid-template-columns:1fr; } }\n'
                 '.meta-creative-view { border:0; cursor:pointer; }\n'
                 '.meta-individual-results .sec-card { margin:0 0 16px; padding:0; border:0; border-radius:0; background:transparent; overflow:visible; }\n'
-                '.meta-individual-results .sec-icon-wrap { position:absolute; inset:0 auto auto 0; width:28px; height:28px; display:grid; place-items:center; border-radius:8px; background:#e5eff9 !important; color:#245b91 !important; } .meta-individual-results .sec-icon-wrap svg { width:16px; height:16px; } .meta-individual-results .sec-title { display:flex; align-items:center; box-sizing:content-box; min-height:28px; margin:0; padding:0 0 8px 38px; background:transparent; border:0; border-bottom:1px solid #dce6ef; border-radius:0; font-size:14px; text-transform:uppercase; color:#173653 !important; }\n'
+                '.meta-individual-results .sec-icon-wrap { position:absolute; inset:0 auto auto 0; width:28px; height:28px; display:grid; place-items:center; border-radius:8px; } .meta-individual-results .sec-icon-wrap svg { width:16px; height:16px; } .meta-individual-results .sec-title { display:flex; align-items:center; box-sizing:content-box; min-height:28px; margin:0; padding:0 0 8px 38px; background:transparent; border:0; border-bottom:1px solid #dce6ef; border-radius:0; font-size:14px; text-transform:uppercase; color:#173653 !important; }\n'
                 '.meta-individual-results .sec-content { padding:10px 0 0; } .meta-individual-results .meta-illustrated-finding { display:block; } .meta-individual-results .meta-illustrated-finding > span:first-child { display:none !important; }\n'
                 '.meta-sample-list { margin:12px 0; padding:10px 14px; border:1px solid #dce6ef; border-radius:10px; background:#f8fafc; color:#173653; }\n'
                 '.meta-sample-list summary { cursor:pointer; font-weight:700; } .meta-sample-list ul { margin:8px 0 0; padding-left:20px; }\n'
@@ -43203,13 +43260,13 @@ setTimeout(syncHeightTabs, 800);
                         conteudo = _cards_leitura_por_empresa(
                             conteudo, analise.get("empresas"), _SVG_CARD_EMPRESA, _minha_empresa_analises(),
                         )
-                    icon_svg, icon_bg = _get_icon_for_title_ads(hdr_txt_clean)
+                    icon_svg, _ = _get_icon_for_title_ads(hdr_txt_clean)
                     title_color = _get_title_color_ads(hdr_txt_clean)
                     icon_color = title_color
                     if hdr_txt_clean.casefold() == "leitura por empresa":
-                        icon_svg, icon_bg, icon_color = _SVG_LEITURA_EMPRESAS, "#ede3fb", "#6c37a9"
+                        icon_svg, _, icon_color = _SVG_LEITURA_EMPRESAS, "#ede3fb", "#6c37a9"
                     if extensoes:
-                        icon_svg, icon_bg, icon_color = ICON_SVG_ADS["target"], "#e2f3f7", "#087e96"
+                        icon_svg, _, icon_color = ICON_SVG_ADS["target"], "#e2f3f7", "#087e96"
                     if (analise or {}).get("tipo") == "anuncio_ind":
                         conteudo = _r2.sub(
                             r'(<li\b[^>]*>(?:(?!</?li\b).)*)(</li>)(\s*<(ul|ol)>\s*.*?</\4>)',
@@ -43222,7 +43279,7 @@ setTimeout(syncHeightTabs, 800);
                             r'\1\3\2',
                             conteudo, flags=_r2.S,
                         )
-                        icon_svg, icon_bg, icon_color = ICON_SVG_ADS["megaphone"], "#e5effb", "#245b91"
+                        icon_svg, _, icon_color = ICON_SVG_ADS["megaphone"], "#e5effb", "#245b91"
                         for rotulo, classe, icone_msg in (
                             ("Tom de voz", "voz", "megaphone"),
                             ("Principais mensagens", "mensagens", "target"),
@@ -43237,7 +43294,7 @@ setTimeout(syncHeightTabs, 800);
                             )
                     caixa = (
                         f'<div class="sec-card{" meta-report-section" if priority else ""}">' 
-                        f'  <div class="sec-icon-wrap" style="background:{icon_bg};color:{icon_color};">{icon_svg}</div>'
+                        f'  <div class="sec-icon-wrap" style="background:{icon_color};color:#fff;" aria-hidden="true">{icon_svg}</div>'
                         f'  <div class="sec-body">'
                         f'    <div class="sec-title" style="color:{title_color};">{hdr_txt_clean.upper()}</div>'
                         f'    <div class="sec-divider" style="background:{title_color}33;"></div>'
@@ -43310,7 +43367,7 @@ setTimeout(syncHeightTabs, 800);
 .meta-individual-results { min-width:0; }
 @media (max-width:700px) { .meta-individual-layout { grid-template-columns:1fr; } }
 .meta-individual-results .sec-card { margin:0 0 16px; padding:0; border:0; border-radius:0; background:transparent; overflow:visible; }
-.meta-individual-results .sec-icon-wrap { position:absolute; inset:0 auto auto 0; width:28px; height:28px; display:grid; place-items:center; border-radius:8px; background:#e5eff9 !important; color:#245b91 !important; } .meta-individual-results .sec-icon-wrap svg { width:16px; height:16px; } .meta-individual-results .sec-title { display:flex; align-items:center; box-sizing:content-box; min-height:28px; margin:0; padding:0 0 8px 38px; background:transparent; border:0; border-bottom:1px solid #dce6ef; border-radius:0; font-size:14px; text-transform:uppercase; color:#173653 !important; }
+.meta-individual-results .sec-icon-wrap { position:absolute; inset:0 auto auto 0; width:28px; height:28px; display:grid; place-items:center; border-radius:8px; } .meta-individual-results .sec-icon-wrap svg { width:16px; height:16px; } .meta-individual-results .sec-title { display:flex; align-items:center; box-sizing:content-box; min-height:28px; margin:0; padding:0 0 8px 38px; background:transparent; border:0; border-bottom:1px solid #dce6ef; border-radius:0; font-size:14px; text-transform:uppercase; color:#173653 !important; }
 .meta-individual-results .sec-content { padding:10px 0 0; } .meta-individual-results .meta-illustrated-finding { display:block; } .meta-individual-results .meta-illustrated-finding > span:first-child { display:none !important; }
 .gads-individual-preview { min-width:0; border:1px solid #dfe7ed; border-radius:14px; overflow:hidden; background:#fff; }
 .gads-preview-status { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:3px 8px; min-height:37px; padding:8px 12px; background:#eef0f3; color:#465568; font-size:11px; line-height:1.35; }
@@ -43344,7 +43401,7 @@ setTimeout(syncHeightTabs, 800);
 .meta-individual-results > p { margin:0 0 12px; }
 .gads-individual-preview footer:empty { display:none; }
 .meta-report-section.sec-card { position:relative; overflow:hidden; margin:0 0 14px; padding:0; background:#fff; border:1px solid #dce6ef; border-radius:12px; }
-.meta-report-section .sec-icon-wrap { position:absolute; top:12px; left:16px; width:28px; height:28px; display:grid; place-items:center; border-radius:7px; background:#e5eff9 !important; color:#245b91 !important; }
+.meta-report-section .sec-icon-wrap { position:absolute; top:12px; left:16px; width:28px; height:28px; display:grid; place-items:center; border-radius:7px; }
 .meta-report-section .sec-icon-wrap svg { width:16px; height:16px; }
 .meta-report-section .sec-title { display:flex; align-items:center; min-height:52px; margin:0; padding:10px 16px 10px 55px; background:#f4f8fc; border:0; border-bottom:1px solid #e3ecf4; border-radius:0; font-size:13px; font-weight:800; letter-spacing:.035em; color:#173653 !important; }
 .meta-report-section .sec-divider { display:none; }
@@ -45071,63 +45128,6 @@ setHeight(false);
         </div>
         """, unsafe_allow_html=True)
     else:
-        _ESTILO_RELATORIO_OPORTUNIDADES = """<style>
-.insight-report { color:#374151; line-height:1.68; }
-.insight-report > p { margin:0 0 14px; }
-.insight-report .sec-card { border:1px solid #dbe3ec; border-radius:14px; background:#fff; margin:0 0 12px; }
-.insight-report .sec-icon-wrap { display:grid; place-items:center; }
-.insight-report .sec-title { font-weight:800; letter-spacing:.045em; text-transform:uppercase; }
-.insight-report .sec-content :is(p,ul,ol) { margin:0 0 8px; }
-.insight-report .sec-content > :is(ul,ol) {
-    display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,285px),1fr));
-    gap:10px; padding:0; list-style:none;
-}
-.insight-report .sec-content > :is(ul,ol) > li {
-    min-width:0; margin:0; padding:12px 14px; border:1px solid #e2e8f0;
-    border-radius:9px; background:#f8fafc; color:#374151; line-height:1.55;
-}
-.insight-report .sec-content > :is(ul,ol) > li::before { content:none; }
-.insight-report .sec-content > :is(ul,ol) > li.insight-topic {
-    background:#fff; overflow:hidden; text-align:center; padding:0 14px 16px;
-    border:1px solid #dbe6ef; border-radius:12px;
-}
-.insight-topic-heading {
-    display:flex; flex-direction:column; justify-content:center; align-items:center; gap:8px;
-    min-height:72px; margin:0 -14px 12px; padding:10px 14px;
-    background:#e7f1fb; color:#245b91; line-height:1.35;
-}
-.insight-report .sec-content .insight-topic-heading strong { color:inherit; overflow-wrap:anywhere; }
-.insight-topic-icon { width:28px; height:28px; display:grid; place-items:center; }
-.insight-topic-icon svg { display:block; width:27px; height:27px; }
-.insight-report .sec-content .insight-topic > :is(ul,ol) {
-    list-style:none; margin:0; padding:0; text-align:left;
-}
-.insight-report .sec-content .insight-topic li { margin:0; padding:8px 0; }
-.insight-report .sec-content .insight-topic li + li { border-top:1px solid #e2eaf2; }
-.insight-report .sec-content .insight-topic li > strong:first-child {
-    display:block; color:#245b91; margin-bottom:3px;
-}
-.insight-report .sec-content li li::before { content:none; }
-.insight-report .sec-card { position:relative; display:block; padding:0 22px 20px; overflow:hidden; }
-.insight-report .sec-icon-wrap { position:absolute; z-index:2; top:0; left:0; width:70px; height:64px; border-radius:10px 0 0 0; }
-.insight-report .sec-icon-wrap svg { width:22px; height:22px; }
-.insight-report .sec-title {
-    color:#123252 !important; font-size:clamp(14px,.76vw,19px); line-height:1.25;
-    min-height:64px; display:flex; align-items:center;
-    padding:12px 18px 12px 92px; margin:0 -22px 22px; border-left:0;
-    border-radius:10px 10px 0 0; background:#eef3f8;
-}
-.insight-report .sec-divider { display:none; }
-.insight-report .sec-content { font-size:clamp(13px,.66vw,17px); line-height:1.68; }
-.insight-report .sec-content > p { max-width:112ch; }
-
-@media (max-width:560px) {
-    .insight-report .sec-card { padding:0 14px 14px; }
-    .insight-report .sec-icon-wrap { width:52px; min-height:56px; height:56px; }
-    .insight-report .sec-title { margin:0 -14px 14px; padding:10px 12px 10px 64px; min-height:56px; }
-}
-</style>"""
-
         def _md_to_html_insights(txt, analise=None):
             if not txt:
                 return ""
@@ -45265,7 +45265,7 @@ setHeight(false);
                         if not conteudo.strip():
                             i2 += 1
                             continue
-                        icon_svg, icon_bg = _get_icon_for_title(hdr_txt_clean)
+                        icon_svg, _ = _get_icon_for_title(hdr_txt_clean)
                         title_color = _get_title_color(hdr_txt_clean)
 
                         def ilustrar_topico(match):
@@ -45287,7 +45287,7 @@ setHeight(false);
                         )
                         caixa = (
                             f'<div class="sec-card">'
-                            f'  <div class="sec-icon-wrap" style="background:{icon_bg};color:{title_color};">{icon_svg}</div>'
+                            f'  <div class="sec-icon-wrap" style="background:{title_color};color:#fff;" aria-hidden="true">{icon_svg}</div>'
                             f'  <div class="sec-body">'
                             f'    <div class="sec-title" style="color:{title_color};">{hdr_txt_clean.upper()}</div>'
                             f'    <div class="sec-divider" style="background:{title_color}33;"></div>'
@@ -45304,7 +45304,7 @@ setHeight(false);
             html = _re_ins.sub(r'<p><strong>([^<]+?):?</strong></p>', r'<h3>\1</h3>', html)
             html = _wrap_section(html)
             return (
-                _ESTILO_RELATORIO_OPORTUNIDADES
+                _ESTILO_CARDS_RELATORIO
                 + '<div class="insight-report">'
                 + _contexto_visual_empresas_relatorio(analise, _minha_empresa_analises())
                 + html + rodape_base + '</div>'
@@ -48997,7 +48997,8 @@ setTimeout(syncHeightTabs, 800);
             txt, rodape_base = _separar_base_analise(txt)
             import re as _re
 
-            txt = txt.replace("&", "&amp;")
+            from html import escape
+            txt = escape(txt, quote=False)
             txt = _re.sub(r'\*\*(.+?)\*\*', r'<strong>\1</strong>', txt)
             txt = _re.sub(r'^### (.+)$', r'<h3>\1</h3>', txt, flags=_re.MULTILINE)
             txt = _re.sub(r'^## (.+)$',  r'<h2>\1</h2>', txt, flags=_re.MULTILINE)
@@ -49020,58 +49021,37 @@ setTimeout(syncHeightTabs, 800);
             def close_until(target_indent):
                 while list_stack and list_stack[-1][1] >= target_indent:
                     tag, _ = list_stack.pop()
-                    output.append(f'</{tag}>')
+                    output.append(f'</li></{tag}>')
 
-            def close_all():
-                while list_stack:
-                    tag, _ = list_stack.pop()
-                    output.append(f'</{tag}>')
-
-            i = 0
-            while i < len(lines):
-                line = lines[i]
-                if not line.strip():
-                    i += 1
-                    continue
+            for line in lines:
                 stripped = line.strip()
-                if _re.match(r'^\s*<(h[123]|hr)', line):
-                    close_all()
-                    output.append(stripped)
-                    i += 1
+                if not stripped:
                     continue
                 m_ol = _get_ol_match(line)
-                if m_ol:
-                    item_indent = len(m_ol.group(1))
-                    content     = _apply_inline(m_ol.group(3))
-                    close_until(item_indent + 1)
-                    if not list_stack or list_stack[-1][1] < item_indent or list_stack[-1][0] != 'ol':
-                        if list_stack and list_stack[-1][1] == item_indent and list_stack[-1][0] != 'ol':
-                            tag, _ = list_stack.pop()
-                            output.append(f'</{tag}>')
-                        output.append('<ol>')
-                        list_stack.append(('ol', item_indent))
-                    output.append(f'<li>{content}</li>')
-                    i += 1
-                    continue
                 m_ul = _get_ul_match(line)
-                if m_ul:
-                    item_indent = len(m_ul.group(1))
-                    content     = _apply_inline(m_ul.group(2))
+                if m_ol or m_ul:
+                    tag = "ol" if m_ol else "ul"
+                    match = m_ol or m_ul
+                    item_indent = len(match[1].expandtabs(4))
+                    content = _apply_inline(match[3] if m_ol else match[2])
                     close_until(item_indent + 1)
-                    if not list_stack or list_stack[-1][1] < item_indent or list_stack[-1][0] != 'ul':
-                        if list_stack and list_stack[-1][1] == item_indent and list_stack[-1][0] != 'ul':
-                            tag, _ = list_stack.pop()
-                            output.append(f'</{tag}>')
-                        output.append('<ul>')
-                        list_stack.append(('ul', item_indent))
-                    output.append(f'<li>{content}</li>')
-                    i += 1
+                    if list_stack and list_stack[-1][1] == item_indent and list_stack[-1][0] != tag:
+                        close_until(item_indent)
+                    if not list_stack or list_stack[-1][1] < item_indent:
+                        output.append(f'<{tag}>')
+                        list_stack.append((tag, item_indent))
+                    else:
+                        output.append('</li>')
+                    classe_item = ' class="insight-topic"' if len(list_stack) == 1 else ''
+                    output.append(f'<li{classe_item}>{content}')
                     continue
-                close_all()
-                output.append(f'<p>{_apply_inline(stripped)}</p>')
-                i += 1
+                if list_stack and not stripped.startswith(("<h", "<hr")) and len(line) - len(line.lstrip()) > list_stack[-1][1]:
+                    output.append(f'<p>{_apply_inline(stripped)}</p>')
+                    continue
+                close_until(0)
+                output.append(stripped if stripped.startswith(("<h", "<hr")) else f'<p>{_apply_inline(stripped)}</p>')
 
-            close_all()
+            close_until(0)
             html = '\n'.join(output)
 
             def _get_icon_for_title(title_clean):
@@ -49123,11 +49103,27 @@ setTimeout(syncHeightTabs, 800);
                         hdr_txt_clean = _r2.sub(r'<[^>]+>', '', hdr_txt)
                         conteudo      = partes[i2 + 1] if i2 + 1 < len(partes) else ""
                         i2 += 1
-                        icon_svg, icon_bg = _get_icon_for_title(hdr_txt_clean)
+                        icon_svg, _ = _get_icon_for_title(hdr_txt_clean)
                         title_color = _get_title_color(hdr_txt_clean)
+
+                        def ilustrar_topico(match):
+                            rotulo = (match[1] or "").strip().rstrip(":").rstrip()
+                            icone, _ = _get_icon_for_title(rotulo or hdr_txt_clean)
+                            titulo_topico = f'<strong>{rotulo}</strong>' if rotulo else ''
+                            return (
+                                '<li class="insight-topic"><div class="insight-topic-heading">'
+                                f'<span class="insight-topic-icon" aria-hidden="true">{icone}</span>' 
+                                f'{titulo_topico}</div>'
+                            )
+
+                        conteudo = _r2.sub(
+                            r'<li class="insight-topic">(?:\s*<strong>([^<]+)</strong>\s*:?\s*)?',
+                            ilustrar_topico, conteudo,
+                        )
+
                         caixa = (
                             f'<div class="sec-card">'
-                            f'  <div class="sec-icon-wrap" style="background:{icon_bg};color:{title_color};">{icon_svg}</div>'
+                            f'  <div class="sec-icon-wrap" style="background:{title_color};color:#fff;" aria-hidden="true">{icon_svg}</div>'
                             f'  <div class="sec-body">'
                             f'    <div class="sec-title" style="color:{title_color};">{hdr_txt_clean.upper()}</div>'
                             f'    <div class="sec-divider" style="background:{title_color}33;"></div>'
@@ -49148,7 +49144,11 @@ setTimeout(syncHeightTabs, 800);
                 html
             )
             html = _wrap_section(html)
-            return _contexto_visual_empresas_relatorio(analise, _minha_empresa_analises()) + html + rodape_base
+            return (
+                _ESTILO_CARDS_RELATORIO + '<div class="insight-report">'
+                + _contexto_visual_empresas_relatorio(analise, _minha_empresa_analises())
+                + html + rodape_base + '</div>'
+            )
 
         relatorios_redes      = {str(i): _md_to_html_redes(a.get("relatorio",""), a) for i, a in enumerate(analises_redes)}
         relatorios_redes_json = _json_redes.dumps(relatorios_redes, ensure_ascii=False)
@@ -49169,34 +49169,35 @@ setTimeout(syncHeightTabs, 800);
                 nome_arq = titulo_a.replace(" ","_").replace("/","_").replace("(","").replace(")","").replace(".","")
 
                 cards_redes_html += f"""
-<div class="card-row" style="border-radius:{'14px 14px 0 0' if a == reversed_first else ('0 0 14px 14px' if a == reversed_last else '0')};overflow:hidden;">
+<div class="card-row" style="overflow:hidden;">
     <div class="card-hdr" data-idx="{idx_real}">
         <span class="card-hdr-icon">{icon_a}</span>
-        <div style="flex:1;min-width:0;color:#ffffff;">
-            <div class="card-title" style="font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{titulo_a}</div>
-            {f'<div style="font-size:11px;opacity:.8;">Gerado em {data_a}</div>' if data_a else ''}
+        <div class="card-title-wrap">
+            <div class="card-title">{titulo_a}</div>
+            <div class="card-meta">{'Gerado em ' + data_a if data_a else 'Análise salva'}</div>
         </div>
+        <span class="card-status"><span class="status-dot">✓</span> Concluída</span>
         <button class="btn-fullscreen" data-idx="{idx_real}" title="Abrir em tela cheia"
-            style="flex-shrink:0;background:rgba(255,255,255,0.12);border:1px solid rgba(255,255,255,0.25);
+            style="flex-shrink:0;background:#ffffff;border:1px solid #cbd5e1;
                    border-radius:6px;width:30px;height:30px;display:flex;align-items:center;
                    justify-content:center;cursor:pointer;">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.5"
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#123252" stroke-width="2.5"
                  stroke-linecap="round" stroke-linejoin="round">
                 <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/>
             </svg>
         </button>
         <button class="btn-raw" data-idx="{idx_real}" title="Ver texto original"
-            style="flex-shrink:0;background:rgba(255,255,255,0.12);border:1px solid rgba(255,255,255,0.25);
+            style="flex-shrink:0;background:#ffffff;border:1px solid #cbd5e1;
                    border-radius:6px;width:30px;height:30px;display:flex;align-items:center;
                    justify-content:center;cursor:pointer;">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.5"
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#123252" stroke-width="2.5"
                  stroke-linecap="round" stroke-linejoin="round">
                 <polyline points="16 18 22 12 16 6"/>
                 <polyline points="8 6 2 12 8 18"/>
             </svg>
         </button>
         <span class="btn-chevron" data-idx="{idx_real}"
-              style="color:#d1d5db;transition:transform 0.2s;display:flex;align-items:center;flex-shrink:0;cursor:pointer;">
+              style="color:#123252;transition:transform 0.2s;display:flex;align-items:center;flex-shrink:0;cursor:pointer;">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                  stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
                 <polyline points="6 9 12 15 18 9"/>
@@ -49233,166 +49234,56 @@ setTimeout(syncHeightTabs, 800);
 html, body { background:transparent; font-family:'DM Sans',sans-serif; overflow:visible; }
 body { padding-bottom:8px; }
 
-.card-hdr-icon {
-    display:flex; align-items:center; justify-content:center;
-    flex-shrink:0; width:20px; height:20px; color:#cbd5e1;
-}
-.card-hdr-icon svg { width:18px; height:18px; }
-
-.sec-card {
-    display: flex;
-    align-items: flex-start;
-    gap: 18px;
-    background: #ffffff;
-    border: 1px solid #e5e7eb;
-    border-radius: 14px;
-    padding: 20px 22px;
-    margin: 0 0 12px 0;
-}
-.sec-icon-wrap {
-    width: 48px;
-    height: 48px;
-    border-radius: 50%;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex-shrink: 0;
-}
-.sec-icon-wrap svg { width: 22px; height: 22px; }
-.sec-body { flex: 1; min-width: 0; }
-.sec-title {
-    font-size: 13px;
-    font-weight: 800;
-    letter-spacing: 0.8px;
-    text-transform: uppercase;
-    margin-bottom: 8px;
-}
-.sec-divider {
-    height: 1.5px;
-    border-radius: 2px;
-    margin-bottom: 12px;
-}
-.sec-content { font-size: 14px; color: #374151; line-height: 1.75; }
-.sec-content p { margin: 0 0 8px; }
-.sec-content strong { font-weight: 700; color: #111827; }
-.sec-content em { font-style: italic; }
-
-.sec-content ol {
-    list-style: none;
-    padding: 0;
-    margin: 6px 0 0 0;
-    counter-reset: sec-counter;
-}
-.sec-content ol > li {
-    position: relative;
-    padding-left: 36px;
-    margin-bottom: 10px;
-    line-height: 1.65;
-    counter-increment: sec-counter;
-}
-.sec-content ol > li::before {
-    content: counter(sec-counter);
-    position: absolute;
-    left: 0; top: 1px;
-    width: 24px; height: 24px;
-    border-radius: 50%;
-    background: #64748b;
-    color: #fff;
-    font-size: 12px; font-weight: 800;
-    display: flex; align-items: center; justify-content: center;
-    line-height: 1;
-}
-.sec-content ul {
-    list-style: none;
-    padding: 0;
-    margin: 6px 0 0 0;
-}
-.sec-content ul > li {
-    position: relative;
-    padding-left: 20px;
-    margin-bottom: 8px;
-    line-height: 1.65;
-}
-.sec-content ul > li::before {
-    content: '';
-    position: absolute;
-    left: 0; top: 8px;
-    width: 7px; height: 7px;
-    border-radius: 50%;
-    background: #9ca3af;
-}
-
 .card-row {
-    border-bottom: 1px solid #f3f4f6;
-    background: #dde5ed;
+    border:2px solid #123252;
+    border-radius:14px;
+    overflow:hidden;
+    background:#ffffff;
+    margin-bottom:12px;
 }
 .card-hdr {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 14px 18px;
-    cursor: pointer;
-    background-color: #17406a;
-    transition: background 0.15s;
+    display:flex; align-items:center; gap:12px; padding:12px 16px; cursor:pointer;
+    background:#eef3f8; transition:background .15s;
 }
-.card-hdr:hover { background-color: #21719c; }
+.card-hdr:hover { background:#e4edf5; }
+.card-hdr-icon { width:42px; height:42px; border-radius:10px; background:#123252; color:#fff; display:flex; align-items:center; justify-content:center; flex-shrink:0; }
+.card-hdr-icon svg { width:21px; height:21px; }
+.card-title-wrap { flex:1; min-width:0; }
+.card-title { color:#123252; font-size:15px; font-weight:800; line-height:1.25; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.card-meta { color:#64748b; font-size:11px; font-weight:500; margin-top:3px; }
+.card-status { display:inline-flex; align-items:center; gap:6px; padding:6px 11px; border-radius:999px; background:#dcfce7; color:#15803d; font-size:11px; font-weight:800; white-space:nowrap; margin-left:auto; }
+.status-dot { width:16px; height:16px; border:1.5px solid #22c55e; border-radius:50%; display:inline-flex; align-items:center; justify-content:center; font-size:10px; line-height:1; }
 
 .card-footer {
-    display: flex;
-    gap: 10px;
-    padding: 12px 18px;
-    background: #91a49b;
-    border-top: 1px solid #dde5ed;
-    align-items: center;
+    display:flex; gap:10px; padding:12px 18px; background:#f8fafc;
+    border-top:1px solid #e2e8f0; align-items:center;
 }
 .btn-dl {
-    flex: 1;
-    display: flex; align-items: center; justify-content: center; gap: 7px;
-    padding: 10px 16px; border-radius: 10px;
-    border: 1.5px solid #e5e7eb; background: #fff;
-    font-size: 13px; font-weight: 700; color: #374151;
-    cursor: pointer; font-family: 'DM Sans', sans-serif; transition: all 0.15s;
+    flex: 1; display: flex; align-items: center; justify-content: center; gap: 7px;
+    padding: 10px 16px; border-radius: 10px; border: 1.5px solid #e5e7eb; background: #fff;
+    font-size: 13px; font-weight: 700; color: #374151; cursor: pointer;
+    font-family: 'DM Sans', sans-serif; transition: all 0.15s;
 }
 .btn-dl:hover { border-color: #3a9fd6; background: #eff6ff; color: #1d4ed8; }
 .btn-del {
     display: flex; align-items: center; justify-content: center; gap: 7px;
-    padding: 10px 18px; border-radius: 10px;
-    border: 1.5px solid #fecaca; background: #fef2f2;
-    font-size: 13px; font-weight: 700; color: #dc2626;
-    cursor: pointer; font-family: 'DM Sans', sans-serif; transition: all 0.15s; white-space: nowrap;
+    padding: 10px 18px; border-radius: 10px; border: 1.5px solid #fecaca; background: #fef2f2;
+    font-size: 13px; font-weight: 700; color: #dc2626; cursor: pointer;
+    font-family: 'DM Sans', sans-serif; transition: all 0.15s; white-space: nowrap;
 }
 .btn-del:hover { background: #dc2626; color: #fff; border-color: #dc2626; }
 
-#smb_redes h1, #smb_redes h2, #smb_redes h3 {
+@media (max-width:560px) { .card-status { display:none; } }
+#smb_ins h1, #smb_ins h2, #smb_ins h3 {
     font-size: 16px; font-weight: 800; color: #0f1f35;
-    margin: 18px 0 8px; padding-bottom: 6px;
-    border-bottom: 2px solid #e5e7eb; text-transform: uppercase;
+    margin: 18px 0 8px; padding-bottom: 6px; border-bottom: 2px solid #e5e7eb; text-transform: uppercase;
 }
-#smb_redes p  { margin: 0 0 10px; line-height: 1.75; }
-#smb_redes ul { margin: 6px 0 14px 24px; }
-#smb_redes li { margin: 0 0 4px; line-height: 1.65; }
-#smb_redes li::marker { color: #00c162; }
-#smb_redes hr { display: none; }
-#smb_redes .sec-card { border: 1px solid #e5e7eb; }
-
-#smb_redes ol {
-    margin: 5px 0 15px 5px;
-    list-style: none;
-    counter-reset: meu-contador;
-}
-#smb_redes ol > li {
-    line-height: 1.6; position: relative;
-    padding-left: 35px; margin-bottom: 15px;
-    counter-increment: meu-contador;
-}
-#smb_redes ol > li::before {
-    content: counter(meu-contador);
-    position: absolute; left: 0; top: 0;
-    background-color: #64748b; color: #ffffff;
-    border-radius: 50%; width: 25px; height: 25px;
-    display: flex; align-items: center; justify-content: center;
-    font-size: 13px; font-weight: bold;
-}
+#smb_ins p  { margin: 0 0 10px; line-height: 1.75; }
+#smb_ins ul { margin: 6px 0 14px 24px; }
+#smb_ins li { margin: 0 0 4px; line-height: 1.65; }
+#smb_ins li::marker { color: #00c162; }
+#smb_ins hr { display: none; }
+#smb_ins .sec-card { border: 1px solid #e5e7eb; }
 """
 
             components.html(f"""

@@ -45087,15 +45087,18 @@ setHeight(false);
     border-radius:9px; background:#f8fafc; color:#374151; line-height:1.55;
 }
 .insight-report .sec-content > :is(ul,ol) > li::before { content:none; }
-.insight-report .sec-content li.insight-topic { min-height:48px; }
-.insight-topic-heading { display:flex; align-items:center; gap:9px; margin-bottom:8px; line-height:1.35; }
-.insight-topic-heading strong { color:#173653; overflow-wrap:anywhere; }
-.insight-topic-icon {
-    width:28px; height:28px; flex:0 0 28px;
-    display:grid; place-items:center; border-radius:7px;
+.insight-report .sec-content > :is(ul,ol) > li.insight-topic {
+    background:#fff; overflow:hidden; text-align:center; padding:0 14px 16px;
+    border:1px solid #dbe6ef; border-radius:12px;
 }
-.insight-topic-icon svg { display:block; width:16px; height:16px; }
-
+.insight-topic-heading {
+    display:flex; flex-direction:column; justify-content:center; align-items:center; gap:8px;
+    min-height:72px; margin:0 -14px 12px; padding:10px 14px;
+    background:#e7f1fb; color:#245b91; line-height:1.35;
+}
+.insight-report .sec-content .insight-topic-heading strong { color:inherit; overflow-wrap:anywhere; }
+.insight-topic-icon { width:28px; height:28px; display:grid; place-items:center; }
+.insight-topic-icon svg { display:block; width:27px; height:27px; }
 .insight-report .sec-content li :is(ul,ol) { margin:8px 0 0; padding-left:20px; }
 .insight-report .sec-content li li { margin:4px 0; padding:0; }
 .insight-report .sec-content li li::before { content:none; }
@@ -45265,13 +45268,11 @@ setHeight(false);
 
                         def ilustrar_topico(match):
                             rotulo = (match[1] or "").strip().rstrip(":").rstrip()
-                            icone, fundo = _get_icon_for_title(rotulo or hdr_txt_clean)
-                            cor = _get_title_color(rotulo or hdr_txt_clean)
+                            icone, _ = _get_icon_for_title(rotulo or hdr_txt_clean)
                             titulo_topico = f'<strong>{rotulo}</strong>' if rotulo else ''
                             return (
                                 '<li class="insight-topic"><div class="insight-topic-heading">'
-                                f'<span class="insight-topic-icon" aria-hidden="true" '
-                                f'style="background:{fundo};color:{cor}">{icone}</span>'
+                                f'<span class="insight-topic-icon" aria-hidden="true">{icone}</span>' 
                                 f'{titulo_topico}</div>'
                             )
 

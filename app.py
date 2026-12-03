@@ -753,7 +753,7 @@ def _renderizar_rodape_base_ads(icone, conteudo_html):
     )
 
 
-def _separar_base_analise(texto, *, indicar_ausencia=True):
+def _separar_base_analise(texto, *, indicar_ausencia=True, perfis_instagram=()):
     from html import escape
 
     icone = ('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" '
@@ -773,6 +773,10 @@ def _separar_base_analise(texto, *, indicar_ausencia=True):
         nota = "A amostra detalhada não foi registrada neste relatório salvo."
     else:
         return texto, ""
+    if perfis_instagram:
+        rotulo = "Perfil analisado" if len(perfis_instagram) == 1 else "Perfis analisados"
+        lista = ", ".join(f'<strong>{escape(perfil)}</strong>' for perfil in perfis_instagram)
+        nota += f" {rotulo}: {lista}."
     return corpo, _renderizar_rodape_base_ads(icone, nota)
 
 
@@ -48837,7 +48841,7 @@ Destaque o perfil com melhor desempenho e explique os motivos.
 Para cada perfil, 1-2 pontos fortes.
  
 ### Oportunidades Identificadas
-2-3 oportunidades estratégicas para os perfis com menor desempenho.
+2-3 oportunidades estratégicas para os perfis com menor desempenho. Estruture cada oportunidade com os subitens Evidência, Impacto Esperado e Forma de Validação. Use negrito nas métricas, nos canais e nas ações principais.
  
 ### Recomendações Finais
 3 ações concretas para melhorar a presença geral no Instagram.
@@ -48994,16 +48998,31 @@ setTimeout(syncHeightTabs, 800);
 
         def _md_to_html_redes(txt, analise=None):
             if not txt: return ""
-            txt, rodape_base = _separar_base_analise(txt)
             import re as _re
 
+            registro = analise or {}
+            perfis = registro.get("perfis") or [registro.get("perfil")]
+            if isinstance(perfis, str):
+                perfis = [perfis]
+            perfis_instagram = {}
+            for perfil in perfis:
+                valor = str(perfil or "").strip()
+                match = _re.fullmatch(
+                    r"(?:https?://(?:www\.)?instagram\.com/)?@?([A-Za-z0-9_.]{1,30})/?",
+                    valor, flags=_re.IGNORECASE,
+                )
+                if match:
+                    perfis_instagram.setdefault(match[1].casefold(), "@" + match[1])
+            txt, rodape_base = _separar_base_analise(txt, perfis_instagram=tuple(perfis_instagram.values()))
+
             from html import escape
+            txt = _re.sub(r"<hr\b[^>]*>", "", txt, flags=_re.IGNORECASE)
             txt = escape(txt, quote=False)
             txt = _re.sub(r'\*\*(.+?)\*\*', r'<strong>\1</strong>', txt)
             txt = _re.sub(r'^### (.+)$', r'<h3>\1</h3>', txt, flags=_re.MULTILINE)
             txt = _re.sub(r'^## (.+)$',  r'<h2>\1</h2>', txt, flags=_re.MULTILINE)
             txt = _re.sub(r'^# (.+)$',   r'<h1>\1</h1>', txt, flags=_re.MULTILINE)
-            txt = _re.sub(r'^---+$', '<hr>', txt, flags=_re.MULTILINE)
+            txt = _re.sub(r'^[ \t]*(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})$', '', txt, flags=_re.MULTILINE)
 
             def _apply_inline(s):
                 return _re.sub(r'\*([^*\n]+?)\*', r'<em>\1</em>', s)
@@ -49106,14 +49125,113 @@ setTimeout(syncHeightTabs, 800);
                         icon_svg, _ = _get_icon_for_title(hdr_txt_clean)
                         title_color = _get_title_color(hdr_txt_clean)
 
+                        destaque = (
+                            registro.get("tipo") == "comparativo"
+                            and _r2.search(r"quem se destaca e por qu[eê]", hdr_txt_clean, _r2.I)
+                        )
+                        if destaque:
+                            conteudo = _r2.sub(
+                                r'(<li class="insight-topic">\s*<strong>Melhor desempenho geral:?</strong>'
+                                r'(?:(?!</?li\b).)*?)\s*</li>\s*'
+                                r'<li class="insight-topic">\s*<strong>Por qu[eê]:?</strong>\s*:?\s*',
+                                r'\1<br><strong>Por quê</strong><br>',
+                                conteudo, count=1, flags=_r2.I | _r2.S,
+                            )
+
+                        pontos_fortes = (
+                            registro.get("tipo") == "comparativo"
+                            and _r2.search(r"pontos fortes de cada perfil", hdr_txt_clean, _r2.I)
+                        )
+                        oportunidades_redes = (
+                            registro.get("tipo") == "comparativo"
+                            and _r2.search(r"oportunidades identificadas", hdr_txt_clean, _r2.I)
+                        )
+                        if oportunidades_redes:
+                            svg = (
+                                '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+                                'stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
+                            )
+                            icones_oportunidades = {
+                                "conversa": svg + '<path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5H4l1.8-3.6A8.5 8.5 0 1 1 21 11.5Z"/><path d="M9 10h7m-7 4h4"/></svg>',
+                                "esporte": svg + '<circle cx="12" cy="12" r="9"/><path d="m12 8 4 3-1.5 4.5h-5L8 11l4-3Zm0 0V3m4 8 4.5-1.5m-6 6 2.5 4m-7.5-4-2.5 4M8 11 3.5 9.5"/></svg>',
+                                "regiao": svg + '<path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></svg>',
+                                "busca": svg + '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg>',
+                                "teste": svg + '<path d="M9 3h6m-5 0v7l-5 8a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-8V3M8 15h8"/></svg>',
+                            }
+
+                            def icone_oportunidade(titulo):
+                                for padrao, icone in (
+                                    (r"whatsapp|mensage|comunidade", "conversa"),
+                                    (r"esport|campeonato", "esporte"),
+                                    (r"regi|mercado|local", "regiao"),
+                                    (r"humaniza|copy|identificação", "user"),
+                                    (r"conversão|vendas|engajamento|crescimento", "chart"),
+                                ):
+                                    if _r2.search(padrao, titulo, _r2.I):
+                                        return icones_oportunidades[icone] if icone in icones_oportunidades else ICON_SVG[icone]
+                                return ICON_SVG["lightbulb"]
+
+                            campos = {
+                                "evidência": ("Evidência", icones_oportunidades["busca"], "#075985", "#e0f2fe"),
+                                "impacto esperado": ("Impacto esperado", ICON_SVG["chart"], "#0f766e", "#d9f4ee"),
+                                "forma de validação": ("Forma de validação", icones_oportunidades["teste"], "#5b21b6", "#eee7fc"),
+                            }
+
+                            def ilustrar_campo(match):
+                                titulo, icone, cor, fundo = campos[match[1].casefold()]
+                                return (
+                                    f'<li class="redes-ponto" style="--ponto-cor:{cor};--ponto-fundo:{fundo}">'
+                                    '<div class="redes-ponto-titulo"><span class="redes-ponto-icon" '
+                                    f'aria-hidden="true">{icone}</span><strong>{titulo}</strong></div>'
+                                )
+
+                            conteudo = _r2.sub(
+                                r'<li>\s*(?:<(?:em|strong)>)?(Evidência|Impacto esperado|Forma de validação)'
+                                r'\s*:?(?:</(?:em|strong)>)?\s*:?\s*',
+                                ilustrar_campo, conteudo, flags=_r2.I,
+                            )
+
+                            termos = (
+                                r"@[\w.]+(?<!\.)|\b\d+(?:[.,]\d+)?\s*%|\b\d+ comentários\b|"
+                                r"\b(?:Ingressos? Válidos?|WhatsApp|Lista VIP|cupons? e ofertas exclusivas|"
+                                r"engajamento (?:médio|orgânico)|eventos esportivos|cauda longa|"
+                                r"segurança antifraude|teste A/B|testar A/B|conversões finalizadas|"
+                                r"cliques no link da bio|cadastros de ingressos)\b"
+                            )
+
+                            def realcar_termos(match):
+                                return _r2.sub(
+                                    rf'<strong\b[^>]*>.*?</strong>|<[^>]+>|({termos})',
+                                    lambda termo: f'<strong>{termo[1]}</strong>' if termo[1] else termo[0],
+                                    match[0], flags=_r2.I | _r2.S,
+                                )
+
+                            conteudo = _r2.sub(
+                                r'<li class="redes-ponto"[^>]*>.*?</li>',
+                                realcar_termos, conteudo, flags=_r2.S,
+                            )
+
+                        minha_empresa = _minha_empresa_analises() if pontos_fortes else {}
+
                         def ilustrar_topico(match):
                             rotulo = (match[1] or "").strip().rstrip(":").rstrip()
                             icone, _ = _get_icon_for_title(rotulo or hdr_txt_clean)
+                            classe = "insight-topic"
+                            if pontos_fortes:
+                                perfil = _r2.sub(r"\s*\((?:sua|minha) empresa\)\s*$", "", rotulo, flags=_r2.I)
+                                proprio = perfil != rotulo or _papel_empresa_analise(perfil, minha_empresa)
+                                if proprio:
+                                    classe += " redes-perfil-proprio"
+                                icone = ICON_SVG["user"]
+                                rotulo = perfil
+                            elif oportunidades_redes:
+                                icone = icone_oportunidade(rotulo)
                             titulo_topico = f'<strong>{rotulo}</strong>' if rotulo else ''
+                            selo = '<span class="redes-perfil-selo">Minha empresa</span>' if pontos_fortes and proprio else ''
                             return (
-                                '<li class="insight-topic"><div class="insight-topic-heading">'
-                                f'<span class="insight-topic-icon" aria-hidden="true">{icone}</span>' 
-                                f'{titulo_topico}</div>'
+                                f'<li class="{classe}"><div class="insight-topic-heading">'
+                                f'<span class="insight-topic-icon" aria-hidden="true">{icone}</span>'
+                                f'{titulo_topico}{selo}</div>'
                             )
 
                         conteudo = _r2.sub(
@@ -49121,13 +49239,59 @@ setTimeout(syncHeightTabs, 800);
                             ilustrar_topico, conteudo,
                         )
 
+                        if pontos_fortes:
+                            temas = (
+                                (r"evento|cobertura|esport", "calendar", "#1d4ed8", "#e0eaff"),
+                                (r"urgência|promoç|oferta", "bolt", "#92400e", "#fef0d2"),
+                                (r"engajamento|interaç|seguidores|porte|alcance", "chart", "#0f766e", "#d9f4ee"),
+                                (r"internacional|global", "globe", "#5b21b6", "#eee7fc"),
+                                (r"comunidade|linguagem|atendimento|suporte", "message", "#075985", "#e0f2fe"),
+                                (r"consumidor|fraude|segurança|confiança", "shield", "#166534", "#dcf5e5"),
+                                (r"tecnolog|inova|digital", "chip", "#6b21a8", "#f3e6fa"),
+                            )
+                            tracos = {
+                                "calendar": '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4m8-4v4"/>',
+                                "bolt": '<path d="m13 2-9 12h7l-1 8 10-12h-7l1-8Z"/>',
+                                "globe": '<circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/>',
+                                "message": '<path d="M20 11.5a8 8 0 0 1-8 8H4l1.6-3.2A8 8 0 1 1 20 11.5Z"/><path d="M8 10h8m-8 4h5"/>',
+                                "shield": '<path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z"/><path d="m9 12 2 2 4-4"/>',
+                                "chip": '<rect x="6" y="6" width="12" height="12" rx="2"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M9 3v3m6-3v3M9 18v3m6-3v3M3 9h3m-3 6h3m12-6h3m-3 6h3"/>',
+                            }
+
+                            def ilustrar_ponto(match):
+                                titulo = match[1].strip().rstrip(":").rstrip()
+                                tema, cor, fundo = next(
+                                    ((tema, cor, fundo) for padrao, tema, cor, fundo in temas
+                                     if _r2.search(padrao, titulo, _r2.I)),
+                                    ("star", "#275677", "#e4eef6"),
+                                )
+                                icone = ICON_SVG.get(tema)
+                                if icone is None:
+                                    icone = (
+                                        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+                                        'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'
+                                        f'{tracos[tema]}</svg>'
+                                    )
+                                return (
+                                    f'<li class="redes-ponto" style="--ponto-cor:{cor};--ponto-fundo:{fundo}">'
+                                    '<div class="redes-ponto-titulo"><span class="redes-ponto-icon" '
+                                    f'aria-hidden="true">{icone}</span><strong>{titulo}</strong></div>'
+                                )
+
+                            conteudo = _r2.sub(
+                                r'<li>\s*<strong>([^<]+)</strong>\s*:?\s*',
+                                ilustrar_ponto, conteudo,
+                            )
+                            icon_svg, title_color = ICON_SVG["trophy"], "#0f766e"
+
+                        classe_secao = " redes-destaque" if destaque else " redes-topicos-visuais" if pontos_fortes or oportunidades_redes else ""
                         caixa = (
                             f'<div class="sec-card">'
                             f'  <div class="sec-icon-wrap" style="background:{title_color};color:#fff;" aria-hidden="true">{icon_svg}</div>'
                             f'  <div class="sec-body">'
                             f'    <div class="sec-title" style="color:{title_color};">{hdr_txt_clean.upper()}</div>'
                             f'    <div class="sec-divider" style="background:{title_color}33;"></div>'
-                            f'    <div class="sec-content">{conteudo}</div>'
+                            f'    <div class="sec-content{classe_secao}">{conteudo}</div>' 
                             f'  </div>'
                             f'</div>'
                         )
@@ -49145,7 +49309,36 @@ setTimeout(syncHeightTabs, 800);
             )
             html = _wrap_section(html)
             return (
-                _ESTILO_CARDS_RELATORIO + '<div class="insight-report">'
+                _ESTILO_CARDS_RELATORIO
+                + '<style>.insight-report hr{display:none!important}.insight-report .redes-destaque > :is(ul,ol){grid-template-columns:1fr}.insight-report .redes-destaque li.insight-topic{text-align:left}</style>'
+                + """<style>
+.insight-report .redes-topicos-visuais li.redes-perfil-proprio {
+    border-color:#77af94; background:#f6fbf8;
+}
+.insight-report .redes-topicos-visuais .redes-perfil-proprio .insight-topic-heading {
+    background:#d6f2e2; color:#145638;
+}
+.insight-report .redes-topicos-visuais .redes-perfil-selo {
+    padding:3px 9px; border-radius:999px; background:#145638; color:white;
+    font-size:12px; line-height:1.35;
+}
+.insight-report .redes-topicos-visuais .insight-topic li.redes-ponto {
+    list-style:none; margin:0 0 8px; padding:9px 10px;
+    border:1px solid #e2eaf2; border-inline-start:3px solid var(--ponto-cor);
+    border-radius:8px; background:#f7f9fb; text-align:left;
+}
+.insight-report .redes-topicos-visuais .insight-topic li.redes-ponto:last-child { margin-bottom:0; }
+.insight-report .redes-topicos-visuais .redes-ponto-titulo {
+    display:flex; align-items:center; gap:8px; margin-bottom:5px; color:var(--ponto-cor);
+}
+.insight-report .redes-topicos-visuais .redes-ponto-titulo strong { color:inherit; }
+.insight-report .redes-topicos-visuais .redes-ponto-icon {
+    flex:0 0 28px; height:28px; display:grid; place-items:center;
+    border-radius:7px; background:var(--ponto-fundo);
+}
+.insight-report .redes-topicos-visuais .redes-ponto-icon svg { width:17px; height:17px; }
+</style>"""
+                + '<div class="insight-report">'
                 + _contexto_visual_empresas_relatorio(analise, _minha_empresa_analises())
                 + html + rodape_base + '</div>'
             )

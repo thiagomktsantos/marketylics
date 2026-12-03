@@ -41315,7 +41315,7 @@ Avalie hierarquia visual, legibilidade, contraste e adaptação ao formato com b
 ### Chamadas e copy do criativo
 Analise títulos, ofertas, argumento de venda e CTA verificáveis no criativo ou no OCR."""
                             if formato_ind != "textos":
-                                prompt_ind += "\nMantenha o relatório nas seções solicitadas e analise chamadas como parte do criativo."
+                                prompt_ind += "\nMantenha o relatório nas seções solicitadas. Omita Extensões e Sitelinks para vídeos e gráficos. Analise chamadas como parte do criativo, sem inferir objetivo de campanha pela ausência de extensões."
                             prompt_ind += """
 ### Dados de Veiculação
 Relate somente as métricas e datas coletadas.
@@ -43093,6 +43093,21 @@ setTimeout(syncHeightTabs, 800);
                     return '#475569'
                 return '#475569'
  
+            formato_individual = ""
+            registro_formato = analise or {}
+            if registro_formato.get("tipo") == "anuncio_ind":
+                formato_salvo = registro_formato.get("formato_criativo")
+                if not formato_salvo:
+                    ids_salvos = registro_formato.get("amostra_ad_ids") or []
+                    entrada = (st.session_state.get("gads_cache") or {}).get(registro_formato.get("empresa")) or {}
+                    anuncios = entrada.get("data") if isinstance(entrada, dict) else entrada
+                    if ids_salvos:
+                        formato_salvo = next(
+                            (ad.get("formato") for ad in anuncios or [] if isinstance(ad, dict)
+                             and str(ad.get("id")) == str(ids_salvos[0])), None,
+                        )
+                formato_individual = _formato_contagem_gads({"formato": formato_salvo})
+
             def _wrap_section_ads(html_str):
                 import re as _r2
  
@@ -43145,7 +43160,7 @@ setTimeout(syncHeightTabs, 800);
                 while i2 < len(sections):
                     hdr_txt_clean, conteudo = sections[i2]
                     i2 += 1
-                    extensoes = hdr_txt_clean.casefold().rstrip(":") == "extensões"
+                    extensoes = hdr_txt_clean.casefold().strip(" :") in {"extensões", "sitelinks", "extensões e sitelinks"}
                     if extensoes:
                         subtitulos_extensoes = {"padrão observado", "papel na jornada", "oportunidade de teste"}
                         while i2 < len(sections):
@@ -43156,7 +43171,7 @@ setTimeout(syncHeightTabs, 800);
                             if corpo_item.strip():
                                 conteudo += f'<article><h4>{titulo_item}</h4>{corpo_item}</article>'
                             i2 += 1
-                        if not conteudo.strip():
+                        if formato_individual in ("videos", "imagens") or not conteudo.strip():
                             continue
                     priority = comparativo and hdr_txt_clean.casefold().rstrip(":") in {
                         "prioridades de teste", "próximos testes", "testes recomendados", "testes prioritários",
@@ -43497,7 +43512,7 @@ setTimeout(syncHeightTabs, 800);
                     ocr_card["url_exibida"] = str(anuncio["caption"])
                 tem_ocr = any(estruturado.get(campo) for campo in ("titulo", "descricao", "sitelinks"))
                 texto_html = ""
-                if titulo_bruto or descricao_bruta or estruturado.get("sitelinks"):
+                if formato != "videos" and (titulo_bruto or descricao_bruta or estruturado.get("sitelinks")):
                     if not tem_ocr:
                         ocr_card["_origem_texto"] = "html_google"
                     texto_html = _render_ocr_card_google_ads(ocr_card, nome_empresa=empresa_nome)

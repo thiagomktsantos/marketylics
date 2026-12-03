@@ -45087,9 +45087,11 @@ setHeight(false);
     border-radius:9px; background:#f8fafc; color:#374151; line-height:1.55;
 }
 .insight-report .sec-content > :is(ul,ol) > li::before { content:none; }
-.insight-report .sec-content li.insight-topic { position:relative; padding-left:50px; min-height:48px; }
-.insight-topic > .insight-topic-icon {
-    position:absolute; top:10px; left:10px; width:28px; height:28px;
+.insight-report .sec-content li.insight-topic { min-height:48px; }
+.insight-topic-heading { display:flex; align-items:center; gap:9px; margin-bottom:8px; line-height:1.35; }
+.insight-topic-heading strong { color:#173653; overflow-wrap:anywhere; }
+.insight-topic-icon {
+    width:28px; height:28px; flex:0 0 28px;
     display:grid; place-items:center; border-radius:7px;
 }
 .insight-topic-icon svg { display:block; width:16px; height:16px; }
@@ -45246,7 +45248,8 @@ setHeight(false);
                     m_hdr = _re_ins.match(r'<(h[23])[^>]*>(.*?)<\/h[23]>', parte, flags=_re_ins.DOTALL)
                     if m_hdr:
                         hdr_txt = m_hdr.group(2)
-                        hdr_txt_clean = _re_ins.sub(r'<[^>]+>', '', hdr_txt)
+                        hdr_txt_clean = _re_ins.sub(r'<[^>]+>', '', hdr_txt).strip()
+                        hdr_txt_clean = _re_ins.sub(r'^(?:\((\d+)\)|(\d+)[.)–—-])\s*', lambda m: f'{m[1] or m[2]}. ', hdr_txt_clean)
                         conteudo = partes[i2 + 1] if i2 + 1 < len(partes) else ""
                         i2 += 1
                         # A identificação inicial "Battle Card" é redundante com
@@ -45261,20 +45264,21 @@ setHeight(false);
                         title_color = _get_title_color(hdr_txt_clean)
 
                         def ilustrar_topico(match):
-                            rotulo = (match[1] or "").strip().rstrip(":")
+                            rotulo = (match[1] or "").strip().rstrip(":").rstrip()
                             icone, fundo = _get_icon_for_title(rotulo or hdr_txt_clean)
                             cor = _get_title_color(rotulo or hdr_txt_clean)
+                            titulo_topico = f'<strong>{rotulo}</strong>' if rotulo else ''
                             return (
-                                '<li class="insight-topic">'
+                                '<li class="insight-topic"><div class="insight-topic-heading">'
                                 f'<span class="insight-topic-icon" aria-hidden="true" '
                                 f'style="background:{fundo};color:{cor}">{icone}</span>'
+                                f'{titulo_topico}</div>'
                             )
 
                         conteudo = _re_ins.sub(
-                            r'<li>(?=(?:<strong>([^<]+)</strong>)?)',
+                            r'<li>(?:\s*<strong>([^<]+)</strong>\s*:?\s*)?',
                             ilustrar_topico, conteudo,
                         )
-
                         caixa = (
                             f'<div class="sec-card">'
                             f'  <div class="sec-icon-wrap" style="background:{icon_bg};color:{title_color};">{icon_svg}</div>'

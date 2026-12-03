@@ -40101,7 +40101,7 @@ Abaixo estão as imagens reais dos criativos e o Closed Caption dos vídeos (qua
 ### 🎨 Estilo Visual e Mix de Formatos
 ### ✍️ Tom de Voz e Principais Mensagens
 ### 📣 Extensões
-Interprete os sitelinks confirmados pelo OCR. Organize a análise em até três itens com títulos descritivos, como **Padrão observado**, **Papel na jornada** e **Oportunidade de teste**.
+Interprete os sitelinks confirmados pelo OCR. Use até três marcadores nesta seção, no formato "- **Padrão observado:** texto", "- **Papel na jornada:** texto" e "- **Oportunidade de teste:** texto". Mantenha os achados dentro de Extensões, sem criar subtítulos Markdown para eles.
 Identifique os temas que se repetem e suas diferenças, com frequências quando disponíveis. Explique a função provável dos temas observados, como direcionar para eventos específicos, reforçar confiança ou facilitar a navegação, somente quando o texto da extensão sustentar essa leitura.
 Use poucos exemplos com IDs reais dentro dos próprios achados. Evite inventário de links, introdução genérica e um item por anúncio.
 Proponha uma melhoria testável ligada a uma lacuna observada e indique uma métrica para avaliá-la. Diferencie interpretação, teste proposto e dado observado. Não infira o destino, o desempenho ou a configuração da campanha.
@@ -40150,10 +40150,6 @@ Se houver poucos dados, faça apenas as observações sustentadas. Se nenhum sit
 
                         st.session_state[chave_ia_criativos] = texto_relatorio
                         import datetime as _dt_ads
-                        st.session_state.gads_analises_salvas = [
-                            a for a in st.session_state.gads_analises_salvas
-                            if not (a.get("tipo") == "anuncio_completo" and a.get("empresa") == nome)
-                        ]
                         st.session_state.gads_analises_salvas.append({
                             "titulo": f"Anúncios — {nome} — {_agora_usuario().strftime('%d/%m/%Y %H:%M')}",
                             "data": _agora_usuario().strftime("%d/%m/%Y %H:%M"),
@@ -40168,7 +40164,11 @@ Se houver poucos dados, faça apenas as observações sustentadas. Se nenhum sit
                             },
                             "empresa": nome,
                         })
-                        salvar_gads_analises()
+                        try:
+                            salvar_gads_analises()
+                        except Exception:
+                            st.session_state.gads_analises_salvas.pop()
+                            raise
                         _render_modal_redes_ia("concluido", f"Anúncios — {nome}", 100, _ph_ads)
                         st.session_state.gads_main_tab = "analise"
                         st.session_state.gads_analise_subtab = "anuncio_completo"
@@ -42697,7 +42697,7 @@ setTimeout(syncHeightTabs, 800);
 </script>
 """, height=52, scrolling=False)
  
-        lista_gads_ativa = [a for a in analises_ads if a.get("tipo") == subtab_gads_ativa]
+        lista_gads_ativa = [(i, a) for i, a in enumerate(analises_ads) if a.get("tipo") == subtab_gads_ativa]
  
         icons_gads_map = {
             "anuncio_completo": ICON_SVG_ADS["megaphone"],
@@ -42963,6 +42963,19 @@ setTimeout(syncHeightTabs, 800);
                 while i2 < len(sections):
                     hdr_txt_clean, conteudo = sections[i2]
                     i2 += 1
+                    extensoes = hdr_txt_clean.casefold().rstrip(":") == "extensões"
+                    if extensoes:
+                        subtitulos_extensoes = {"padrão observado", "papel na jornada", "oportunidade de teste"}
+                        while i2 < len(sections):
+                            titulo_item, corpo_item = sections[i2]
+                            chave_item = _r2.sub(r"^\d+[.)]\s*", "", titulo_item.casefold()).rstrip(":")
+                            if chave_item not in subtitulos_extensoes:
+                                break
+                            if corpo_item.strip():
+                                conteudo += f'<article><h4>{titulo_item}</h4>{corpo_item}</article>'
+                            i2 += 1
+                        if not conteudo.strip():
+                            continue
                     priority = comparativo and hdr_txt_clean.casefold().rstrip(":") in {
                         "prioridades de teste", "próximos testes", "testes recomendados", "testes prioritários",
                     }
@@ -42998,6 +43011,8 @@ setTimeout(syncHeightTabs, 800);
                     icon_color = title_color
                     if hdr_txt_clean.casefold() == "leitura por empresa":
                         icon_svg, icon_bg, icon_color = _SVG_LEITURA_EMPRESAS, "#ede3fb", "#6c37a9"
+                    if extensoes:
+                        icon_svg, icon_bg, icon_color = ICON_SVG_ADS["target"], "#e2f3f7", "#087e96"
                     mensagens = hdr_txt_clean.casefold().rstrip(":") == "tom de voz e principais mensagens"
                     if mensagens:
                         conteudo = _r2.sub(
@@ -43024,7 +43039,7 @@ setTimeout(syncHeightTabs, 800);
                         f'  <div class="sec-body">'
                         f'    <div class="sec-title" style="color:{title_color};">{hdr_txt_clean.upper()}</div>'
                         f'    <div class="sec-divider" style="background:{title_color}33;"></div>'
-                        f'    <div class="sec-content{" test-priorities" if priority else " gads-message-section" if mensagens else ""}">{conteudo}</div>'
+                        f'    <div class="sec-content{" test-priorities" if priority else " gads-message-section" if mensagens else " gads-extensions-section" if extensoes else ""}">{conteudo}</div>'
                         f'  </div>'
                         f'</div>'
                     )
@@ -43131,6 +43146,15 @@ setTimeout(syncHeightTabs, 800);
 .meta-report-section .meta-test-fields :is(li,p).meta-test-example > strong:has(> .meta-field-icon) { display:flex; align-items:center; gap:6px; padding:0; margin:0 0 4px; background:none; }
 .meta-report-section .meta-test-fields .meta-test-example > strong > .meta-field-icon { width:18px !important; height:18px !important; margin:0 !important; background:none; }
 .meta-report-section .meta-test-fields .meta-test-example .meta-field-icon svg { width:16px; height:16px; }
+.gads-extensions-section > article,
+.sec-content.gads-extensions-section > :is(ul,ol) > li {
+    background:#f5fafb; border:1px solid #dcebed; border-left:3px solid #299eb3;
+    border-radius:8px; padding:12px 16px; margin:0 0 10px; box-shadow:none;
+}
+.gads-extensions-section > article > h4 { margin:0 0 6px; color:#174557; }
+.gads-extensions-section > article > p:last-child { margin-bottom:0; }
+.sec-content.gads-extensions-section > :is(ul,ol) { display:block; margin:0; padding:0; list-style:none; }
+.sec-content.gads-extensions-section > :is(ul,ol) > li::before { content:none; }
 .sec-content.gads-message-section > :is(ul,ol) {
     display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));
     align-items:start; gap:14px; padding:0; margin:0; list-style:none;
@@ -43182,7 +43206,7 @@ setTimeout(syncHeightTabs, 800);
 .gads-ad-preview-id { margin:-10px -10px 8px; padding:7px 10px; border-radius:9px 9px 0 0; background:#e9edf1; color:#334155; font-weight:700; }
 .gads-ad-preview { position:fixed; inset:auto; margin:0; width:min(260px,calc(100vw - 16px)); box-sizing:border-box; padding:10px; border:1px solid #ccdeee; border-radius:10px; background:white; color:#173653; box-shadow:0 8px 24px #17365330; font:13px/1.4 DM Sans,sans-serif; pointer-events:none; }
 .gads-ad-preview img { display:block; width:100%; max-height:230px; object-fit:contain; margin-bottom:7px; }
-</style>""" if "gads-ad-citation" in html or "test-priorities" in html or "gads-message-section" in html or registro.get("amostra_ad_ids") else ""
+</style>""" if "gads-ad-citation" in html or "test-priorities" in html or "gads-message-section" in html or "gads-extensions-section" in html or registro.get("amostra_ad_ids") else ""
             contagens = registro.get("contagens_amostra")
             if contagens is None and registro.get("tipo") in ("estrategia", "anuncio_completo"):
                 ids = {str(aid) for aid in registro.get("amostra_ad_ids") or [] if aid}
@@ -43280,14 +43304,9 @@ setTimeout(syncHeightTabs, 800);
         relatorios_raw_json = _json_analises.dumps(relatorios_raw_ads, ensure_ascii=False)
  
         if lista_gads_ativa:
-            lista_rev_ads      = list(reversed(lista_gads_ativa))
-            reversed_first_ads = lista_rev_ads[0] if lista_rev_ads else None
-            reversed_last_ads  = lista_rev_ads[-1] if lista_rev_ads else None
- 
             import re as _re_titulo_gads
             cards_gads_html = ""
-            for a in lista_rev_ads:
-                idx_real = analises_ads.index(a)
+            for idx_real, a in reversed(lista_gads_ativa):
                 icon_a   = icons_gads_map.get(a.get("tipo",""), ICON_SVG_ADS["clipboard"])
                 titulo_raw_a = str(a.get("titulo", "—"))
                 _meta_titulo_a = _re_titulo_gads.search(r"[—–-]\s+(\d{2}/\d{2}/\d{4}\s+\d{2}:\d{2})$", titulo_raw_a)
@@ -43792,7 +43811,7 @@ function enhanceAdsReport(root) {{
     }}
     root.querySelectorAll('hr').forEach(function(hr) {{ hr.remove(); }});
     if (root.querySelector('.meta-individual-layout')) return;
-    root.querySelectorAll('.sec-content:not(.test-priorities):not(.gads-message-section)').forEach(function(section) {{
+    root.querySelectorAll('.sec-content:not(.test-priorities):not(.gads-message-section):not(.gads-extensions-section)').forEach(function(section) {{
         if (ACTIVE_TYPE === 'estrategia') {{
             var tituloSecao = section.closest('.sec-card').querySelector('.sec-title').textContent;
             if (/an[áa]lise de formatos/i.test(tituloSecao)) section.classList.add('gads-strategy-formats');

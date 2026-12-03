@@ -5564,6 +5564,128 @@ def _escapar_html_ocr_preview(s: str) -> str:
     )
 
 
+def _render_ocr_card_google_ads(_ocr_estr_ad, mostrar_debug=False):
+    _campos_ocr_html = []
+    if _ocr_estr_ad.get("url_exibida"):
+        _linhas_url_ad = [
+            l for l in str(_ocr_estr_ad.get("url_exibida") or "").split("\n") if l
+        ]
+        if len(_linhas_url_ad) >= 2:
+            _nome_pagina_ad = _linhas_url_ad[0].rstrip("/")
+            _resto_url_ad = "\n".join(_linhas_url_ad[1:])
+        elif len(_linhas_url_ad) == 1 and not re.search(r"\bwww\b|\.[a-z]{2,4}(?:$|/)", _linhas_url_ad[0], re.IGNORECASE):
+            _nome_pagina_ad = _linhas_url_ad[0]
+            _resto_url_ad = ""
+        else:
+            _nome_pagina_ad = ""
+            _resto_url_ad = _linhas_url_ad[0] if _linhas_url_ad else ""
+        _coluna_texto_ad_html = (
+            (f'<div style="font-size:11.5px;font-weight:700;color:#4b5563">{_escapar_html_ocr_preview(_nome_pagina_ad)}</div>' if _nome_pagina_ad else '')
+            + (f'<div style="font-size:10px;color:#4b5563">{_escapar_html_ocr_preview(_resto_url_ad)}</div>' if _resto_url_ad else '')
+        )
+        _campos_ocr_html.append(
+            '<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;padding-right:42px">'
+            + _SVG_ICONE_GLOBO_SITE
+            + f'<div>{_coluna_texto_ad_html}</div>'
+            + '</div>'
+        )
+    _chamadas_multicard_card_v165 = _ocr_estr_ad.get("chamadas") or []
+    if isinstance(_chamadas_multicard_card_v165, str):
+        _chamadas_multicard_card_v165 = [
+            _x.strip()
+            for _x in re.split(r"\r?\n|<br\s*/?>", _chamadas_multicard_card_v165, flags=re.I)
+            if _x.strip()
+        ]
+
+    if isinstance(_chamadas_multicard_card_v165, (list, tuple)) and len(_chamadas_multicard_card_v165) >= 2:
+        _blocos_chamadas_card_v165 = []
+        for _idx_ch_card_v165, _ch_card_v165 in enumerate(_chamadas_multicard_card_v165):
+            _txt_ch_card_v165 = str(_ch_card_v165 or "").strip()
+            if not _txt_ch_card_v165:
+                continue
+            _blocos_chamadas_card_v165.append(
+                (
+                    '<div style="font-size:12px;font-weight:700;color:#3a9fd6;'
+                    + (
+                        'margin-top:7px;padding-top:7px;border-top:1px solid #d9dee7;'
+                        if _idx_ch_card_v165 > 0
+                        else ''
+                    )
+                    + 'margin-bottom:4px">'
+                    + _escapar_html_ocr_preview(_txt_ch_card_v165)
+                    + '</div>'
+                )
+            )
+        if _blocos_chamadas_card_v165:
+            _campos_ocr_html.append("".join(_blocos_chamadas_card_v165))
+    elif _ocr_estr_ad.get("titulo"):
+        _campos_ocr_html.append(
+            f'<div style="font-size:12px;font-weight:700;color:#3a9fd6;margin-bottom:4px">{_escapar_html_ocr_preview(_ocr_estr_ad["titulo"])}</div>'
+        )
+    if _ocr_estr_ad.get("descricao"):
+        _campos_ocr_html.append(
+            f'<div style="font-size:10.5px;color:#6b7280;margin-bottom:8px">{_escapar_html_ocr_preview(_ocr_estr_ad["descricao"])}</div>'
+        )
+    if _ocr_estr_ad.get("url_final") and _ocr_estr_ad.get("url_final") != _ocr_estr_ad.get("url_exibida"):
+        _campos_ocr_html.append(
+            f'<div style="font-size:9.5px;color:#9ca3af;margin-bottom:4px">Destino: {_escapar_html_ocr_preview(_ocr_estr_ad["url_final"])}</div>'
+        )
+    if _ocr_estr_ad.get("sitelinks"):
+        _blocos_sitelinks = []
+        for _sl in _ocr_estr_ad["sitelinks"]:
+            if isinstance(_sl, dict):
+                _sl_titulo = _sl.get("titulo") or ""
+                _sl_desc = _sl.get("descricao") or ""
+            elif isinstance(_sl, str) and " — " in _sl:
+                _sl_titulo, _sl_desc = _sl.split(" — ", 1)
+            else:
+                _sl_titulo, _sl_desc = str(_sl or ""), ""
+            if not _sl_titulo:
+                continue
+            _blocos_sitelinks.append(
+                '<div style="margin-top:6px;padding-top:6px;border-top:1px solid #eef0f2">'
+                f'<div style="font-size:11px;font-weight:700;color:#3a9fd6">{_escapar_html_ocr_preview(_sl_titulo)}</div>'
+                + (f'<div style="font-size:10.5px;color:#6b7280;margin-top:1px">{_escapar_html_ocr_preview(_sl_desc)}</div>' if _sl_desc else '')
+                + '</div>'
+            )
+        _campos_ocr_html.append("".join(_blocos_sitelinks))
+    if _ocr_estr_ad.get("cta"):
+        _cta_icone_html = _icone_cta_google_ads(
+            _ocr_estr_ad["cta"], _ocr_estr_ad.get("cta_subtitulo") or ""
+        )
+        _campos_ocr_html.append(
+            '<div style="margin-top:6px;padding-top:6px;border-top:1px solid #eef0f2;'
+            'display:flex;align-items:flex-start">'
+            + _cta_icone_html
+            + '<div>'
+            f'<div style="font-size:11px;font-weight:700;color:#111827">{_escapar_html_ocr_preview(_ocr_estr_ad["cta"])}</div>'
+            + (
+                f'<div style="font-size:10.5px;color:#6b7280;margin-top:1px">{_escapar_html_ocr_preview(_ocr_estr_ad["cta_subtitulo"])}</div>'
+                if _ocr_estr_ad.get("cta_subtitulo") else ''
+            )
+            + '</div></div>'
+        )
+    _origem_html_google = _ocr_estr_ad.get("_origem_texto") == "html_google"
+    _rotulo_origem_html = (
+        '<div style="font-size:9px;font-weight:700;color:#9ca3af;'
+        'text-transform:uppercase;letter-spacing:.3px;margin-bottom:6px">'
+        'Texto extraído diretamente do anúncio</div>'
+        if _origem_html_google else ''
+    )
+    _selo_ocr_html = (
+        '<span class="ocr-badge" title="Conteúdo extraído da imagem (OCR)">OCR</span>'
+        if not _origem_html_google else ''
+    )
+    return (
+        '<div class="no-copy" style="position:relative;text-align:left;font-style:normal;color:#374151">'
+        + _selo_ocr_html
+        + _rotulo_origem_html
+        + "".join(_campos_ocr_html)
+        + (_montar_html_debug_bandas_ocr(_ocr_estr_ad.get("_debug_bandas")) if mostrar_debug else "") +
+        '</div>'
+    )
+
+
 def _montar_html_preview_ocr_estruturado(ocr_estr: dict) -> str:
     """Reconstrói o mesmo card "Texto extraído da imagem (OCR)" mostrado
     nos anúncios do Google Ads (globo/domínio, título, descrição,
@@ -41773,125 +41895,7 @@ function imgFallback_{uid}(img){{
                         _ocr_pendente_ad = True
                     if not body_safe and not title_safe:
                         if _ocr_estr_ad:
-                            _campos_ocr_html = []
-                            if _ocr_estr_ad.get("url_exibida"):
-                                _linhas_url_ad = [
-                                    l for l in str(_ocr_estr_ad.get("url_exibida") or "").split("\n") if l
-                                ]
-                                if len(_linhas_url_ad) >= 2:
-                                    _nome_pagina_ad = _linhas_url_ad[0].rstrip("/")
-                                    _resto_url_ad = "\n".join(_linhas_url_ad[1:])
-                                elif len(_linhas_url_ad) == 1 and not re.search(r"\bwww\b|\.[a-z]{2,4}(?:$|/)", _linhas_url_ad[0], re.IGNORECASE):
-                                    _nome_pagina_ad = _linhas_url_ad[0]
-                                    _resto_url_ad = ""
-                                else:
-                                    _nome_pagina_ad = ""
-                                    _resto_url_ad = _linhas_url_ad[0] if _linhas_url_ad else ""
-                                _coluna_texto_ad_html = (
-                                    (f'<div style="font-size:11.5px;font-weight:700;color:#4b5563">{_escapar_html_ocr(_nome_pagina_ad)}</div>' if _nome_pagina_ad else '')
-                                    + (f'<div style="font-size:10px;color:#4b5563">{_escapar_html_ocr(_resto_url_ad)}</div>' if _resto_url_ad else '')
-                                )
-                                _campos_ocr_html.append(
-                                    '<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;padding-right:42px">'
-                                    + _SVG_ICONE_GLOBO_SITE
-                                    + f'<div>{_coluna_texto_ad_html}</div>'
-                                    + '</div>'
-                                )
-                            _chamadas_multicard_card_v165 = _ocr_estr_ad.get("chamadas") or []
-                            if isinstance(_chamadas_multicard_card_v165, str):
-                                _chamadas_multicard_card_v165 = [
-                                    _x.strip()
-                                    for _x in re.split(r"\r?\n|<br\s*/?>", _chamadas_multicard_card_v165, flags=re.I)
-                                    if _x.strip()
-                                ]
-
-                            if isinstance(_chamadas_multicard_card_v165, (list, tuple)) and len(_chamadas_multicard_card_v165) >= 2:
-                                _blocos_chamadas_card_v165 = []
-                                for _idx_ch_card_v165, _ch_card_v165 in enumerate(_chamadas_multicard_card_v165):
-                                    _txt_ch_card_v165 = str(_ch_card_v165 or "").strip()
-                                    if not _txt_ch_card_v165:
-                                        continue
-                                    _blocos_chamadas_card_v165.append(
-                                        (
-                                            '<div style="font-size:12px;font-weight:700;color:#3a9fd6;'
-                                            + (
-                                                'margin-top:7px;padding-top:7px;border-top:1px solid #d9dee7;'
-                                                if _idx_ch_card_v165 > 0
-                                                else ''
-                                            )
-                                            + 'margin-bottom:4px">'
-                                            + _escapar_html_ocr(_txt_ch_card_v165)
-                                            + '</div>'
-                                        )
-                                    )
-                                if _blocos_chamadas_card_v165:
-                                    _campos_ocr_html.append("".join(_blocos_chamadas_card_v165))
-                            elif _ocr_estr_ad.get("titulo"):
-                                _campos_ocr_html.append(
-                                    f'<div style="font-size:12px;font-weight:700;color:#3a9fd6;margin-bottom:4px">{_escapar_html_ocr(_ocr_estr_ad["titulo"])}</div>'
-                                )
-                            if _ocr_estr_ad.get("descricao"):
-                                _campos_ocr_html.append(
-                                    f'<div style="font-size:10.5px;color:#6b7280;margin-bottom:8px">{_escapar_html_ocr(_ocr_estr_ad["descricao"])}</div>'
-                                )
-                            if _ocr_estr_ad.get("url_final") and _ocr_estr_ad.get("url_final") != _ocr_estr_ad.get("url_exibida"):
-                                _campos_ocr_html.append(
-                                    f'<div style="font-size:9.5px;color:#9ca3af;margin-bottom:4px">Destino: {_escapar_html_ocr(_ocr_estr_ad["url_final"])}</div>'
-                                )
-                            if _ocr_estr_ad.get("sitelinks"):
-                                _blocos_sitelinks = []
-                                for _sl in _ocr_estr_ad["sitelinks"]:
-                                    if isinstance(_sl, dict):
-                                        _sl_titulo = _sl.get("titulo") or ""
-                                        _sl_desc = _sl.get("descricao") or ""
-                                    elif isinstance(_sl, str) and " — " in _sl:
-                                        _sl_titulo, _sl_desc = _sl.split(" — ", 1)
-                                    else:
-                                        _sl_titulo, _sl_desc = str(_sl or ""), ""
-                                    if not _sl_titulo:
-                                        continue
-                                    _blocos_sitelinks.append(
-                                        '<div style="margin-top:6px;padding-top:6px;border-top:1px solid #eef0f2">'
-                                        f'<div style="font-size:11px;font-weight:700;color:#3a9fd6">{_escapar_html_ocr(_sl_titulo)}</div>'
-                                        + (f'<div style="font-size:10.5px;color:#6b7280;margin-top:1px">{_escapar_html_ocr(_sl_desc)}</div>' if _sl_desc else '')
-                                        + '</div>'
-                                    )
-                                _campos_ocr_html.append("".join(_blocos_sitelinks))
-                            if _ocr_estr_ad.get("cta"):
-                                _cta_icone_html = _icone_cta_google_ads(
-                                    _ocr_estr_ad["cta"], _ocr_estr_ad.get("cta_subtitulo") or ""
-                                )
-                                _campos_ocr_html.append(
-                                    '<div style="margin-top:6px;padding-top:6px;border-top:1px solid #eef0f2;'
-                                    'display:flex;align-items:flex-start">'
-                                    + _cta_icone_html
-                                    + '<div>'
-                                    f'<div style="font-size:11px;font-weight:700;color:#111827">{_escapar_html_ocr(_ocr_estr_ad["cta"])}</div>'
-                                    + (
-                                        f'<div style="font-size:10.5px;color:#6b7280;margin-top:1px">{_escapar_html_ocr(_ocr_estr_ad["cta_subtitulo"])}</div>'
-                                        if _ocr_estr_ad.get("cta_subtitulo") else ''
-                                    )
-                                    + '</div></div>'
-                                )
-                            _origem_html_google = _ocr_estr_ad.get("_origem_texto") == "html_google"
-                            _rotulo_origem_html = (
-                                '<div style="font-size:9px;font-weight:700;color:#9ca3af;'
-                                'text-transform:uppercase;letter-spacing:.3px;margin-bottom:6px">'
-                                'Texto extraído diretamente do anúncio</div>'
-                                if _origem_html_google else ''
-                            )
-                            _selo_ocr_html = (
-                                '<span class="ocr-badge" title="Conteúdo extraído da imagem (OCR)">OCR</span>'
-                                if not _origem_html_google else ''
-                            )
-                            no_copy_html = (
-                                '<div class="no-copy" style="position:relative;text-align:left;font-style:normal;color:#374151">'
-                                + _selo_ocr_html
-                                + _rotulo_origem_html
-                                + "".join(_campos_ocr_html)
-                                + _montar_html_debug_bandas_ocr(_ocr_estr_ad.get("_debug_bandas")) +
-                                '</div>'
-                            )
+                            no_copy_html = _render_ocr_card_google_ads(_ocr_estr_ad, mostrar_debug=True)
                         elif _ocr_txt_ad:
                             no_copy_html = (
                                 '<div class="no-copy" style="position:relative;padding-top:22px;text-align:left;font-style:normal;color:#374151">'
@@ -43167,18 +43171,8 @@ setTimeout(syncHeightTabs, 800);
 .gads-preview-body header small { color:#64748b; }
 .gads-preview-avatar { position:relative; display:grid; place-items:center; overflow:hidden; width:28px; height:28px; flex:0 0 28px; border-radius:50%; background:#e5eff9; color:#245b91; font-weight:750; }
 .gads-preview-avatar img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; background:#fff; }
-.gads-preview-ocr { padding:2px 6px; border-radius:4px; background:#eef0f3; color:#465568; font-size:10px; font-weight:700; }
-.gads-individual-preview .gads-preview-text, .gads-individual-preview .gads-preview-links {
-    margin-top:12px; padding-top:12px; border-top:1px solid #e3ebf3;
-}
-.gads-individual-preview h4 { margin:0 0 6px; font-size:12px; color:#475569; }
-.gads-preview-text > strong { display:block; color:#245b91; }
-.gads-individual-preview p { margin:4px 0 0; line-height:1.55; }
-.gads-preview-links ul { list-style:none; margin:0; padding:0; }
-.gads-preview-links li { padding:6px 0; overflow-wrap:anywhere; }
-.gads-preview-links li + li { border-top:1px solid #e3ebf3; }
-.gads-preview-links li strong { color:#245b91; }
-.gads-preview-links li small { display:block; }
+.gads-preview-body .no-copy { font-family:inherit; font-size:11px; line-height:1.35; min-height:72px; overflow-wrap:anywhere; }
+.gads-preview-body .ocr-badge { position:absolute; top:0; right:0; display:inline-flex; align-items:center; justify-content:center; min-width:33px; height:18px; padding:0 7px; border-radius:3px; background:#a7a9ac; color:#fff; font-size:9px; font-weight:700; font-style:normal; line-height:18px; letter-spacing:.2px; cursor:help; }
 .meta-individual-results .sec-content :is(ul,ol) { display:block; grid-template-columns:none; }
 .meta-individual-results .sec-content :is(ul,ol) > li { margin-bottom:8px; }
 .meta-individual-results .sec-content li > :is(ul,ol) { margin-top:8px; }
@@ -43342,23 +43336,19 @@ setTimeout(syncHeightTabs, 800);
                 })
                 titulo_bruto, descricao_bruta = _texto_anuncio_individual_gads(anuncio, estruturado)
                 titulo, descricao = escape(titulo_bruto), escape(descricao_bruta)
-                dominio = escape(str(estruturado.get("url_exibida") or anuncio.get("caption") or "").strip())
-                texto_html = (
-                    '<section class="gads-preview-text">'
-                    + (f'<strong>{titulo}</strong>' if titulo else "")
-                    + (f'<p>{descricao}</p>' if descricao else "") + '</section>'
-                    if titulo or descricao else ""
-                )
-                links_html = []
-                for item in estruturado.get("sitelinks") or []:
-                    if isinstance(item, dict) and item.get("titulo"):
-                        rotulo = escape(str(item["titulo"]))
-                        detalhe = escape(str(item.get("descricao") or ""))
-                        links_html.append(f'<li><strong>{rotulo}</strong>' + (f'<small>{detalhe}</small>' if detalhe else "") + '</li>')
-                extensoes_html = (
-                    '<section class="gads-preview-links"><h4>Sitelinks</h4><ul>'
-                    + "".join(links_html) + '</ul></section>' if links_html else ""
-                )
+                ocr_card = dict(estruturado)
+                if titulo_bruto:
+                    ocr_card["titulo"] = titulo_bruto
+                if descricao_bruta:
+                    ocr_card["descricao"] = descricao_bruta
+                if not ocr_card.get("url_exibida") and anuncio.get("caption"):
+                    ocr_card["url_exibida"] = str(anuncio["caption"])
+                tem_ocr = any(estruturado.get(campo) for campo in ("titulo", "descricao", "sitelinks"))
+                texto_html = ""
+                if titulo_bruto or descricao_bruta or estruturado.get("sitelinks"):
+                    if not tem_ocr:
+                        ocr_card["_origem_texto"] = "html_google"
+                    texto_html = _render_ocr_card_google_ads(ocr_card)
                 snapshot = str(anuncio.get("snapshot_url") or "")
                 abrir = (
                     f'<a href="{escape(snapshot, quote=True)}" target="_blank" rel="noopener noreferrer">'
@@ -43395,11 +43385,8 @@ setTimeout(syncHeightTabs, 800);
                     f'<strong>{status}</strong><span class="gads-preview-id">ID {escape(aid)}</span></div>{datas}'
                     + (f'<details class="gads-preview-media" open><summary><span class="gads-preview-show">Ver criativo</span><span class="gads-preview-hide">Ocultar criativo</span></summary>{midia}</details>' if midia else "")
                     + '<div class="gads-preview-body">'
-                    f'<header>{avatar_html}<div><strong>{escape(empresa_nome)}</strong>'
-                    + (f'<small>{dominio}</small>' if dominio else "") + '</div>'
-                    + ('<span class="gads-preview-ocr">OCR</span>' if any(estruturado.get(campo) for campo in ("titulo", "descricao", "sitelinks")) else "")
-                    + f'</header>{texto_html}{extensoes_html}'
-                    + ("<p>Prévia indisponível.</p>" if not (midia or texto_html or extensoes_html or abrir) else "")
+                    + (texto_html or f'<header>{avatar_html}<div><strong>{escape(empresa_nome)}</strong></div></header>')
+                    + ("<p>Prévia indisponível.</p>" if not (midia or texto_html or abrir) else "")
                     + f'<footer>{abrir}</footer></div></aside>'
                 )
                 html = (

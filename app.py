@@ -45071,6 +45071,45 @@ setHeight(false);
         </div>
         """, unsafe_allow_html=True)
     else:
+        _ESTILO_RELATORIO_OPORTUNIDADES = """<style>
+.insight-report { color:#374151; line-height:1.68; }
+.insight-report > p { margin:0 0 14px; }
+.insight-report .sec-card { border:1px solid #dbe3ec; border-radius:14px; background:#fff; margin:0 0 12px; }
+.insight-report .sec-icon-wrap { display:grid; place-items:center; }
+.insight-report .sec-title { font-weight:800; letter-spacing:.045em; text-transform:uppercase; }
+.insight-report .sec-content :is(p,ul,ol) { margin:0 0 8px; }
+.insight-report .sec-content > :is(ul,ol) {
+    display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,285px),1fr));
+    gap:10px; padding:0; list-style:none;
+}
+.insight-report .sec-content > :is(ul,ol) > li {
+    min-width:0; margin:0; padding:12px 14px; border:1px solid #e2e8f0;
+    border-radius:9px; background:#f8fafc; color:#374151; line-height:1.55;
+}
+.insight-report .sec-content > :is(ul,ol) > li::before { content:none; }
+.insight-report .sec-content li :is(ul,ol) { margin:8px 0 0; padding-left:20px; }
+.insight-report .sec-content li li { margin:4px 0; padding:0; }
+.insight-report .sec-content li li::before { content:none; }
+.insight-report .sec-card { position:relative; display:block; padding:0 22px 20px; overflow:hidden; }
+.insight-report .sec-icon-wrap { position:absolute; z-index:2; top:0; left:0; width:70px; height:64px; border-radius:10px 0 0 0; }
+.insight-report .sec-icon-wrap svg { width:22px; height:22px; }
+.insight-report .sec-title {
+    color:#123252 !important; font-size:clamp(14px,.76vw,19px); line-height:1.25;
+    min-height:64px; display:flex; align-items:center;
+    padding:12px 18px 12px 92px; margin:0 -22px 22px; border-left:0;
+    border-radius:10px 10px 0 0; background:#eef3f8;
+}
+.insight-report .sec-divider { display:none; }
+.insight-report .sec-content { font-size:clamp(13px,.66vw,17px); line-height:1.68; }
+.insight-report .sec-content > p { max-width:112ch; }
+
+@media (max-width:560px) {
+    .insight-report .sec-card { padding:0 14px 14px; }
+    .insight-report .sec-icon-wrap { width:52px; min-height:56px; height:56px; }
+    .insight-report .sec-title { margin:0 -14px 14px; padding:10px 12px 10px 64px; min-height:56px; }
+}
+</style>"""
+
         def _md_to_html_insights(txt, analise=None):
             if not txt:
                 return ""
@@ -45085,7 +45124,8 @@ setHeight(false);
                 flags=_re_ins.IGNORECASE | _re_ins.MULTILINE,
             )
             txt = _re_ins.sub(r'^\s*---+\s*$', '', txt, flags=_re_ins.MULTILINE)
-            txt = txt.replace("&", "&amp;")
+            from html import escape
+            txt = escape(txt, quote=False)
             txt = _re_ins.sub(r'\*\*(.+?)\*\*', r'<strong>\1</strong>', txt)
             txt = _re_ins.sub(r'^### (.+)$', r'<h3>\1</h3>', txt, flags=_re_ins.MULTILINE)
             txt = _re_ins.sub(r'^## (.+)$',  r'<h2>\1</h2>', txt, flags=_re_ins.MULTILINE)
@@ -45207,6 +45247,9 @@ setHeight(false);
                         if hdr_txt_clean.strip().lower().startswith('battle card'):
                             i2 += 1
                             continue
+                        if not conteudo.strip():
+                            i2 += 1
+                            continue
                         icon_svg, icon_bg = _get_icon_for_title(hdr_txt_clean)
                         title_color = _get_title_color(hdr_txt_clean)
                         caixa = (
@@ -45227,7 +45270,12 @@ setHeight(false);
 
             html = _re_ins.sub(r'<p><strong>([^<]+?):?</strong></p>', r'<h3>\1</h3>', html)
             html = _wrap_section(html)
-            return _contexto_visual_empresas_relatorio(analise, _minha_empresa_analises()) + html + rodape_base
+            return (
+                _ESTILO_RELATORIO_OPORTUNIDADES
+                + '<div class="insight-report">'
+                + _contexto_visual_empresas_relatorio(analise, _minha_empresa_analises())
+                + html + rodape_base + '</div>'
+            )
 
         historico_rev = list(reversed(historico))
         abrir_insight_recente = st.session_state.pop("_abrir_insight_recente", False)
@@ -45313,44 +45361,6 @@ setHeight(false);
 html, body { background:transparent; font-family:'DM Sans',sans-serif; overflow:visible; }
 body { padding-bottom:8px; }
 
-.card-hdr-icon {
-    display:flex; align-items:center; justify-content:center;
-    flex-shrink:0; width:20px; height:20px; color:#cbd5e1;
-}
-.card-hdr-icon svg { width:18px; height:18px; }
-
-.sec-card {
-    display: flex; align-items: flex-start; gap: 18px;
-    background: #ffffff; border: 1px solid #e5e7eb; border-radius: 14px;
-    padding: 20px 22px; margin: 0 0 12px 0;
-}
-.sec-icon-wrap {
-    width: 48px; height: 48px; border-radius: 50%;
-    display: flex; align-items: center; justify-content: center; flex-shrink: 0;
-}
-.sec-icon-wrap svg { width: 22px; height: 22px; }
-.sec-body { flex: 1; min-width: 0; }
-.sec-title { font-size: 13px; font-weight: 800; letter-spacing: 0.8px; text-transform: uppercase; margin-bottom: 8px; }
-.sec-divider { height: 1.5px; border-radius: 2px; margin-bottom: 12px; }
-.sec-content { font-size: 14px; color: #374151; line-height: 1.75; }
-.sec-content p { margin: 0 0 8px; }
-.sec-content strong { font-weight: 700; color: #111827; }
-.sec-content em { font-style: italic; }
-
-.sec-content ol { list-style: none; padding: 0; margin: 6px 0 0 0; counter-reset: sec-counter; }
-.sec-content ol > li { position: relative; padding-left: 36px; margin-bottom: 10px; line-height: 1.65; counter-increment: sec-counter; }
-.sec-content ol > li::before {
-    content: counter(sec-counter); position: absolute; left: 0; top: 1px;
-    width: 24px; height: 24px; border-radius: 50%; background: #64748b; color: #fff;
-    font-size: 12px; font-weight: 800; display: flex; align-items: center; justify-content: center; line-height: 1;
-}
-.sec-content ul { list-style: none; padding: 0; margin: 6px 0 0 0; }
-.sec-content ul > li { position: relative; padding-left: 20px; margin-bottom: 8px; line-height: 1.65; }
-.sec-content ul > li::before {
-    content: ''; position: absolute; left: 0; top: 8px;
-    width: 7px; height: 7px; border-radius: 50%; background: #9ca3af;
-}
-
 .card-row {
     border:2px solid #123252;
     border-radius:14px;
@@ -45390,6 +45400,7 @@ body { padding-bottom:8px; }
 }
 .btn-del:hover { background: #dc2626; color: #fff; border-color: #dc2626; }
 
+@media (max-width:560px) { .card-status { display:none; } }
 #smb_ins h1, #smb_ins h2, #smb_ins h3 {
     font-size: 16px; font-weight: 800; color: #0f1f35;
     margin: 18px 0 8px; padding-bottom: 6px; border-bottom: 2px solid #e5e7eb; text-transform: uppercase;

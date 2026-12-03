@@ -49172,17 +49172,17 @@ setTimeout(syncHeightTabs, 800);
                                 return ICON_SVG["lightbulb"]
 
                             campos = {
-                                "evidência": ("Evidência", icones_oportunidades["busca"], "#075985", "#e0f2fe"),
-                                "impacto esperado": ("Impacto esperado", ICON_SVG["chart"], "#0f766e", "#d9f4ee"),
-                                "forma de validação": ("Forma de validação", icones_oportunidades["teste"], "#5b21b6", "#eee7fc"),
+                                "evidência": ("Evidência", icones_oportunidades["busca"]),
+                                "impacto esperado": ("Impacto esperado", ICON_SVG["chart"]),
+                                "forma de validação": ("Forma de validação", icones_oportunidades["teste"]),
                             }
 
                             def ilustrar_campo(match):
-                                titulo, icone, cor, fundo = campos[match[1].casefold()]
+                                titulo, icone = campos[match[1].casefold()]
                                 return (
-                                    f'<li class="redes-ponto" style="--ponto-cor:{cor};--ponto-fundo:{fundo}">'
-                                    '<div class="redes-ponto-titulo"><span class="redes-ponto-icon" '
-                                    f'aria-hidden="true">{icone}</span><strong>{titulo}</strong></div>'
+                                    '<li class="redes-oportunidade-campo">'
+                                    '<div class="redes-oportunidade-rotulo">'
+                                    f'<span aria-hidden="true">{icone}</span><strong>{titulo}</strong></div>'
                                 )
 
                             conteudo = _r2.sub(
@@ -49207,7 +49207,7 @@ setTimeout(syncHeightTabs, 800);
                                 )
 
                             conteudo = _r2.sub(
-                                r'<li class="redes-ponto"[^>]*>.*?</li>',
+                                r'<li class="redes-oportunidade-campo"[^>]*>.*?</li>',
                                 realcar_termos, conteudo, flags=_r2.S,
                             )
 
@@ -49337,6 +49337,16 @@ setTimeout(syncHeightTabs, 800);
     border-radius:7px; background:var(--ponto-fundo);
 }
 .insight-report .redes-topicos-visuais .redes-ponto-icon svg { width:17px; height:17px; }
+.insight-report .redes-topicos-visuais li.redes-oportunidade-campo {
+    list-style:none; text-align:left;
+}
+.insight-report .redes-topicos-visuais .redes-oportunidade-rotulo {
+    display:flex; align-items:center; gap:7px; margin-bottom:4px; color:#275677;
+}
+.insight-report .redes-topicos-visuais .redes-oportunidade-rotulo strong { color:inherit; }
+.insight-report .redes-topicos-visuais .redes-oportunidade-rotulo svg {
+    display:block; width:16px; height:16px;
+}
 </style>"""
                 + '<div class="insight-report">'
                 + _contexto_visual_empresas_relatorio(analise, _minha_empresa_analises())

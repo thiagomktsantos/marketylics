@@ -5360,7 +5360,7 @@ def iniciar_transcricao_pendente_background(user_id: str, empresa: str, *, tenta
             user_id,
             TIPO_RECUPERACAO_TRANSCRICAO if recuperacao else "transcricao_video",
             f"{empresa} · Recuperando transcrições de anúncios" if recuperacao
-            else f"{empresa} · Transcrevendo vídeos de anúncios",
+            else f"Transcrevendo vídeos de anúncios · {empresa}",
             {
                 "empresa": empresa, "transcritas": 0, "total": total,
                 "status_visual": "na_fila",
@@ -13166,9 +13166,13 @@ def _titulo_atividade_com_empresa(atividade):
         empresas = (atividade.get("detalhes") or {}).get("empresas") or []
         nomes = ", ".join(empresas)
         return f"Salvamento de anúncios pendentes · {nomes}" if nomes else "Salvamento de anúncios pendentes"
-    if atividade.get("tipo") == "coleta_ads":
+    if atividade.get("tipo") in ("coleta_ads", "coleta_ads_google"):
         empresas, separador, acao = titulo.rpartition(" · ")
-        if separador and acao == "Coleta de anúncios (Meta Ads)":
+        if separador and acao in ("Coleta de anúncios (Meta Ads)", "Coleta de anúncios (Google Ads)"):
+            return f"{acao} · {empresas}"
+    if atividade.get("tipo") == "transcricao_video":
+        empresas, separador, acao = titulo.rpartition(" · ")
+        if separador and acao == "Transcrevendo vídeos de anúncios":
             return f"{acao} · {empresas}"
     detalhes = atividade.get("detalhes") or {}
     empresa = str(detalhes.get("empresa") or "").strip()
@@ -13772,7 +13776,7 @@ _PARES_PROGRESSO_POR_TIPO = {
     "cc_youtube":             ("verificados", "total"),
     "reprocessamento_midia": ("processadas", "total"),
     "reconciliacao_midia":   ("corrigidos", "verificados"),
-    "retentativa_midia":     ("recuperadas", "verificadas"),
+    "retentativa_midia":     ("verificadas", "total"),
     "ocr_gads":              ("processadas", "total"),
 }
 
@@ -13781,6 +13785,9 @@ def _progresso_atividade(atividade: dict):
     None quando essa atividade não tem uma contagem pareada nos
     detalhes (ex: erro sem dados, ou tipo sem noção de progresso)."""
     d = atividade.get("detalhes") or {}
+    if atividade.get("tipo") == "retentativa_midia" and "total" not in d:
+        verificadas = d.get("verificadas")
+        return (verificadas, verificadas) if verificadas else None
     par = _PARES_PROGRESSO_POR_TIPO.get(atividade.get("tipo", ""))
     if not par:
         return None
@@ -13805,6 +13812,14 @@ def _formatar_detalhes_atividade(atividade: dict):
     elemento pai), não uma cor semântica própria."""
     d = atividade.get("detalhes") or {}
     tipo = atividade.get("tipo", "")
+
+    if tipo == "retentativa_midia" and "verificadas" in d:
+        path, _cor, _label = _TIPO_ATIVIDADE_LABELS[tipo]
+        texto = f"{d['verificadas']} mídias verificadas · {d.get('recuperadas', 0)} salvas"
+        complemento = d.get("aviso") or d.get("motivo")
+        if complemento:
+            texto += f" · {complemento}"
+        return _svg_icone(path, "currentColor", 14), texto
 
     if d.get("aviso"):
         path, _cor = _ICONE_AVISO
@@ -22274,7 +22289,7 @@ def iniciar_reconciliacao_midia_background(user_id: str):
 
 
 def _tentar_novamente_midias_background(user_id: str, atividade_id: str = None):
-    empresas = []
+    progresso = {}
     try:
         res = (
             supabase.table("midias_falhas")
@@ -22292,11 +22307,15 @@ def _tentar_novamente_midias_background(user_id: str, atividade_id: str = None):
             {f["empresa"].strip() for f in pendentes if (f.get("empresa") or "").strip()},
             key=str.casefold,
         )
-        atualizar_atividade(atividade_id, "em_andamento", {"empresas": empresas})
+        progresso = {"empresas": empresas, "verificadas": 0, "recuperadas": 0, "total": len(pendentes)}
+        atualizar_atividade(atividade_id, "em_andamento", progresso)
         recuperadas = 0
         esgotadas_google = 0
         esgotadas_meta = 0
-        for f in pendentes:
+        for indice, f in enumerate(pendentes):
+            if indice and indice % 10 == 0:
+                progresso.update(verificadas=indice, recuperadas=recuperadas)
+                atualizar_atividade(atividade_id, "em_andamento", progresso)
             url_antiga = f["url_origem"]
             nova_url = baixar_e_persistir_midia(
                 url_antiga, user_id, f["empresa"], f.get("tipo", "imagem"), f.get("ad_id")
@@ -22323,6 +22342,7 @@ def _tentar_novamente_midias_background(user_id: str, atividade_id: str = None):
         _detalhes_final = {
             "empresas": empresas,
             "verificadas": len(pendentes),
+            "total": len(pendentes),
             "recuperadas": recuperadas,
         }
         _avisos = []
@@ -22343,7 +22363,7 @@ def _tentar_novamente_midias_background(user_id: str, atividade_id: str = None):
         else:
             atualizar_atividade(atividade_id, "concluido", _detalhes_final)
     except Exception as e:
-        atualizar_atividade(atividade_id, "erro", {"motivo": str(e), "empresas": empresas})
+        atualizar_atividade(atividade_id, "erro", {**progresso, "motivo": str(e)})
 
 def iniciar_retentativa_midias_background(user_id: str):
     """Tenta baixar de novo as mídias que falharam antes (respeitando o
@@ -38395,7 +38415,7 @@ elif st.session_state.pagina == "google_ads":
         _atividade_id = atividade_id_existente or criar_atividade(
             st.session_state.user.id,
             "coleta_ads_google",
-            f"{_nomes_empresas} · Coleta de anúncios (Google Ads)",
+            f"Coleta de anúncios (Google Ads) · {_nomes_empresas}",
             {"empresas": [e["nome"] for e in empresas], "plataforma": "Google Ads"},
         )
         if atividade_id_existente:
@@ -51902,7 +51922,9 @@ html, body { background: transparent; overflow: hidden; }
             _lbl_st = _STATUS_NOTIF_LABELS.get(_st, "Concluído com erros" if (_st == "concluido" and (a.get("detalhes") or {}).get("com_erro")) else _st)
             if _st == "concluido" and (a.get("detalhes") or {}).get("com_erro"):
                 _lbl_st = "Concluído com erros"
-            _prefixo = f"{_empresa} · " if _empresa and a.get("tipo") not in ("analise_ia", "coleta_ads") else ""
+            _prefixo = f"{_empresa} · " if _empresa and a.get("tipo") not in ("analise_ia", "coleta_ads", "coleta_ads_google") else ""
+            if a.get("tipo") == "transcricao_video" and _titulo.startswith("Transcrevendo vídeos de anúncios · "):
+                _prefixo = ""
             return f"{_prefixo}{_titulo} — {_lbl_st}"
 
 

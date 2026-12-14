@@ -20861,6 +20861,34 @@ def refazer_ocr_gads(user_id: str, empresa: str, atividade_id: str) -> bool:
     return True
 
 
+def _coletar_perfil_redes(alvo, anterior, periodo_dias):
+    import datetime as dt
+
+    coletado = _coletar_rapidapi_sem_cache(alvo["instagram"]) or {"erro": "Sem resposta"}
+    resultado = {**alvo, **coletado, "periodo_dias": periodo_dias}
+    resultado.pop("erro_coleta_posts", None)
+    if coletado.get("erro") or not coletado.get("posts"):
+        erro = coletado.get("erro") or "O Instagram retornou o perfil sem postagens."
+        if anterior.get("posts"):
+            resultado = {**anterior, **alvo, **coletado, "posts": anterior["posts"]}
+            resultado.pop("erro", None)
+            resultado["periodo_dias"] = periodo_dias
+        resultado["erro_coleta_posts"] = erro
+
+    limite = _agora_usuario().date() - dt.timedelta(days=periodo_dias)
+    posts = []
+    for post in resultado.get("posts") or []:
+        try:
+            data = dt.datetime.strptime(str(post.get("date") or "").strip(), "%d/%m/%Y").date()
+        except ValueError:
+            posts.append(post)
+        else:
+            if data >= limite:
+                posts.append(post)
+    resultado["posts"] = posts
+    return resultado
+
+
 def _refazer_coleta_redes_background(user_id: str, dados_atuais: list, alvos: list, atividade_id: str):
     """Roda em thread: recoleta só os perfis de `alvos` via RapidAPI e
     mescla o resultado de volta na lista completa (`dados_atuais`), sem
@@ -20868,8 +20896,8 @@ def _refazer_coleta_redes_background(user_id: str, dados_atuais: list, alvos: li
     try:
         by_key = {(r.get("key") or r.get("nome")): r for r in dados_atuais}
         for alvo in alvos:
-            r_col = coletar_rapidapi(alvo["instagram"])
-            by_key[alvo.get("key") or alvo.get("nome")] = {**alvo, **(r_col or {"erro": "Sem resposta"})}
+            chave = alvo.get("key") or alvo.get("nome")
+            by_key[chave] = _coletar_perfil_redes(alvo, by_key.get(chave, {}), int(alvo.get("periodo_dias") or 30))
 
         resultados_lista = list(by_key.values())
         supabase.table("ci_dados").update({
@@ -20879,9 +20907,9 @@ def _refazer_coleta_redes_background(user_id: str, dados_atuais: list, alvos: li
             },
         }).eq("user_id", user_id).execute()
 
-        _nomes_ok = [r["nome"] for r in resultados_lista if not r.get("erro")]
-        _com_erro = {r["nome"]: r["erro"] for r in resultados_lista if r.get("erro")}
-        _total_posts = sum(len(r.get("posts", [])) for r in resultados_lista if not r.get("erro"))
+        _nomes_ok = [r["nome"] for r in resultados_lista if not (r.get("erro") or r.get("erro_coleta_posts"))]
+        _com_erro = {r["nome"]: (r.get("erro") or r["erro_coleta_posts"]) for r in resultados_lista if (r.get("erro") or r.get("erro_coleta_posts"))}
+        _total_posts = sum(len(r.get("posts", [])) for r in resultados_lista if not (r.get("erro") or r.get("erro_coleta_posts")))
         _status_final = "erro" if (_com_erro and not _nomes_ok) else "concluido"
 
         atualizar_atividade(atividade_id, _status_final, {
@@ -22923,7 +22951,15 @@ def _coletar_rapidapi_sem_cache(handle: str) -> dict:
                 try:
                     rp    = _rapidapi_get_com_retry(endpoint, headers=headers)
                     pr    = rp.json()
-                    items = pr if isinstance(pr, list) else pr.get("items", [])
+                    items = pr if isinstance(pr, list) else None
+                    if isinstance(pr, dict):
+                        dados_feed = pr.get("data")
+                        items = pr.get("items") or pr.get("posts")
+                        if not items and isinstance(dados_feed, dict):
+                            items = dados_feed.get("items") or dados_feed.get("posts")
+                        elif not items and isinstance(dados_feed, list):
+                            items = dados_feed
+                    items = [item for item in (items or []) if isinstance(item, dict)]
                     if items:
                         for p in items[:12]:
                             likes    = int(p.get("like_count") or 0)
@@ -23049,7 +23085,8 @@ def _coletar_rapidapi_sem_cache(handle: str) -> dict:
                                 },
                                 "_raw_display_resources": p.get("display_resources", []),
                             })
-                        break
+                        if posts_data:
+                            break
                 except Exception:
                     continue
 
@@ -23125,22 +23162,6 @@ def _coletar_rapidapi_sem_cache(handle: str) -> dict:
         }
     except Exception as e:
         return {"erro": str(e)}
-
-_RAPIDAPI_CACHE_TTL = 1800  # 30 min
-
-def coletar_rapidapi(handle: str) -> dict:
-    import time
-    cache = st.session_state.setdefault("_cache_rapidapi", {})
-    agora = time.time()
-    entrada = cache.get(handle)
-    if entrada and (agora - entrada["ts"]) < _RAPIDAPI_CACHE_TTL:
-        return entrada["dados"]
-
-    resultado = _coletar_rapidapi_sem_cache(handle)
-    if not resultado.get("erro"):
-        cache[handle] = {"ts": agora, "dados": resultado}
-    return resultado
-
 
 if st.session_state.pagina == "home":
  
@@ -46036,34 +46057,15 @@ elif st.session_state.pagina == "redes":
         ("30", "Últimos 30 dias"),
         ("90", "Últimos 90 dias"),
     ]
-    _periodo_redes_atual = str(st.session_state.get("redes_periodo_coleta", "30"))
+    _periodo_redes_atual = next(
+        (_valor for _valor, _ in _periodos_redes
+         if st.session_state.get(f"btn_coletar_dados_redes_{_valor}")),
+        str(st.session_state.get("redes_periodo_coleta", "30")),
+    )
     _periodos_redes_html = "".join(
         f'<option value="{_valor}"{" selected" if _valor == _periodo_redes_atual else ""}>{_rotulo}</option>'
         for _valor, _rotulo in _periodos_redes
     )
-
-    _periodo_redes_hidden = st.text_input(
-        "_redes_periodo_hidden", value="", label_visibility="collapsed",
-        key="_redes_periodo_hidden_input",
-    )
-    if st.button("redes_sel_periodo", key="_redes_periodo_hidden_btn"):
-        st.session_state.redes_periodo_coleta = (
-            st.session_state.get("_redes_periodo_hidden_input") or "30"
-        )
-        st.rerun()
-    st.markdown("""
-    <style>
-    .st-key-_redes_periodo_hidden_input,
-    .st-key-_redes_periodo_hidden_btn,
-    .stElementContainer:has(.st-key-_redes_periodo_hidden_input),
-    .stElementContainer:has(.st-key-_redes_periodo_hidden_btn) {
-        position:fixed !important; top:-9999px !important; left:-9999px !important;
-        width:0 !important; height:0 !important; min-height:0 !important;
-        margin:0 !important; padding:0 !important; overflow:hidden !important;
-        opacity:0 !important; pointer-events:none !important; display:none !important;
-    }
-    </style>
-    """, unsafe_allow_html=True)
 
     import json as _jr
     d = st.session_state.metricas_redes.get("dados", [])
@@ -46272,7 +46274,7 @@ html, body {{ background:transparent; font-family:'DM Sans',sans-serif; overflow
         </div>
     </div>
     <div class="col-btns">
-        <select class="ctrl-periodo" id="ctrl-periodo-redes" title="Período das postagens" onchange="onPeriodoRedesChange(this.value)">
+        <select class="ctrl-periodo" id="ctrl-periodo-redes" title="Período das postagens">
             {_periodos_redes_html}
         </select>
         {_btn_coletar_redes_html}
@@ -46383,27 +46385,12 @@ document.addEventListener('click', function(e) {{
 }});
 
 function triggerColetar() {{
+    var periodo = document.getElementById('ctrl-periodo-redes').value;
     var btns = window.parent.document.querySelectorAll('button');
     for (var b of btns) {{
-        var txt = (b.textContent || b.innerText || '').split(/\s+/).join(' ').trim();
-        if (txt === 'coletar_dados_redes') {{ b.click(); return; }}
+        var txt = (b.textContent || b.innerText || '').trim();
+        if (txt === 'coletar_dados_redes_' + periodo) {{ b.click(); return; }}
     }}
-}}
-
-function onPeriodoRedesChange(val) {{
-    var hiddenInputs = window.parent.document.querySelectorAll('.st-key-_redes_periodo_hidden_input input');
-    if (!hiddenInputs.length) return;
-    var inp = hiddenInputs[0];
-    var setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
-    setter.call(inp, val);
-    inp.dispatchEvent(new Event('input', {{ bubbles:true }}));
-    setTimeout(function() {{
-        var btns = window.parent.document.querySelectorAll('button');
-        for (var b of btns) {{
-            var txt = (b.textContent || b.innerText || '').split(/\s+/).join(' ').trim();
-            if (txt === 'redes_sel_periodo') {{ b.click(); return; }}
-        }}
-    }}, 60);
 }}
 
 function triggerComparativo() {{
@@ -46589,22 +46576,18 @@ function setHeight(isOpen) {{
 </script>
 """, height=94, scrolling=False)
 
-    ghost_coletar_key = "btn_coletar_dados_redes"
-    st.markdown(f"""
+    st.markdown("""
     <style>
-    .st-key-{ghost_coletar_key} {{
-        position:fixed !important; top:-9999px !important; left:-9999px !important;
-        width:0 !important; height:0 !important; overflow:hidden !important;
-        opacity:0 !important; pointer-events:none !important; display:none !important;
-    }}
-    .stElementContainer:has(.st-key-{ghost_coletar_key}) {{
-        display:none !important; height:0 !important; min-height:0 !important;
-        max-height:0 !important; padding:0 !important; margin:0 !important; overflow:hidden !important;
-    }}
+    .stElementContainer:has([class*="st-key-btn_coletar_dados_redes_"]) {
+        display:none !important;
+    }
     </style>
     """, unsafe_allow_html=True)
-
-    coletar = st.button("coletar_dados_redes", key=ghost_coletar_key)
+    coletar = False
+    for _valor, _rotulo in _periodos_redes:
+        if st.button(f"coletar_dados_redes_{_valor}", key=f"btn_coletar_dados_redes_{_valor}"):
+            st.session_state.redes_periodo_coleta = _valor
+            coletar = True
 
     if "redes_confirmar_limpar" not in st.session_state:
         st.session_state.redes_confirmar_limpar = False
@@ -46901,15 +46884,18 @@ function setHeight(isOpen) {{
         sem UI (`st.*`) aqui dentro, e sem depender de `st.session_state`
         pra saber o user_id, já que threads não devem tocar nisso."""
         try:
-            import datetime as _dt_redes_bg
+            anteriores_por_handle = {
+                obter_instagram_handle(r["instagram"]): r
+                for r in (cache_anterior.get("dados") or []) if r.get("instagram")
+            }
             resultados_lista = []
             _nomes_todas_redes = [e["nome"] for e in todas]
             _total_todas_redes = len(_nomes_todas_redes)
             _status_por_empresa_redes = {nome: {"status": "pendente"} for nome in _nomes_todas_redes}
 
             def _grava_progresso_redes():
-                _ok_ate_agora = [r["nome"] for r in resultados_lista if not r.get("erro")]
-                _erro_ate_agora = {r["nome"]: r["erro"] for r in resultados_lista if r.get("erro")}
+                _ok_ate_agora = [r["nome"] for r in resultados_lista if not (r.get("erro") or r.get("erro_coleta_posts"))]
+                _erro_ate_agora = {r["nome"]: (r.get("erro") or r["erro_coleta_posts"]) for r in resultados_lista if (r.get("erro") or r.get("erro_coleta_posts"))}
                 atualizar_atividade(atividade_id, "em_andamento", {
                     "empresas": _nomes_todas_redes,
                     "total": _total_todas_redes,
@@ -46925,35 +46911,11 @@ function setHeight(isOpen) {{
                 _status_por_empresa_redes[_nome_e] = {"status": "rodando"}
                 _grava_progresso_redes()
 
-                r_col = copy.deepcopy(coletar_rapidapi(e["instagram"]))
-                # A API devolve as postagens mais recentes. O período escolhido
-                # define quais delas entram no cache e nas análises da página.
-                if isinstance(r_col, dict) and not r_col.get("erro"):
-                    _limite_data = (
-                        _dt_redes_bg.datetime.now().date()
-                        - _dt_redes_bg.timedelta(days=max(1, int(periodo_dias)))
-                    )
-                    _posts_periodo = []
-                    for _post_periodo in (r_col.get("posts") or []):
-                        _data_post = str(_post_periodo.get("date") or "").strip()
-                        if not _data_post:
-                            _posts_periodo.append(_post_periodo)
-                            continue
-                        try:
-                            _data_post_dt = _dt_redes_bg.datetime.strptime(
-                                _data_post, "%d/%m/%Y"
-                            ).date()
-                        except Exception:
-                            _posts_periodo.append(_post_periodo)
-                            continue
-                        if _data_post_dt >= _limite_data:
-                            _posts_periodo.append(_post_periodo)
-                    r_col["posts"] = _posts_periodo
-                    r_col["periodo_dias"] = int(periodo_dias)
-                _resultado_item = {**e, **(r_col or {"erro": "Sem resposta"})}
+                anterior = anteriores_por_handle.get(obter_instagram_handle(e["instagram"]), {})
+                _resultado_item = _coletar_perfil_redes(e, anterior, int(periodo_dias))
                 resultados_lista.append(_resultado_item)
-                if _resultado_item.get("erro"):
-                    _status_por_empresa_redes[_nome_e] = {"status": "erro", "msg": _resultado_item["erro"]}
+                if _resultado_item.get("erro") or _resultado_item.get("erro_coleta_posts"):
+                    _status_por_empresa_redes[_nome_e] = {"status": "erro", "msg": (_resultado_item.get("erro") or _resultado_item["erro_coleta_posts"])}
                 else:
                     _status_por_empresa_redes[_nome_e] = {"status": "ok"}
                 _grava_progresso_redes()
@@ -46967,10 +46929,10 @@ function setHeight(isOpen) {{
                 },
             )
 
-            _nomes_ok_redes = [r["nome"] for r in resultados_lista if not r.get("erro")]
-            _com_erro_redes = {r["nome"]: r["erro"] for r in resultados_lista if r.get("erro")}
+            _nomes_ok_redes = [r["nome"] for r in resultados_lista if not (r.get("erro") or r.get("erro_coleta_posts"))]
+            _com_erro_redes = {r["nome"]: (r.get("erro") or r["erro_coleta_posts"]) for r in resultados_lista if (r.get("erro") or r.get("erro_coleta_posts"))}
             _total_posts_redes = sum(
-                len(r.get("posts", [])) for r in resultados_lista if not r.get("erro")
+                len(r.get("posts", [])) for r in resultados_lista if not (r.get("erro") or r.get("erro_coleta_posts"))
             )
             _status_final_redes = "erro" if (_com_erro_redes and not _nomes_ok_redes) else "concluido"
 
@@ -46980,7 +46942,7 @@ function setHeight(isOpen) {{
             _posts_por_empresa = {
                 r["nome"]: len(r.get("posts") or [])
                 for r in resultados_lista
-                if not r.get("erro")
+                if not (r.get("erro") or r.get("erro_coleta_posts"))
             }
             atualizar_atividade(atividade_id, _status_final_redes, {
                 "empresas": _nomes_todas_redes,
@@ -46999,8 +46961,6 @@ function setHeight(isOpen) {{
             atualizar_atividade(atividade_id, "erro", {"motivo": str(e)})
 
     if coletar and _permitido_redes:
-        st.session_state.pop("_cache_rapidapi", None)
-
         _periodo_coleta_redes = int(
             st.session_state.get("redes_periodo_coleta", "30") or 30
         )
@@ -47387,6 +47347,8 @@ setTimeout(syncHeightNav, 800);
         ext_url   = (r.get("external_url") or "").strip()
         ext_url_display = ext_url.replace("https://", "").replace("http://", "").rstrip("/")
         posts_list = r.get("posts", [])
+        if r.get("erro_coleta_posts"):
+            st.warning(r["erro_coleta_posts"] + (" Exibindo as postagens salvas." if posts_list else ""))
 
         score_data    = calcular_score_bio(bio_txt, ext_url, r.get("seguidores", 0), r.get("eng_pct", 0.0))
         score_val     = score_data["score"]

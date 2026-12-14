@@ -11444,6 +11444,8 @@ def _garantir_registros_midias_para_imagens_r2_v263(
         )
         _existentes.extend(_res.data or [])
     _por_url = {str(_r.get("url_cdn") or ""): _r for _r in _existentes}
+    if all(_url in _por_url for _url in _urls):
+        return _existentes
 
     _ad_por_url = {}
     try:
@@ -12246,7 +12248,7 @@ def _ocr_pendentes_background(user_id: str, empresa: str, atividade_id: str = No
             if not pendentes:
                 break
 
-            total_real = processadas + _contar_ocr_pendentes(user_id, empresa)
+            total_real = processadas + len(_candidatas)
             if total_real > total:
                 total = total_real
 
@@ -12305,7 +12307,7 @@ def _ocr_pendentes_background(user_id: str, empresa: str, atividade_id: str = No
                             "concluido_em": _agora_iso(),
                         })
                         _ids_ocr_concluidos.add(_mid)
-                    pendentes_agora = _contar_ocr_pendentes(user_id, empresa)
+                    pendentes_agora = max(0, total_real - processadas)
                     print(
                         f"[OCR] V142 SALVO IMEDIATAMENTE id={_mid} processadas={processadas}/{max(total, processadas)} pendentes_agora={pendentes_agora}",
                         flush=True,

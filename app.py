@@ -13160,6 +13160,18 @@ def excluir_atividades_por_ids(user_id: str, atividade_ids: list) -> int:
     except Exception:
         return 0
 
+def _titulo_atividade_com_empresa(atividade):
+    titulo = (atividade.get("titulo") or "Atividade").strip()
+    detalhes = atividade.get("detalhes") or {}
+    empresa = str(detalhes.get("empresa") or "").strip()
+    if atividade.get("tipo") != "analise_ia" or not empresa:
+        return titulo
+    partes = re.split(r"\s+(?:[·–—]|-)\s+", titulo)
+    if any(parte.casefold() == empresa.casefold() for parte in partes):
+        return titulo
+    return f"{titulo} · {empresa}"
+
+
 def listar_atividades_recentes(user_id: str, limite: int = 15) -> list:
     try:
         res = (
@@ -48744,6 +48756,17 @@ Abaixo estão as imagens reais dos posts e as transcrições dos Reels (quando d
                             'empresa': r["nome"],
                             'quantidade': len(posts_list[:12]),
                             'unidade': 'postagens',
+                            'postagens': [
+                                {
+                                    'data': str(post.get('date') or ''),
+                                    'tipo': 'Reel' if post.get('is_video') else (
+                                        'Carrossel' if len(post.get('carousel_imgs') or []) > 1 else 'Imagem'
+                                    ),
+                                    'legenda': ' '.join(str(post.get('caption') or '').split())[:180],
+                                    'url': str(post.get('post_url') or ''),
+                                }
+                                for post in posts_list[:12]
+                            ],
                         },
                     )
 
@@ -51858,13 +51881,13 @@ html, body { background: transparent; overflow: hidden; }
 
         def _label_notif_selecao(_id):
             a = _por_id_sel.get(str(_id), {})
-            _titulo = (a.get("titulo") or "Atividade").strip()
+            _titulo = _titulo_atividade_com_empresa(a)
             _empresa = ((a.get("detalhes") or {}).get("empresa") or "").strip()
             _st = a.get("status") or "pendente"
             _lbl_st = _STATUS_NOTIF_LABELS.get(_st, "Concluído com erros" if (_st == "concluido" and (a.get("detalhes") or {}).get("com_erro")) else _st)
             if _st == "concluido" and (a.get("detalhes") or {}).get("com_erro"):
                 _lbl_st = "Concluído com erros"
-            _prefixo = f"{_empresa} · " if _empresa else ""
+            _prefixo = f"{_empresa} · " if _empresa and a.get("tipo") != "analise_ia" else ""
             return f"{_prefixo}{_titulo} — {_lbl_st}"
 
 
@@ -52508,7 +52531,7 @@ html, body { background: transparent; overflow: hidden; }
                     and not _migracao_parada_ativ
                 )
 
-                _titulo_safe = (_a.get("titulo") or "—").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+                _titulo_safe = html.escape(_titulo_atividade_com_empresa(_a))
                 _detalhe_safe = (_detalhe_texto_ativ or "").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
                 _tempo_safe = _tempo_relativo(_a.get("criado_em", ""))
 
@@ -52816,6 +52839,26 @@ html, body { background: transparent; overflow: hidden; }
                             f'<span class="notif-detail-icon">{_detalhe_icone_ativ}</span>'
                             f'<div>{_detalhe_safe}{_mais_info_html}</div>'
                             f'</div>'
+                        )
+                    _postagens_ativ = _detalhes_dict_ativ.get("postagens") or []
+                    if _postagens_ativ:
+                        _itens_postagens = []
+                        for _postagem_ativ in _postagens_ativ:
+                            _url_post = str(_postagem_ativ.get("url") or "").strip()
+                            _tipo_post = html.escape(_postagem_ativ.get("tipo") or "Postagem")
+                            if re.fullmatch(r"https://(?:www\.)?instagram\.com/(?:p|reel|tv)/[\w-]+/?", _url_post):
+                                _tipo_post = (
+                                    f'<a href="{html.escape(_url_post)}" target="_blank" '
+                                    f'rel="noopener noreferrer">{_tipo_post}</a>'
+                                )
+                            _data_post = html.escape(_postagem_ativ.get("data") or "")
+                            _legenda_post = html.escape(_postagem_ativ.get("legenda") or "")
+                            _itens_postagens.append(
+                                '<li>' + " · ".join(filter(None, (_tipo_post, _data_post, _legenda_post))) + '</li>'
+                            )
+                        _corpo_html += (
+                            '<div class="notif-detail"><div><strong>Postagens analisadas</strong>'
+                            f'<ul>{"".join(_itens_postagens)}</ul></div></div>'
                         )
                     _corpo_html += _empresa_rows_html or _progresso_html
                     if _pode_refazer:

@@ -46578,16 +46578,19 @@ function setHeight(isOpen) {{
 
     st.markdown("""
     <style>
+    .st-key-redes_controles_coleta_internos,
+    [class*="st-key-btn_coletar_dados_redes_"],
     .stElementContainer:has([class*="st-key-btn_coletar_dados_redes_"]) {
         display:none !important;
     }
     </style>
     """, unsafe_allow_html=True)
     coletar = False
-    for _valor, _rotulo in _periodos_redes:
-        if st.button(f"coletar_dados_redes_{_valor}", key=f"btn_coletar_dados_redes_{_valor}"):
-            st.session_state.redes_periodo_coleta = _valor
-            coletar = True
+    with st.container(key="redes_controles_coleta_internos"):
+        for _valor, _rotulo in _periodos_redes:
+            if st.button(f"coletar_dados_redes_{_valor}", key=f"btn_coletar_dados_redes_{_valor}"):
+                st.session_state.redes_periodo_coleta = _valor
+                coletar = True
 
     if "redes_confirmar_limpar" not in st.session_state:
         st.session_state.redes_confirmar_limpar = False

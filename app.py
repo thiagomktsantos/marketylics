@@ -13163,9 +13163,16 @@ def excluir_atividades_por_ids(user_id: str, atividade_ids: list) -> int:
 def _titulo_atividade_com_empresa(atividade):
     titulo = (atividade.get("titulo") or "Atividade").strip()
     if atividade.get("tipo") == "retentativa_midia":
-        empresas = (atividade.get("detalhes") or {}).get("empresas") or []
-        nomes = ", ".join(empresas)
-        return f"Salvamento de anúncios pendentes · {nomes}" if nomes else "Salvamento de anúncios pendentes"
+        detalhes = atividade.get("detalhes") or {}
+        empresas = detalhes.get("empresas") or detalhes.get("empresa") or []
+        if isinstance(empresas, str):
+            empresas = [empresas]
+        nomes = ", ".join(dict.fromkeys(nome.strip() for nome in empresas if isinstance(nome, str) and nome.strip()))
+        if nomes:
+            return f"Salvamento de anúncios pendentes · {nomes}"
+        if detalhes.get("verificadas"):
+            return "Salvamento de anúncios pendentes · Empresas não registradas"
+        return "Salvamento de anúncios pendentes"
     if atividade.get("tipo") in ("coleta_ads", "coleta_ads_google"):
         empresas, separador, acao = titulo.rpartition(" · ")
         if separador and acao in ("Coleta de anúncios (Meta Ads)", "Coleta de anúncios (Google Ads)"):
@@ -22340,9 +22347,8 @@ def _tentar_novamente_midias_background(user_id: str, atividade_id: str = None):
                 pass
 
         _detalhes_final = {
-            "empresas": empresas,
+            **progresso,
             "verificadas": len(pendentes),
-            "total": len(pendentes),
             "recuperadas": recuperadas,
         }
         _avisos = []

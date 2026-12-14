@@ -13162,6 +13162,14 @@ def excluir_atividades_por_ids(user_id: str, atividade_ids: list) -> int:
 
 def _titulo_atividade_com_empresa(atividade):
     titulo = (atividade.get("titulo") or "Atividade").strip()
+    if atividade.get("tipo") == "retentativa_midia":
+        empresas = (atividade.get("detalhes") or {}).get("empresas") or []
+        nomes = ", ".join(empresas)
+        return f"Salvamento de anúncios pendentes · {nomes}" if nomes else "Salvamento de anúncios pendentes"
+    if atividade.get("tipo") == "coleta_ads":
+        empresas, separador, acao = titulo.rpartition(" · ")
+        if separador and acao == "Coleta de anúncios (Meta Ads)":
+            return f"{acao} · {empresas}"
     detalhes = atividade.get("detalhes") or {}
     empresa = str(detalhes.get("empresa") or "").strip()
     if atividade.get("tipo") != "analise_ia" or not empresa:
@@ -22266,6 +22274,7 @@ def iniciar_reconciliacao_midia_background(user_id: str):
 
 
 def _tentar_novamente_midias_background(user_id: str, atividade_id: str = None):
+    empresas = []
     try:
         res = (
             supabase.table("midias_falhas")
@@ -22279,6 +22288,11 @@ def _tentar_novamente_midias_background(user_id: str, atividade_id: str = None):
             atualizar_atividade(atividade_id, "concluido", {"motivo": "nenhuma mídia pendente de retentativa"})
             return
 
+        empresas = sorted(
+            {f["empresa"].strip() for f in pendentes if (f.get("empresa") or "").strip()},
+            key=str.casefold,
+        )
+        atualizar_atividade(atividade_id, "em_andamento", {"empresas": empresas})
         recuperadas = 0
         esgotadas_google = 0
         esgotadas_meta = 0
@@ -22307,6 +22321,7 @@ def _tentar_novamente_midias_background(user_id: str, atividade_id: str = None):
                 pass
 
         _detalhes_final = {
+            "empresas": empresas,
             "verificadas": len(pendentes),
             "recuperadas": recuperadas,
         }
@@ -22328,7 +22343,7 @@ def _tentar_novamente_midias_background(user_id: str, atividade_id: str = None):
         else:
             atualizar_atividade(atividade_id, "concluido", _detalhes_final)
     except Exception as e:
-        atualizar_atividade(atividade_id, "erro", {"motivo": str(e)})
+        atualizar_atividade(atividade_id, "erro", {"motivo": str(e), "empresas": empresas})
 
 def iniciar_retentativa_midias_background(user_id: str):
     """Tenta baixar de novo as mídias que falharam antes (respeitando o
@@ -22337,7 +22352,7 @@ def iniciar_retentativa_midias_background(user_id: str):
     automaticamente (a cada nova coleta) quanto manualmente pelo botão
     na aba de perfil."""
     atividade_id = criar_atividade(
-        user_id, "retentativa_midia", "Tentando salvar anúncios pendentes na Biblioteca de Arquivos Permanente", {}
+        user_id, "retentativa_midia", "Salvamento de anúncios pendentes", {}
     )
     threading.Thread(
         target=_tentar_novamente_midias_background,
@@ -30530,7 +30545,7 @@ elif st.session_state.pagina == "ads":
         _atividade_id = criar_atividade(
             st.session_state.user.id,
             "coleta_ads",
-            f"{_nomes_empresas} · Coleta de anúncios (Meta Ads)",
+            f"Coleta de anúncios (Meta Ads) · {_nomes_empresas}",
             {"empresas": [e["nome"] for e in empresas], "plataforma": "Meta Ads"},
         )
         try:
@@ -51887,7 +51902,7 @@ html, body { background: transparent; overflow: hidden; }
             _lbl_st = _STATUS_NOTIF_LABELS.get(_st, "Concluído com erros" if (_st == "concluido" and (a.get("detalhes") or {}).get("com_erro")) else _st)
             if _st == "concluido" and (a.get("detalhes") or {}).get("com_erro"):
                 _lbl_st = "Concluído com erros"
-            _prefixo = f"{_empresa} · " if _empresa and a.get("tipo") != "analise_ia" else ""
+            _prefixo = f"{_empresa} · " if _empresa and a.get("tipo") not in ("analise_ia", "coleta_ads") else ""
             return f"{_prefixo}{_titulo} — {_lbl_st}"
 
 

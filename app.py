@@ -22920,6 +22920,47 @@ def _extrair_itens_feed_instagram(payload):
     return []
 
 
+def _normalizar_posts_instagram_data(payload):
+    from urllib.parse import urlsplit
+
+    posts = []
+    for item in payload.get("posts") or []:
+        if not isinstance(item, dict):
+            continue
+        url = str(item.get("url") or "")
+        partes = urlsplit(url)
+        codigo = re.fullmatch(r"/(?:p|reel|tv)/([A-Za-z0-9_-]+)/?", partes.path)
+        if partes.scheme != "https" or partes.netloc not in ("instagram.com", "www.instagram.com") or not codigo:
+            continue
+        try:
+            data_post = datetime.datetime.fromisoformat(str(item.get("date") or "")).strftime("%d/%m/%Y")
+        except ValueError:
+            data_post = ""
+        thumb = item.get("thumbnail_url") or ""
+        slides = [
+            slide["image_url"] for slide in (item.get("carousel_media") or [])
+            if isinstance(slide, dict) and slide.get("image_url")
+        ]
+        video = bool(item.get("is_video"))
+        posts.append({
+            "likes": item.get("likes") or 0,
+            "comments": item.get("comments") or 0,
+            "thumb": thumb,
+            "thumb_hd": thumb,
+            "display_url": thumb,
+            "caption": item.get("caption") or item.get("snippet") or item.get("title") or "",
+            "date": data_post,
+            "is_video": video,
+            "media_type": 2 if video else (8 if item.get("media_type") == "carousel_container" else 1),
+            "video_url": item.get("video_url") or "",
+            "post_url": url,
+            "shortcode": codigo[1],
+            "carousel_imgs": slides,
+            "carousel_imgs_hd": slides,
+        })
+    return posts
+
+
 def _coletar_rapidapi_sem_cache(handle: str) -> dict:
     handle_limpo = handle.lstrip("@").strip()
     if not handle_limpo:
@@ -22967,12 +23008,34 @@ def _coletar_rapidapi_sem_cache(handle: str) -> dict:
 
         posts_data = []
         tentativas_feed = []
+        from urllib.parse import urlencode, urlsplit, urlunsplit
+
+        url_feed_data = str(st.secrets.get("INSTAGRAM_DATA_POSTS_URL", "")).strip()
+        if url_feed_data:
+            rota_data = urlsplit(url_feed_data)
+            if rota_data.scheme != "https" or rota_data.netloc != "instagram-data21.p.rapidapi.com" or not rota_data.path.strip("/"):
+                tentativas_feed.append("Instagram Data: URL do endpoint inválida")
+            else:
+                consulta_data = urlencode({"username": handle_limpo, "pages": 1})
+                url_data = urlunsplit((rota_data.scheme, rota_data.netloc, rota_data.path, consulta_data, ""))
+                try:
+                    resposta_data = _rapidapi_get_com_retry(
+                        url_data,
+                        headers={**headers, "x-rapidapi-host": rota_data.netloc},
+                    )
+                    dados_data = resposta_data.json() if resposta_data.ok else None
+                    if isinstance(dados_data, dict):
+                        posts_data = _normalizar_posts_instagram_data(dados_data)
+                    tentativas_feed.append(f"Instagram Data HTTP {resposta_data.status_code}, {len(posts_data)} itens")
+                except (requests.exceptions.RequestException, ValueError) as exc:
+                    tentativas_feed.append(f"Instagram Data {type(exc).__name__}")
+
         endpoints = [
             ("/user-feeds", f"id={pk}&count=12&allow_restricted_media=false"),
             ("/user-feeds2", f"id={pk}&count=12"),
         ] if pk else []
         endpoints.append(("perfil", ""))
-        for rota, consulta in endpoints:
+        for rota, consulta in ([] if posts_data else endpoints):
             try:
                 if rota == "perfil":
                     items = _extrair_itens_feed_instagram(user_data)

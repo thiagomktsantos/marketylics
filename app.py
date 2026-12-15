@@ -15929,9 +15929,13 @@ def garantir_linha_usuario(user_id: str):
 def logout_supabase():
     try:
         supabase.auth.sign_out()
-    except Exception:
-        pass
-    st.session_state["_auth_cookie_action"] = {"acao": "remover"}
+    except Exception as exc:
+        print(f"[AUTH] Falha ao revogar a sessão no Supabase: {type(exc).__name__}", flush=True)
+    finally:
+        st.session_state.clear()
+        # O contexto da conexão atual ainda pode conter o cookie antigo.
+        st.session_state["_auth_cookie_verificado"] = True
+        st.session_state["_auth_cookie_action"] = {"acao": "remover"}
 
 
 def carregar_dados_usuario(user_id: str) -> dict:
@@ -21194,15 +21198,6 @@ with st.sidebar:
         if st.button(p, key=f"_hidden_{p}"):
             if p == "sair":
                 logout_supabase()
-                for k in ["logado", "user", "dados", "metricas_redes", "pagina",
-                          "mostrar_form_concorrente", "editando_concorrente",
-                          "editar_empresa", "relatorio_sites", "relatorio_gemini",
-                          "_home_acesso_manual",
-                          "_manifesto_gads_pos_login_v261_iniciado",
-                          "_manifesto_gads_abertura_pagina_v269_iniciado",
-                          "_manifesto_gads_ultima_solicitacao_epoch_v269"]:
-                    if k in st.session_state:
-                        del st.session_state[k]
             elif p == "perfil_menu":
                 st.session_state.mostrar_perfil_menu = not st.session_state.get("mostrar_perfil_menu", False)
             elif p == "home":
@@ -21595,12 +21590,6 @@ function triggerPerfilBtn(label) {
                 st.rerun()
             if sair_clicado:
                 logout_supabase()
-                for k in ["logado", "user", "dados", "metricas_redes", "pagina",
-                          "mostrar_form_concorrente", "editando_concorrente",
-                          "editar_empresa", "relatorio_sites", "relatorio_gemini",
-                          "_home_acesso_manual", "mostrar_perfil_menu"]:
-                    if k in st.session_state:
-                        del st.session_state[k]
                 st.rerun()
 
 

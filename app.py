@@ -20861,7 +20861,7 @@ def refazer_ocr_gads(user_id: str, empresa: str, atividade_id: str) -> bool:
     return True
 
 
-def _coletar_perfil_redes(alvo, anterior, periodo_dias):
+def _coletar_perfil_redes(alvo, anterior, periodo_dias, *, ate=None):
     import datetime as dt
 
     coletado = _coletar_rapidapi_sem_cache(alvo["instagram"]) or {"erro": "Sem resposta"}
@@ -20875,17 +20875,35 @@ def _coletar_perfil_redes(alvo, anterior, periodo_dias):
             resultado["periodo_dias"] = periodo_dias
         resultado["erro_coleta_posts"] = erro
 
-    limite = _agora_usuario().date() - dt.timedelta(days=periodo_dias)
+    ate = ate or _agora_usuario().date()
+    limite = ate - dt.timedelta(days=periodo_dias)
+    resultado["periodo_inicio"] = limite.isoformat()
+    resultado["periodo_fim"] = ate.isoformat()
     posts = []
+    datas_feed = []
+    sem_data = 0
     for post in resultado.get("posts") or []:
         try:
             data = dt.datetime.strptime(str(post.get("date") or "").strip(), "%d/%m/%Y").date()
         except ValueError:
-            posts.append(post)
+            sem_data += 1
         else:
-            if data >= limite:
+            datas_feed.append(data)
+            if limite <= data <= ate:
                 posts.append(post)
     resultado["posts"] = posts
+    avisos = []
+    if resultado.get("erro_coleta_posts"):
+        avisos.append("A coleta do feed falhou.")
+    elif resultado.get("fonte_posts") != "instagram_data":
+        avisos.append("A coleta usou a amostra de até 12 publicações do Looter.")
+    elif (resultado.get("paginas_feed") or len(datas_feed) / 12) >= 10 and (
+        not datas_feed or min(datas_feed) > limite
+    ):
+        avisos.append("A coleta solicitou o máximo de 10 páginas e pode não cobrir todo o período.")
+    if sem_data:
+        avisos.append(f"{sem_data} publicação(ões) sem data ficaram fora do período.")
+    resultado["aviso_periodo_posts"] = " ".join(avisos)
     return resultado
 
 
@@ -20897,7 +20915,10 @@ def _refazer_coleta_redes_background(user_id: str, dados_atuais: list, alvos: li
         by_key = {(r.get("key") or r.get("nome")): r for r in dados_atuais}
         for alvo in alvos:
             chave = alvo.get("key") or alvo.get("nome")
-            by_key[chave] = _coletar_perfil_redes(alvo, by_key.get(chave, {}), int(alvo.get("periodo_dias") or 30))
+            fim = datetime.date.fromisoformat(alvo["periodo_fim"]) if alvo.get("periodo_fim") else None
+            by_key[chave] = _coletar_perfil_redes(
+                alvo, by_key.get(chave, {}), int(alvo.get("periodo_dias") or 30), ate=fim,
+            )
 
         resultados_lista = list(by_key.values())
         supabase.table("ci_dados").update({
@@ -23007,6 +23028,8 @@ def _coletar_rapidapi_sem_cache(handle: str) -> dict:
         )
 
         posts_data = []
+        paginas_feed = 0
+        fonte_posts = "looter"
         tentativas_feed = []
         from urllib.parse import urlencode, urlsplit, urlunsplit
 
@@ -23016,7 +23039,7 @@ def _coletar_rapidapi_sem_cache(handle: str) -> dict:
             if rota_data.scheme != "https" or rota_data.netloc != "instagram-data21.p.rapidapi.com" or not rota_data.path.strip("/"):
                 tentativas_feed.append("Instagram Data: URL do endpoint inválida")
             else:
-                consulta_data = urlencode({"username": handle_limpo, "pages": 1})
+                consulta_data = urlencode({"username": handle_limpo, "pages": 10})
                 url_data = urlunsplit((rota_data.scheme, rota_data.netloc, rota_data.path, consulta_data, ""))
                 try:
                     resposta_data = _rapidapi_get_com_retry(
@@ -23026,6 +23049,9 @@ def _coletar_rapidapi_sem_cache(handle: str) -> dict:
                     dados_data = resposta_data.json() if resposta_data.ok else None
                     if isinstance(dados_data, dict):
                         posts_data = _normalizar_posts_instagram_data(dados_data)
+                        if posts_data:
+                            fonte_posts = "instagram_data"
+                            paginas_feed = int(dados_data.get("pages") or 0)
                     tentativas_feed.append(f"Instagram Data HTTP {resposta_data.status_code}, {len(posts_data)} itens")
                 except (requests.exceptions.RequestException, ValueError) as exc:
                     tentativas_feed.append(f"Instagram Data {type(exc).__name__}")
@@ -23264,6 +23290,8 @@ def _coletar_rapidapi_sem_cache(handle: str) -> dict:
             "eng_pct":      eng_pct,
             "posts":        posts_data,
             "erro_feed":    erro_feed,
+            "fonte_posts":  fonte_posts,
+            "paginas_feed": paginas_feed,
             "fonte":        "rapidapi",
             "erro":         None,
             "profile_pic":  profile_pic,
@@ -27031,7 +27059,7 @@ html,body {{ background:transparent; font-family:'DM Sans',sans-serif; overflow:
 @media (max-width:1450px) {{
     .executive-grid {{ grid-template-columns:minmax(185px,.9fr) minmax(235px,1fr) minmax(250px,1.15fr); gap:12px; }}
 }}
-@media (max-width:1050px) {{
+@media (max-width:1080px) {{
     .executive-layout {{ flex-direction:column; }}
     .executive-side {{ width:100% !important; min-height:210px !important; }}
 }}
@@ -27141,7 +27169,6 @@ function oportAtualizarPagina() {{
     for (var j = 0; j < dots.length; j++) {{
         dots[j].style.background = (j === _oportPaginaAtual) ? '#2e65b7' : '#d1d9e6';
     }}
-    setTimeout(syncH, 30);
 }}
 function oportMudarPagina(delta) {{
     var total = document.querySelectorAll('.oport-page').length;
@@ -27153,24 +27180,6 @@ function oportIrPagina(n) {{
     _oportPaginaAtual = n;
     oportAtualizarPagina();
 }}
-function syncH() {{
-    var h = Math.max(document.body.scrollHeight, document.documentElement.scrollHeight);
-    var iframes = window.parent.document.querySelectorAll('iframe');
-    for (var i=0;i<iframes.length;i++) {{
-        try {{ if (iframes[i].contentWindow===window) {{
-            // Mantém um respiro real entre o resumo e as seções seguintes.
-            // Este ajuste também roda após mudanças internas, portanto precisa
-            // preservar a mesma folga definida pelo setFrameHeight abaixo.
-            iframes[i].style.height=(h+28)+'px';
-            iframes[i].style.marginTop='0px';
-            iframes[i].style.marginBottom='4px';
-            break;
-        }} }} catch(e) {{}}
-    }}
-}}
-if (window.ResizeObserver) new ResizeObserver(syncH).observe(document.body);
-setTimeout(syncH,150); setTimeout(syncH,500); setTimeout(syncH,1200);
-
 // Tooltip dos anéis: um iframe SEMPRE corta qualquer conteúdo que passe da
 // borda dele, mesmo redimensionando o iframe depois — não dá pra confiar
 // em "crescer o iframe no hover". A solução é renderizar o tooltip direto
@@ -27244,24 +27253,24 @@ setTimeout(syncH,150); setTimeout(syncH,500); setTimeout(syncH,1200);
 </script>
 <script>
 (function() {{
+    var bloco = document.querySelector('.executive-layout');
+    if (!bloco) return;
+
     function ajustarAlturaResumo() {{
-        var bloco = document.querySelector('.executive-layout');
-        if (!bloco) return;
-        // Reserva o respiro visual após o Resumo Executivo. A margem CSS do
-        // bloco não entra no getBoundingClientRect e, nos concorrentes, o
-        // iframe seguinte acabava começando colado à borda inferior.
-        var altura = Math.ceil(bloco.getBoundingClientRect().bottom + 32);
-        window.parent.postMessage({{
-            isStreamlitMessage: true,
-            type: 'streamlit:setFrameHeight',
-            height: altura
-        }}, '*');
+        var altura = Math.ceil(bloco.getBoundingClientRect().bottom + 16);
+        var iframes = window.parent.document.querySelectorAll('iframe');
+        for (var i = 0; i < iframes.length; i++) {{
+            if (iframes[i].contentWindow === window) {{
+                var alturaCss = altura + 'px';
+                if (iframes[i].style.height !== alturaCss) iframes[i].style.height = alturaCss;
+                break;
+            }}
+        }}
     }}
+
     window.addEventListener('load', ajustarAlturaResumo);
     window.addEventListener('resize', ajustarAlturaResumo);
-    if (window.ResizeObserver) {{
-        new ResizeObserver(ajustarAlturaResumo).observe(document.querySelector('.executive-layout'));
-    }}
+    if (window.ResizeObserver) new ResizeObserver(ajustarAlturaResumo).observe(bloco);
     requestAnimationFrame(ajustarAlturaResumo);
 }})();
 </script>
@@ -27712,45 +27721,15 @@ function buildCards() {{
     syncH();
 }}
 function syncH() {{
-    var h=Math.max(document.body.scrollHeight,document.documentElement.scrollHeight);
-    var doc=window.parent.document;
-    var iframes=doc.querySelectorAll('iframe');
-    var thisIframe=null;
-    for(var i=0;i<iframes.length;i++){{
-        try{{ if(iframes[i].contentWindow===window){{ thisIframe=iframes[i]; break; }} }}catch(e){{}}
-    }}
-    if(!thisIframe) return;
-    thisIframe.style.height=(h+8)+'px';
-    // Começa já com -70px assim que o iframe aparece (sem esperar medir
-    // nada), pra não mostrar o vão grande por nem que seja um instante.
-    // Nas próximas chamadas (os setTimeout mais abaixo), REFINA esse
-    // valor a partir do que já está aplicado — nunca reseta pra 0px no
-    // meio do caminho, que era o que fazia a seção 'pular' visivelmente
-    // a cada nova tentativa de recálculo.
-    if(thisIframe.style.marginTop===''){{ thisIframe.style.marginTop='-95px'; }}
-    var margemAtual=parseFloat(thisIframe.style.marginTop)||0;
-    var thisTop=thisIframe.getBoundingClientRect().top;
-    // Acha geometricamente o iframe cujo bottom é o mais próximo (e
-    // ainda acima) do topo deste — é o card de verdade logo acima na
-    // tela, não importa a posição dele na lista de iframes do DOM (a
-    // página tem vários outros iframes ocultos — modais, menus etc.).
-    var prevIframe=null, melhorBottom=-Infinity;
-    for(var k=0;k<iframes.length;k++){{
-        if(iframes[k]===thisIframe) continue;
-        var r=iframes[k].getBoundingClientRect();
-        if(r.bottom<=thisTop+2 && r.bottom>melhorBottom){{ melhorBottom=r.bottom; prevIframe=iframes[k]; }}
-    }}
-    if(prevIframe){{
-        var desiredGap=16;
-        var gapAtual=thisTop-melhorBottom;
-        var ajusteAdicional=gapAtual-desiredGap;
-        var novaMargem=margemAtual-ajusteAdicional;
-        // Trava de segurança: nunca passa de -95px nem vira positiva,
-        // não importa o que a medição dê. Na pior hipótese sobra uma
-        // folguinha — nunca mais sobrepõe a seção de cima.
-        if(novaMargem<-95) novaMargem=-95;
-        if(novaMargem>0) novaMargem=0;
-        thisIframe.style.marginTop=novaMargem+'px';
+    var cards = document.getElementById('cards');
+    var altura = Math.ceil(cards.getBoundingClientRect().bottom + 8);
+    var iframes = window.parent.document.querySelectorAll('iframe');
+    for (var i = 0; i < iframes.length; i++) {{
+        if (iframes[i].contentWindow === window) {{
+            var alturaCss = altura + 'px';
+            if (iframes[i].style.height !== alturaCss) iframes[i].style.height = alturaCss;
+            break;
+        }}
     }}
 }}
 // Tooltips flutuantes: aqui tem DOIS níveis de corte — o iframe em si, e
@@ -27833,9 +27812,9 @@ function syncH() {{
     }});
 }})();
 buildCards();
-if(window.ResizeObserver)new ResizeObserver(syncH).observe(document.body);
-window.addEventListener('load',syncH);
-setTimeout(syncH,50);setTimeout(syncH,150);setTimeout(syncH,300);setTimeout(syncH,800);setTimeout(syncH,1500);setTimeout(syncH,3000);
+if (window.ResizeObserver) new ResizeObserver(syncH).observe(document.getElementById('cards'));
+window.addEventListener('load', syncH);
+window.addEventListener('resize', syncH);
 </script>
 </body></html>
 """, height=620, scrolling=False)
@@ -46999,6 +46978,7 @@ function setHeight(isOpen) {{
                 obter_instagram_handle(r["instagram"]): r
                 for r in (cache_anterior.get("dados") or []) if r.get("instagram")
             }
+            fim_periodo = _agora_usuario().date()
             resultados_lista = []
             _nomes_todas_redes = [e["nome"] for e in todas]
             _total_todas_redes = len(_nomes_todas_redes)
@@ -47023,7 +47003,7 @@ function setHeight(isOpen) {{
                 _grava_progresso_redes()
 
                 anterior = anteriores_por_handle.get(obter_instagram_handle(e["instagram"]), {})
-                _resultado_item = _coletar_perfil_redes(e, anterior, int(periodo_dias))
+                _resultado_item = _coletar_perfil_redes(e, anterior, int(periodo_dias), ate=fim_periodo)
                 resultados_lista.append(_resultado_item)
                 if _resultado_item.get("erro") or _resultado_item.get("erro_coleta_posts"):
                     _status_por_empresa_redes[_nome_e] = {"status": "erro", "msg": (_resultado_item.get("erro") or _resultado_item["erro_coleta_posts"])}
@@ -47458,6 +47438,8 @@ setTimeout(syncHeightNav, 800);
         ext_url   = (r.get("external_url") or "").strip()
         ext_url_display = ext_url.replace("https://", "").replace("http://", "").rstrip("/")
         posts_list = r.get("posts", [])
+        if r.get("aviso_periodo_posts") and not r.get("erro_coleta_posts"):
+            st.warning(r["aviso_periodo_posts"])
         if r.get("erro_coleta_posts"):
             st.warning(r["erro_coleta_posts"] + (" Exibindo as postagens salvas." if posts_list else ""))
 
@@ -48974,20 +48956,24 @@ Seja direto e objetivo.
         import datetime as _dt_redes
 
         if st.session_state.pop("redes_gerar_comparativo", False):
+            periodos = {(rr.get("periodo_inicio"), rr.get("periodo_fim")) for rr in ok}
             if gemini_model is None:
                 st.toast("Configure GEMINI_API_KEY nos secrets.", icon="⚠️")
             elif not ok:
                 st.toast("Nenhum perfil com dados disponível.", icon="⚠️")
+            elif len(periodos) != 1 or any(not inicio or not fim for inicio, fim in periodos):
+                st.toast("Baixe as postagens novamente para comparar todos os perfis no mesmo período.", icon="⚠️")
             else:
+                inicio, fim = next(iter(periodos))
                 resumo_perfis = "\n\n".join([
                     f"Perfil: {rr.get('handle','')} — {rr.get('nome_exibido', rr.get('nome',''))}\n"
-                    f"Seguidores: {rr.get('seguidores',0)} | Posts: {rr.get('total_posts',0)} | "
-                    f"Eng. médio: {rr.get('eng_medio',0)} ({rr.get('eng_pct',0):.2f}%)\n"
+                    f"Seguidores: {rr.get('seguidores',0)} | Publicações coletadas no período: {len(rr.get('posts') or [])}\n"
+                    f"Cobertura: {rr.get('aviso_periodo_posts') or 'sem aviso de cobertura'}\n"
                     f"Bio: {rr.get('bio','')}\n"
                     f"Últimos posts:\n" + "\n".join([
                         f"  - {p.get('date','')} | {p.get('likes',0)} curtidas "
                         f"{p.get('comments',0)} comentários | {p.get('caption','')[:80]}"
-                        for p in rr.get("posts", [])[:6]
+                        for p in (rr.get("posts") or [])
                     ])
                     for rr in ok
                 ])
@@ -48997,6 +48983,8 @@ Seja direto e objetivo.
                     resp = gerar_com_ia(f"""
 Você é especialista em marketing digital e redes sociais.
 Compare os perfis do Instagram abaixo e faça uma análise comparativa estratégica em português.
+Período comum: {inicio} a {fim}. Considere os avisos de cobertura antes de comparar volume.
+Calcule médias apenas com as publicações apresentadas. Se a coleta falhou, trate o dado como indisponível.
  
 {resumo_perfis}
  
@@ -49024,7 +49012,10 @@ Seja direto, objetivo e baseado nos dados fornecidos.
                             'empresas': [rr.get("handle") or rr.get("nome") for rr in ok],
                         },
                     )
-                    texto_com_base = resp.text + _nota_base_analise_ads(f"{len(ok)} perfis do Instagram e {sum(len(rr.get('posts', [])[:6]) for rr in ok)} postagens recentes na amostra, até 6 por perfil.")
+                    total_posts_periodo = sum(len(rr.get("posts") or []) for rr in ok)
+                    texto_com_base = resp.text + _nota_base_analise_ads(
+                        f"{len(ok)} perfis do Instagram e {total_posts_periodo} postagens coletadas de {inicio} a {fim}."
+                    )
                     st.session_state.redes_analises_salvas.append({
                         "titulo": f"Comparativo Geral — {_agora_usuario().strftime('%d/%m/%Y %H:%M')}",
                         "data": _agora_usuario().strftime("%d/%m/%Y %H:%M"),

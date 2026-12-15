@@ -20868,7 +20868,7 @@ def _coletar_perfil_redes(alvo, anterior, periodo_dias):
     resultado = {**alvo, **coletado, "periodo_dias": periodo_dias}
     resultado.pop("erro_coleta_posts", None)
     if coletado.get("erro") or not coletado.get("posts"):
-        erro = coletado.get("erro") or "O Instagram retornou o perfil sem postagens."
+        erro = coletado.get("erro") or coletado.get("erro_feed") or "A coleta do feed não retornou postagens."
         if anterior.get("posts"):
             resultado = {**anterior, **alvo, **coletado, "posts": anterior["posts"]}
             resultado.pop("erro", None)
@@ -22901,6 +22901,25 @@ def _rapidapi_get_com_retry(url: str, headers: dict, tentativas: int = 3, timeou
                 time.sleep(1.5 * (i + 1))  # backoff: 1.5s, 3s
     raise ultimo_erro
 
+def _extrair_itens_feed_instagram(payload):
+    if isinstance(payload, list):
+        itens = []
+        for item in payload:
+            if not isinstance(item, dict):
+                continue
+            midia = item.get("node") or item.get("media") or item
+            if isinstance(midia, dict) and (midia.get("code") or midia.get("shortcode")):
+                itens.append(midia)
+        return itens
+    if isinstance(payload, dict):
+        for chave in ("items", "posts", "edges", "data", "user", "media",
+                      "edge_owner_to_timeline_media", "xdt_api__v1__feed__user_timeline_graphql_connection"):
+            itens = _extrair_itens_feed_instagram(payload.get(chave))
+            if itens:
+                return itens
+    return []
+
+
 def _coletar_rapidapi_sem_cache(handle: str) -> dict:
     handle_limpo = handle.lstrip("@").strip()
     if not handle_limpo:
@@ -22940,155 +22959,180 @@ def _coletar_rapidapi_sem_cache(handle: str) -> dict:
 
         seg         = int(user_data.get("follower_count") or user_data.get("edge_followed_by", {}).get("count") or 0)
         total_posts = int(user_data.get("media_count") or user_data.get("edge_owner_to_timeline_media", {}).get("count") or 0)
-        pk          = str(user_data.get("pk") or user_data.get("id") or "").strip()
+        pk = next(
+            (str(user_data[campo]).strip() for campo in ("pk", "id", "user_id", "pk_id")
+             if str(user_data.get(campo) or "").strip().isdigit()),
+            "",
+        )
 
         posts_data = []
-        if pk:
-            for endpoint in [
-                f"https://instagram-looter2.p.rapidapi.com/user-feeds?id={pk}&count=12&allow_restricted_media=false",
-                f"https://instagram-looter2.p.rapidapi.com/user-medias?id={pk}&count=12",
-            ]:
+        tentativas_feed = []
+        endpoints = [
+            ("/user-feeds", f"id={pk}&count=12&allow_restricted_media=false"),
+            ("/user-feeds2", f"id={pk}&count=12"),
+        ] if pk else []
+        endpoints.append(("perfil", ""))
+        for rota, consulta in endpoints:
+            try:
+                if rota == "perfil":
+                    items = _extrair_itens_feed_instagram(user_data)
+                    resultado_feed = "embutido"
+                else:
+                    rp = _rapidapi_get_com_retry(
+                        f"https://instagram-looter2.p.rapidapi.com{rota}?{consulta}", headers=headers,
+                    )
+                    resultado_feed = f"HTTP {rp.status_code}"
+                    items = _extrair_itens_feed_instagram(rp.json()) if rp.ok else []
+                tentativas_feed.append(f"{rota} {resultado_feed}, {len(items)} itens")
+            except (requests.exceptions.RequestException, ValueError) as exc:
+                tentativas_feed.append(f"{rota} {type(exc).__name__}")
+                continue
+
+            for p in items[:12]:
                 try:
-                    rp    = _rapidapi_get_com_retry(endpoint, headers=headers)
-                    pr    = rp.json()
-                    items = pr if isinstance(pr, list) else None
-                    if isinstance(pr, dict):
-                        dados_feed = pr.get("data")
-                        items = pr.get("items") or pr.get("posts")
-                        if not items and isinstance(dados_feed, dict):
-                            items = dados_feed.get("items") or dados_feed.get("posts")
-                        elif not items and isinstance(dados_feed, list):
-                            items = dados_feed
-                    items = [item for item in (items or []) if isinstance(item, dict)]
-                    if items:
-                        for p in items[:12]:
-                            likes    = int(p.get("like_count") or 0)
-                            comments = int(p.get("comment_count") or 0)
+                    likes    = int(p.get("like_count") or (p.get("edge_liked_by") or {}).get("count") or (p.get("edge_media_preview_like") or {}).get("count") or 0)
+                    comments = int(p.get("comment_count") or (p.get("edge_media_to_comment") or {}).get("count") or 0)
 
-                            thumb = ""
-                            thumb_hd = ""
-                            if p.get("image_versions2"):
-                                cands = p["image_versions2"].get("candidates", [])
-                                if cands:
-                                    cands_sorted = sorted(cands, key=lambda c: c.get("width", 0), reverse=True)
-                                    thumb_hd = cands_sorted[0].get("url", "")
-                                    thumb = cands_sorted[-1].get("url", "")
-                                    if len(cands_sorted) == 1:
-                                        thumb = thumb_hd
-                                else:
-                                    thumb_hd = ""
-                                    thumb = ""
-
-                            if not thumb_hd:
-                                thumb_hd = (
-                                    p.get("display_url")
-                                    or p.get("thumbnail_src")
-                                    or p.get("image_url")
-                                    or ""
-                                )
-
-                            if p.get("display_resources"):
-                                resources = sorted(
-                                    p["display_resources"],
-                                    key=lambda r: r.get("config_width", 0),
-                                    reverse=True
-                                )
-                                if resources:
-                                    thumb_hd = resources[0].get("src", "") or thumb_hd
-
-                            if not thumb_hd:
-                                thumb_hd = thumb
-
-                            if not thumb:
+                    thumb = ""
+                    thumb_hd = ""
+                    if p.get("image_versions2"):
+                        cands = p["image_versions2"].get("candidates", [])
+                        if cands:
+                            cands_sorted = sorted(cands, key=lambda c: c.get("width", 0), reverse=True)
+                            thumb_hd = cands_sorted[0].get("url", "")
+                            thumb = cands_sorted[-1].get("url", "")
+                            if len(cands_sorted) == 1:
                                 thumb = thumb_hd
+                        else:
+                            thumb_hd = ""
+                            thumb = ""
 
-                            if p.get("thumbnail_url") and not thumb:
-                                thumb = p["thumbnail_url"]
-                                if not thumb_hd:
-                                    thumb_hd = thumb
+                    if not thumb_hd:
+                        thumb_hd = (
+                            p.get("display_url")
+                            or p.get("thumbnail_src")
+                            or p.get("image_url")
+                            or ""
+                        )
 
-                            caption  = ""
-                            if p.get("caption"):
-                                caption = (
-                                    p["caption"].get("text", "")
-                                    if isinstance(p["caption"], dict)
-                                    else str(p["caption"])
-                                )[:500]
-                            taken_at = p.get("taken_at", 0)
-                            date_str = ""
-                            if taken_at:
-                                try:
-                                    date_str = datetime.datetime.fromtimestamp(taken_at).strftime("%d/%m/%Y")
-                                except Exception:
-                                    pass
-                            shortcode = p.get("code") or p.get("shortcode") or ""
-                            post_url  = f"https://www.instagram.com/p/{shortcode}/" if shortcode else ""
+                    if p.get("display_resources"):
+                        resources = sorted(
+                            p["display_resources"],
+                            key=lambda r: r.get("config_width", 0),
+                            reverse=True
+                        )
+                        if resources:
+                            thumb_hd = resources[0].get("src", "") or thumb_hd
 
-                            media_type = p.get("media_type", 1)
-                            is_reel = media_type == 2
+                    if not thumb_hd:
+                        thumb_hd = thumb
 
-                            video_url = ""
-                            if is_reel:
-                                video_url = (
-                                    p.get("video_url")
-                                    or (p.get("video_versions") or [{}])[0].get("url", "")
-                                    or ""
-                                )
+                    if not thumb:
+                        thumb = thumb_hd
 
-                            carousel_imgs = []
-                            carousel_imgs_hd = []
+                    if p.get("thumbnail_url") and not thumb:
+                        thumb = p["thumbnail_url"]
+                        if not thumb_hd:
+                            thumb_hd = thumb
 
-                            if media_type == 8:
-                                for slide in (p.get("carousel_media") or []):
-                                    cands = slide.get("image_versions2", {}).get("candidates", [])
-                                    url_hd     = cands[0].get("url", "") if cands else ""
-                                    url_thumb  = cands[-1].get("url", "") if cands else url_hd
-                                    url_display = slide.get("display_uri", "")
+                    caption  = ""
+                    if p.get("caption"):
+                        caption = (
+                            p["caption"].get("text", "")
+                            if isinstance(p["caption"], dict)
+                            else str(p["caption"])
+                        )[:500]
+                    if not caption:
+                        legendas = (p.get("edge_media_to_caption") or {}).get("edges") or []
+                        if legendas:
+                            caption = str((legendas[0].get("node") or {}).get("text") or "")[:500]
+                    taken_at = p.get("taken_at") or p.get("taken_at_timestamp")
+                    date_str = ""
+                    if taken_at:
+                        try:
+                            date_str = datetime.datetime.fromtimestamp(float(taken_at)).strftime("%d/%m/%Y")
+                        except Exception:
+                            pass
+                    shortcode = p.get("code") or p.get("shortcode") or ""
+                    post_url  = f"https://www.instagram.com/p/{shortcode}/" if shortcode else ""
 
-                                    escolhida_hd    = url_hd or url_display
-                                    escolhida_thumb = url_thumb or url_display or url_hd
+                    media_type = p.get("media_type") or (2 if p.get("is_video") else 1)
+                    is_reel = media_type == 2
 
-                                    if escolhida_hd:
-                                        carousel_imgs_hd.append(escolhida_hd)
-                                    if escolhida_thumb:
-                                        carousel_imgs.append(escolhida_thumb)
+                    video_url = ""
+                    if is_reel:
+                        video_url = (
+                            p.get("video_url")
+                            or (p.get("video_versions") or [{}])[0].get("url", "")
+                            or ""
+                        )
 
-                                if not carousel_imgs and thumb:
-                                    carousel_imgs = [thumb]
-                                if not carousel_imgs_hd and thumb_hd:
-                                    carousel_imgs_hd = [thumb_hd]
+                    carousel_imgs = []
+                    carousel_imgs_hd = []
 
-                            posts_data.append({
-                                "likes":          likes,
-                                "comments":       comments,
-                                "thumb":          thumb,
-                                "thumb_hd":       thumb_hd,
-                                "display_url":    p.get("display_url") or p.get("thumbnail_src") or p.get("image_url") or thumb_hd,
-                                "caption":        caption,
-                                "date":           date_str,
-                                "is_video":       is_reel,
-                                "media_type":     media_type,
-                                "video_url":      video_url,
-                                "post_url":       post_url,
-                                "shortcode":      shortcode,
-                                "carousel_imgs":  carousel_imgs,
-                                "carousel_imgs_hd": carousel_imgs_hd,
-                                "_raw": {
-                                    k: v for k, v in p.items()
-                                    if k not in ("carousel_media", "video_versions", "image_versions2")
-                                },
-                                "_raw_image_versions2": {
-                                    "candidates": [
-                                        {"width": c.get("width"), "height": c.get("height"), "url": c.get("url", "")[:80] + "..."}
-                                        for c in (p.get("image_versions2") or {}).get("candidates", [])
-                                    ]
-                                },
-                                "_raw_display_resources": p.get("display_resources", []),
-                            })
-                        if posts_data:
-                            break
-                except Exception:
+                    if media_type == 8:
+                        for slide in (p.get("carousel_media") or []):
+                            cands = slide.get("image_versions2", {}).get("candidates", [])
+                            url_hd     = cands[0].get("url", "") if cands else ""
+                            url_thumb  = cands[-1].get("url", "") if cands else url_hd
+                            url_display = slide.get("display_uri", "")
+
+                            escolhida_hd    = url_hd or url_display
+                            escolhida_thumb = url_thumb or url_display or url_hd
+
+                            if escolhida_hd:
+                                carousel_imgs_hd.append(escolhida_hd)
+                            if escolhida_thumb:
+                                carousel_imgs.append(escolhida_thumb)
+
+                        if not carousel_imgs and thumb:
+                            carousel_imgs = [thumb]
+                        if not carousel_imgs_hd and thumb_hd:
+                            carousel_imgs_hd = [thumb_hd]
+
+                    posts_data.append({
+                        "likes":          likes,
+                        "comments":       comments,
+                        "thumb":          thumb,
+                        "thumb_hd":       thumb_hd,
+                        "display_url":    p.get("display_url") or p.get("thumbnail_src") or p.get("image_url") or thumb_hd,
+                        "caption":        caption,
+                        "date":           date_str,
+                        "is_video":       is_reel,
+                        "media_type":     media_type,
+                        "video_url":      video_url,
+                        "post_url":       post_url,
+                        "shortcode":      shortcode,
+                        "carousel_imgs":  carousel_imgs,
+                        "carousel_imgs_hd": carousel_imgs_hd,
+                        "_raw": {
+                            k: v for k, v in p.items()
+                            if k not in ("carousel_media", "video_versions", "image_versions2")
+                        },
+                        "_raw_image_versions2": {
+                            "candidates": [
+                                {"width": c.get("width"), "height": c.get("height"), "url": c.get("url", "")[:80] + "..."}
+                                for c in (p.get("image_versions2") or {}).get("candidates", [])
+                            ]
+                        },
+                        "_raw_display_resources": p.get("display_resources", []),
+                    })
+                except (TypeError, ValueError, AttributeError, KeyError, IndexError) as exc:
+                    tentativas_feed.append(f"{rota} item inválido ({type(exc).__name__})")
                     continue
+            if posts_data:
+                break
+
+        print(
+            f"[REDES-FEED] perfil={handle_limpo!r} id_numerico={bool(pk)} "
+            f"posts={len(posts_data)} fontes={'; '.join(tentativas_feed)}",
+            flush=True,
+        )
+        erro_feed = None if posts_data else (
+            "A RapidAPI retornou o perfil, mas o feed não entregou publicações utilizáveis. "
+            + ("Identificador numérico ausente. " if not pk else "")
+            + "; ".join(tentativas_feed) + "."
+        )
 
         if total_posts == 0 and posts_data:
             total_posts = len(posts_data)
@@ -23156,6 +23200,7 @@ def _coletar_rapidapi_sem_cache(handle: str) -> dict:
             "eng_medio":    round(eng_medio, 1),
             "eng_pct":      eng_pct,
             "posts":        posts_data,
+            "erro_feed":    erro_feed,
             "fonte":        "rapidapi",
             "erro":         None,
             "profile_pic":  profile_pic,

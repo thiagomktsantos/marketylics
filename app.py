@@ -26396,6 +26396,7 @@ function setHeightGeral(isOpen) {{
             )
             d["ads_block_html"] = ads_block_html
 
+        resumo_executivo_html = ""
         if empresas_cards_data:
             _d0 = empresas_cards_data[0]
             _is_minha_d0 = _d0["badge_lbl"] == "Minha Empresa"
@@ -27048,7 +27049,7 @@ html,body {{ background:transparent; font-family:'DM Sans',sans-serif; overflow:
 @media (max-width:1450px) {{
     .executive-grid {{ grid-template-columns:minmax(185px,.9fr) minmax(235px,1fr) minmax(250px,1.15fr); gap:12px; }}
 }}
-@media (max-width:1080px) {{
+@media (max-width:1050px) {{
     .executive-layout {{ flex-direction:column; }}
     .executive-side {{ width:100% !important; min-height:210px !important; }}
 }}
@@ -27240,43 +27241,19 @@ function oportIrPagina(n) {{
     }});
 }})();
 </script>
-<script>
-(function() {{
-    var bloco = document.querySelector('.executive-layout');
-    if (!bloco) return;
-
-    function ajustarAlturaResumo() {{
-        var altura = Math.ceil(bloco.getBoundingClientRect().bottom + 16);
-        var iframes = window.parent.document.querySelectorAll('iframe');
-        for (var i = 0; i < iframes.length; i++) {{
-            if (iframes[i].contentWindow === window) {{
-                var alturaCss = altura + 'px';
-                if (iframes[i].style.height !== alturaCss) iframes[i].style.height = alturaCss;
-                break;
-            }}
-        }}
-    }}
-
-    window.addEventListener('load', ajustarAlturaResumo);
-    window.addEventListener('resize', ajustarAlturaResumo);
-    if (window.ResizeObserver) new ResizeObserver(ajustarAlturaResumo).observe(bloco);
-    requestAnimationFrame(ajustarAlturaResumo);
-}})();
-</script>
 </body></html>
 """
-                components.html(resumo_executivo_html, height=380, scrolling=False)
 
         empresas_cards_json = _json.dumps(empresas_cards_data, ensure_ascii=False)
 
-        components.html(f"""
+        cartoes_dashboard_html = f"""
 <!DOCTYPE html><html>
 <head>
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
 <style>
 * {{ margin:0; padding:0; box-sizing:border-box; }}
 html, body {{ background:transparent; font-family:'DM Sans',sans-serif; overflow:hidden; }}
-body {{ padding-top:16px; padding-bottom:8px; }}
+#cards {{ padding-top:16px; padding-bottom:8px; }}
 {tooltip_css}
 .empresa-card {{
     overflow:hidden; margin-top: 0px; padding: 0 12px;
@@ -27720,6 +27697,9 @@ function syncH() {{
             break;
         }}
     }}
+    window.parent.postMessage({{
+        isStreamlitMessage: true, type: 'streamlit:setFrameHeight', height: altura
+    }}, '*');
 }}
 // Tooltips flutuantes: aqui tem DOIS níveis de corte — o iframe em si, e
 // cada '.empresa-card' tem 'overflow:hidden' próprio (pra arredondar as
@@ -27761,7 +27741,7 @@ function syncH() {{
         }}
         return null;
     }}
-    document.addEventListener('mouseover', function(ev) {{
+    document.getElementById('cards').addEventListener('mouseover', function(ev) {{
         var wrap = ev.target.closest('.score-tooltip-wrap, .oport-wrap');
         if (!wrap || wrap._tipAberto) return;
         var tipEl = wrap.querySelector('.tip, .oport-tip');
@@ -27792,7 +27772,7 @@ function syncH() {{
         }}
         ft.style.display = 'block';
     }});
-    document.addEventListener('mouseout', function(ev) {{
+    document.getElementById('cards').addEventListener('mouseout', function(ev) {{
         var wrap = ev.target.closest('.score-tooltip-wrap, .oport-wrap');
         if (!wrap) return;
         if (wrap.contains(ev.relatedTarget)) return;  // saiu só pra um filho, não fecha
@@ -27801,12 +27781,28 @@ function syncH() {{
     }});
 }})();
 buildCards();
-if (window.ResizeObserver) new ResizeObserver(syncH).observe(document.getElementById('cards'));
+if (window.ResizeObserver) {{
+    var observadorAltura = new ResizeObserver(syncH);
+    observadorAltura.observe(document.getElementById('cards'));
+    var resumo = document.querySelector('.executive-layout');
+    if (resumo) observadorAltura.observe(resumo);
+}}
 window.addEventListener('load', syncH);
 window.addEventListener('resize', syncH);
 </script>
 </body></html>
-""", height=620, scrolling=False)
+"""
+        if resumo_executivo_html:
+            _resumo_head, _resumo_body = resumo_executivo_html.split("<body>", 1)
+            _cartoes_head, _cartoes_body = cartoes_dashboard_html.split("<body>", 1)
+            _estilos_cartoes = _cartoes_head.split("<style>", 1)[1].split("</style>", 1)[0]
+            cartoes_dashboard_html = (
+                _resumo_head.replace("</head>", f"<style>{_estilos_cartoes}</style></head>")
+                + "<body>"
+                + _resumo_body.split("</body>", 1)[0]
+                + _cartoes_body
+            )
+        components.html(cartoes_dashboard_html, height=720, scrolling=True)
 
     else:
         st.markdown(

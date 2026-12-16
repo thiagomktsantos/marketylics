@@ -24,6 +24,53 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from supabase import create_client, Client
 import httpx
 
+# ---- Relatório em PDF: a mesma análise da plataforma, formatada ----
+# O PDF reproduz integralmente o texto exibido/exportado em cada tela
+# (mesma fonte do antigo download .txt), só com apresentação de documento
+# espelhando os cards de seção e o bloco de empresas da plataforma.
+@st.cache_data(show_spinner=False)
+def _pdf_relatorio_base64(titulo, subtitulo, texto, empresas_json=""):
+    """PDF da análise em base64; string vazia se não der para gerar."""
+    try:
+        import base64 as _base64_pdf
+        from relatorio_pdf import gerar_pdf_relatorio
+        empresas = json.loads(empresas_json) if empresas_json else None
+        pdf = gerar_pdf_relatorio(titulo, texto, subtitulo=subtitulo,
+                                  empresas=empresas)
+        return _base64_pdf.b64encode(pdf).decode("ascii") if pdf else ""
+    except Exception:
+        return ""
+
+
+def _empresas_relatorio_pdf(registro):
+    """[(nome, papel)] como no bloco "Empresas analisadas" da tela."""
+    try:
+        minha_empresa = _minha_empresa_analises()
+        return [
+            (nome, "Minha empresa" if _papel_empresa_analise(nome, minha_empresa)
+             else ("Concorrente" if minha_empresa.get("nome") else ""))
+            for nome in _empresas_no_relatorio(registro or {}, minha_empresa)
+        ]
+    except Exception:
+        return []
+
+
+def _pdfs_relatorios_json(raw_dict, subtitulo, titulos, dumps, registros=None):
+    """JSON idx -> PDF em base64, a partir dos mesmos textos do .txt."""
+    pdfs = {}
+    for idx, texto in (raw_dict or {}).items():
+        titulo = (titulos or {}).get(idx) or subtitulo
+        empresas = []
+        if registros is not None:
+            try:
+                empresas = _empresas_relatorio_pdf(registros[int(idx)])
+            except Exception:
+                empresas = []
+        pdfs[idx] = _pdf_relatorio_base64(
+            titulo, subtitulo, texto or "",
+            json.dumps(empresas, ensure_ascii=False) if empresas else "")
+    return dumps(pdfs)
+
 # A interface não usa avisos flutuantes. Mantemos as chamadas existentes para
 # não alterar os fluxos das ações, mas elas não criam componentes visuais.
 def _toast_desativado(*args, **kwargs):
@@ -29242,6 +29289,7 @@ html, body {{ background:transparent; font-family:'DM Sans',sans-serif; overflow
         relatorios_sites_json     = _json_sites.dumps(relatorios_sites_html, ensure_ascii=False)
         relatorios_sites_raw      = {str(i): _ocultar_abertura_especialista(a.get("relatorio")) for i, a in enumerate(analises)}
         relatorios_sites_raw_json = _json_sites.dumps(relatorios_sites_raw, ensure_ascii=False)
+        relatorios_sites_pdf_json = _pdfs_relatorios_json(relatorios_sites_raw, "Confronto de Sites", {str(i): _titulo_relatorio_analise(a, "Confronto de Sites", _minha_empresa_analises()) for i, a in enumerate(analises)}, _json_sites.dumps, analises)
 
         if lista_sites_ativa:
             lista_sites_rev = list(reversed(lista_sites_ativa))
@@ -29303,7 +29351,7 @@ html, body {{ background:transparent; font-family:'DM Sans',sans-serif; overflow
                     <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
                     <polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
                 </svg>
-                Baixar .txt
+                Baixar relatório em PDF
             </button>
             <button class="btn-del" data-idx="{idx_real}">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
@@ -29592,6 +29640,7 @@ html, body {{ background:transparent; font-family:'DM Sans',sans-serif; overflow
         <script>
         var RELS     = {relatorios_sites_json};
         var RELS_RAW = {relatorios_sites_raw_json};
+        var RELS_PDF = {relatorios_sites_pdf_json};
 
         function syncH() {{
             var h = Math.max(document.body.scrollHeight, document.documentElement.scrollHeight);
@@ -29832,9 +29881,18 @@ html, body {{ background:transparent; font-family:'DM Sans',sans-serif; overflow
             if (dl) {{
                 e.stopPropagation();
                 var raw = RELS_RAW[String(dl.dataset.idx)] || '';
+                var pdfB64 = (typeof RELS_PDF !== 'undefined' && RELS_PDF[String(dl.dataset.idx)]) || '';
                 var a = document.createElement('a');
-                a.href = URL.createObjectURL(new Blob([raw], {{type:'text/plain'}}));
-                a.download = dl.dataset.filename + '.txt';
+                if (pdfB64) {{
+                    var bin = atob(pdfB64);
+                    var bytes = new Uint8Array(bin.length);
+                    for (var k = 0; k < bin.length; k++) bytes[k] = bin.charCodeAt(k);
+                    a.href = URL.createObjectURL(new Blob([bytes], {{type:'application/pdf'}}));
+                    a.download = dl.dataset.filename + '.pdf';
+                }} else {{
+                    a.href = URL.createObjectURL(new Blob([raw], {{type:'text/plain'}}));
+                    a.download = dl.dataset.filename + '.txt';
+                }}
                 a.click();
                 return;
             }}
@@ -35842,6 +35900,7 @@ setTimeout(syncHeightTabs, 800);
         relatorios_ads_json = _json_analises.dumps(relatorios_ads, ensure_ascii=False)
         relatorios_raw_ads  = {str(i): _texto_exportavel_analise_ads(a) for i, a in enumerate(analises_ads)}
         relatorios_raw_json = _json_analises.dumps(relatorios_raw_ads, ensure_ascii=False)
+        relatorios_pdf_json = _pdfs_relatorios_json(relatorios_raw_ads, "Meta Ads", {str(i): _titulo_relatorio_analise(a, "Meta Ads", _minha_empresa_analises()) for i, a in enumerate(analises_ads)}, _json_analises.dumps, analises_ads)
  
         if lista_ads_ativa:
             lista_rev_ads      = list(reversed(lista_ads_ativa))
@@ -35905,7 +35964,7 @@ setTimeout(syncHeightTabs, 800);
                     <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
                     <polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
                 </svg>
-                Baixar .txt
+                Baixar relatório em PDF
             </button>
             <button class="btn-del" data-idx="{idx_real}">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
@@ -36305,6 +36364,7 @@ body { padding-bottom:8px; }
 <script>
 var RELS     = {relatorios_ads_json};
 var RELS_RAW = {relatorios_raw_json};
+var RELS_PDF = {relatorios_pdf_json};
 var ACTIVE_TYPE = { _json_analises.dumps(subtab_ads_ativa, ensure_ascii=False) };
 
 function reportIcon(name) {{
@@ -36924,9 +36984,18 @@ document.addEventListener('click', function(e) {{
     if (dl) {{
         e.stopPropagation();
         var raw = RELS_RAW[String(dl.dataset.idx)] || '';
+        var pdfB64 = (typeof RELS_PDF !== 'undefined' && RELS_PDF[String(dl.dataset.idx)]) || '';
         var a = document.createElement('a');
-        a.href = URL.createObjectURL(new Blob([raw], {{type:'text/plain'}}));
-        a.download = dl.dataset.filename + '.txt';
+        if (pdfB64) {{
+            var bin = atob(pdfB64);
+            var bytes = new Uint8Array(bin.length);
+            for (var k = 0; k < bin.length; k++) bytes[k] = bin.charCodeAt(k);
+            a.href = URL.createObjectURL(new Blob([bytes], {{type:'application/pdf'}}));
+            a.download = dl.dataset.filename + '.pdf';
+        }} else {{
+            a.href = URL.createObjectURL(new Blob([raw], {{type:'text/plain'}}));
+            a.download = dl.dataset.filename + '.txt';
+        }}
         a.click();
         return;
     }}
@@ -43868,6 +43937,7 @@ setTimeout(syncHeightTabs, 800);
         relatorios_gads_json = _json_analises.dumps(relatorios_ads, ensure_ascii=False)
         relatorios_raw_ads  = {str(i): _texto_exportavel_analise_ads(a) for i, a in enumerate(analises_ads)}
         relatorios_raw_json = _json_analises.dumps(relatorios_raw_ads, ensure_ascii=False)
+        relatorios_pdf_json = _pdfs_relatorios_json(relatorios_raw_ads, "Google Ads", {str(i): _titulo_relatorio_analise(a, "Google Ads", _minha_empresa_analises()) for i, a in enumerate(analises_ads)}, _json_analises.dumps, analises_ads)
  
         if lista_gads_ativa:
             import re as _re_titulo_gads
@@ -43929,7 +43999,7 @@ setTimeout(syncHeightTabs, 800);
                     <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
                     <polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
                 </svg>
-                Baixar .txt
+                Baixar relatório em PDF
             </button>
             <button class="btn-del" data-idx="{idx_real}">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
@@ -44271,6 +44341,7 @@ body { padding-bottom:8px; }
 
 var RELS     = {relatorios_gads_json};
 var RELS_RAW = {relatorios_raw_json};
+var RELS_PDF = {relatorios_pdf_json};
 var ACTIVE_TYPE = { _json_analises.dumps(subtab_gads_ativa, ensure_ascii=False) };
 
 function reportIcon(name) {{
@@ -44847,9 +44918,18 @@ document.addEventListener('click', function(e) {{
     if (dl) {{
         e.stopPropagation();
         var raw = RELS_RAW[String(dl.dataset.idx)] || '';
+        var pdfB64 = (typeof RELS_PDF !== 'undefined' && RELS_PDF[String(dl.dataset.idx)]) || '';
         var a = document.createElement('a');
-        a.href = URL.createObjectURL(new Blob([raw], {{type:'text/plain'}}));
-        a.download = dl.dataset.filename + '.txt';
+        if (pdfB64) {{
+            var bin = atob(pdfB64);
+            var bytes = new Uint8Array(bin.length);
+            for (var k = 0; k < bin.length; k++) bytes[k] = bin.charCodeAt(k);
+            a.href = URL.createObjectURL(new Blob([bytes], {{type:'application/pdf'}}));
+            a.download = dl.dataset.filename + '.pdf';
+        }} else {{
+            a.href = URL.createObjectURL(new Blob([raw], {{type:'text/plain'}}));
+            a.download = dl.dataset.filename + '.txt';
+        }}
         a.click();
         return;
     }}
@@ -45516,6 +45596,7 @@ setHeight(false);
         relatorios_ins_json = _json_ins.dumps(relatorios_ins, ensure_ascii=False)
         relatorios_raw_ins = {str(i): _ocultar_abertura_especialista(a.get("relatorio")) for i, a in enumerate(historico)}
         relatorios_raw_ins_json = _json_ins.dumps(relatorios_raw_ins, ensure_ascii=False)
+        relatorios_pdf_ins_json = _pdfs_relatorios_json(relatorios_raw_ins, "Oportunidades", {str(i): _titulo_relatorio_analise(a, "Oportunidades", _minha_empresa_analises()) for i, a in enumerate(historico)}, _json_ins.dumps, historico)
 
         cards_ins_html = ""
         first_item = historico_rev[0] if historico_rev else None
@@ -45575,7 +45656,7 @@ setHeight(false);
                     <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
                     <polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
                 </svg>
-                Baixar .txt
+                Baixar relatório em PDF
             </button>
             <button class="btn-del" data-idx="{idx_real}">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
@@ -45659,6 +45740,7 @@ body { padding-bottom:8px; }
 <script>
 var RELS     = {relatorios_ins_json};
 var RELS_RAW = {relatorios_raw_ins_json};
+var RELS_PDF = {relatorios_pdf_ins_json};
 
 function syncH() {{
     var h = Math.max(document.body.scrollHeight, document.documentElement.scrollHeight);
@@ -45928,9 +46010,18 @@ document.addEventListener('click', function(e) {{
     if (dl) {{
         e.stopPropagation();
         var raw = RELS_RAW[String(dl.dataset.idx)] || '';
+        var pdfB64 = (typeof RELS_PDF !== 'undefined' && RELS_PDF[String(dl.dataset.idx)]) || '';
         var a = document.createElement('a');
-        a.href = URL.createObjectURL(new Blob([raw], {{type:'text/plain'}}));
-        a.download = dl.dataset.filename + '.txt';
+        if (pdfB64) {{
+            var bin = atob(pdfB64);
+            var bytes = new Uint8Array(bin.length);
+            for (var k = 0; k < bin.length; k++) bytes[k] = bin.charCodeAt(k);
+            a.href = URL.createObjectURL(new Blob([bytes], {{type:'application/pdf'}}));
+            a.download = dl.dataset.filename + '.pdf';
+        }} else {{
+            a.href = URL.createObjectURL(new Blob([raw], {{type:'text/plain'}}));
+            a.download = dl.dataset.filename + '.txt';
+        }}
         a.click();
         return;
     }}
@@ -49554,6 +49645,7 @@ setTimeout(syncHeightTabs, 800);
         relatorios_redes_json = _json_redes.dumps(relatorios_redes, ensure_ascii=False)
         relatorios_raw        = {str(i): _ocultar_abertura_especialista(a.get("relatorio"))                     for i, a in enumerate(analises_redes)}
         relatorios_raw_json   = _json_redes.dumps(relatorios_raw, ensure_ascii=False)
+        relatorios_pdf_json   = _pdfs_relatorios_json(relatorios_raw, "Redes Sociais", {str(i): _titulo_relatorio_analise(a, "Redes Sociais", _minha_empresa_analises()) for i, a in enumerate(analises_redes)}, _json_redes.dumps, analises_redes)
 
         if lista_ativa:
             lista_rev      = list(reversed(lista_ativa))
@@ -49615,7 +49707,7 @@ setTimeout(syncHeightTabs, 800);
                     <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
                     <polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
                 </svg>
-                Baixar .txt
+                Baixar relatório em PDF
             </button>
             <button class="btn-del" data-idx="{idx_real}">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
@@ -49699,6 +49791,7 @@ body { padding-bottom:8px; }
 <script>
 var RELS     = {relatorios_redes_json};
 var RELS_RAW = {relatorios_raw_json};
+var RELS_PDF = {relatorios_pdf_json};
 
 function syncH() {{
     var h = Math.max(document.body.scrollHeight, document.documentElement.scrollHeight);
@@ -49969,9 +50062,18 @@ document.addEventListener('click', function(e) {{
     if (dl) {{
         e.stopPropagation();
         var raw = RELS_RAW[String(dl.dataset.idx)] || '';
+        var pdfB64 = (typeof RELS_PDF !== 'undefined' && RELS_PDF[String(dl.dataset.idx)]) || '';
         var a = document.createElement('a');
-        a.href = URL.createObjectURL(new Blob([raw], {{type:'text/plain'}}));
-        a.download = dl.dataset.filename + '.txt';
+        if (pdfB64) {{
+            var bin = atob(pdfB64);
+            var bytes = new Uint8Array(bin.length);
+            for (var k = 0; k < bin.length; k++) bytes[k] = bin.charCodeAt(k);
+            a.href = URL.createObjectURL(new Blob([bytes], {{type:'application/pdf'}}));
+            a.download = dl.dataset.filename + '.pdf';
+        }} else {{
+            a.href = URL.createObjectURL(new Blob([raw], {{type:'text/plain'}}));
+            a.download = dl.dataset.filename + '.txt';
+        }}
         a.click();
         return;
     }}

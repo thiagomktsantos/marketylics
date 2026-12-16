@@ -16,3 +16,4 @@ faster-whisper
 opencv-python-headless
 easyocr
 yt-dlp
+reportlab

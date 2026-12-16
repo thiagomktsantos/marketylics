@@ -24,6 +24,9 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from supabase import create_client, Client
 import httpx
 
+# Regras puras dos planos (limites/cotas) — módulo testável isolado.
+import planos as _planos
+
 # ---- Relatório em PDF: a mesma análise da plataforma, formatada ----
 # O PDF reproduz integralmente o texto exibido/exportado em cada tela
 # (mesma fonte do antigo download .txt), só com apresentação de documento
@@ -2574,19 +2577,10 @@ def whisper_model_ou_none():
     return get_whisper_model()
 
 
-PLANOS_QUOTA_MIDIAS = {
-    "free":    0,     # não baixa mídia — mantém o link original do Facebook (pode expirar)
-    "starter": 50,    # até 50 ANÚNCIOS com mídia baixada/armazenada por mês
-    "pro":     500,   # até 500 ANÚNCIOS com mídia baixada/armazenada por mês
-    "agencia": None,  # ilimitado
-}
-
-PLANOS_QUOTA_CONCORRENTES = {
-    "free":    1,
-    "starter": 5,
-    "pro":     20,
-    "agencia": None,  # ilimitado
-}
+# Limites por plano (fonte única em planos.py; nomes antigos mantidos
+# como aliases para o restante do app não mudar).
+PLANOS_QUOTA_MIDIAS = _planos.QUOTA_MIDIAS
+PLANOS_QUOTA_CONCORRENTES = _planos.QUOTA_CONCORRENTES
 
 MAX_TENTATIVAS_MIDIA = 5
 
@@ -2717,10 +2711,123 @@ def _formatar_tempo_restante(quando, agora=None) -> str:
         return f"{horas}h {minutos}min" if minutos else f"{horas}h"
     return f"{minutos}min"
 
-def obter_plano_usuario() -> str:
-    return st.session_state.get("plano_usuario", "pro")
+# ---------------------------------------------------------------------
+# Plano real do usuário (tabela perfis_usuario no Supabase) e admin.
+# Migração: supabase/migrations/20261216_planos_admin.sql (rodada à mão
+# pelo Thiago no SQL Editor). Se a tabela ainda não existir, tudo cai
+# graciosamente para o comportamento anterior (plano "pro", sem admin
+# de dados) e o app não quebra — só o admin vê o aviso na página
+# Administração.
+# ---------------------------------------------------------------------
+_PLANOS_POR_USUARIO = {}
+_PLANOS_POR_USUARIO_LOCK = threading.Lock()
 
-def _contar_midias_do_mes(user_id: str) -> int:
+
+def _secret_texto(nome):
+    try:
+        return st.secrets.get(nome)
+    except Exception:
+        return None
+
+
+def _plano_padrao_novos_usuarios() -> str:
+    """Plano de quem entra agora. "pro" durante o teste; no lançamento,
+    definir o secret PLANO_PADRAO_NOVOS_USUARIOS = "free" (e a mesma
+    troca na página Administração, que grava em config_sistema)."""
+    return _planos.normalizar_plano(
+        _secret_texto("PLANO_PADRAO_NOVOS_USUARIOS"),
+        padrao=_planos.PLANO_PADRAO_TESTE,
+    )
+
+
+def _email_eh_admin_bootstrap(email) -> bool:
+    """ADMIN_EMAILS (secret) libera o acesso à página Administração.
+    Quem autoriza ler/alterar os planos de todos é o is_admin no banco
+    (RLS) — o secret sozinho não dá acesso aos dados."""
+    return _planos.eh_admin_email(email, _secret_texto("ADMIN_EMAILS"))
+
+
+def _registrar_plano_usuario(user_id, plano):
+    if user_id:
+        with _PLANOS_POR_USUARIO_LOCK:
+            _PLANOS_POR_USUARIO[str(user_id)] = _planos.normalizar_plano(plano)
+
+
+def obter_plano_usuario(user_id=None) -> str:
+    """Plano vigente. Na thread principal vem da sessão; em background
+    (sem session_state confiável) vem do registro preenchido no login,
+    chaveado pelo user_id explícito de quem chama."""
+    if user_id:
+        with _PLANOS_POR_USUARIO_LOCK:
+            plano = _PLANOS_POR_USUARIO.get(str(user_id))
+        if plano:
+            return plano
+    try:
+        return _planos.normalizar_plano(
+            st.session_state.get("plano_usuario"), padrao="pro"
+        )
+    except Exception:
+        return "pro"
+
+
+def usuario_eh_admin() -> bool:
+    try:
+        return bool(st.session_state.get("is_admin"))
+    except Exception:
+        return False
+
+
+def carregar_perfil_usuario(user, *, forcar=False):
+    """Garante a linha em perfis_usuario e carrega plano/is_admin para
+    a sessão. Idempotente e sem sobrescrever plano/is_admin existentes
+    (insert com ignore_duplicates; o trigger no banco força o padrão
+    para usuário novo). Falha (ex.: migração não rodada) não quebra o
+    app: mantém o comportamento anterior (plano "pro")."""
+    if not user:
+        return
+    user_id = str(getattr(user, "id", "") or "")
+    email = getattr(user, "email", "") or ""
+    if not user_id:
+        return
+    if not forcar and st.session_state.get("_perfil_carregado_para") == user_id:
+        return
+    st.session_state["_perfil_carregado_para"] = user_id
+    admin_bootstrap = _email_eh_admin_bootstrap(email)
+    try:
+        supabase.table("perfis_usuario").upsert(
+            {"user_id": user_id, "email": email},
+            on_conflict="user_id",
+            ignore_duplicates=True,
+        ).execute()
+        res = (
+            supabase.table("perfis_usuario")
+            .select("user_id,email,plano,is_admin,criado_em,atualizado_em")
+            .eq("user_id", user_id)
+            .limit(1)
+            .execute()
+        )
+        perfil = (res.data or [{}])[0]
+        if not perfil:
+            raise RuntimeError("perfil não encontrado após garantir a linha")
+        plano = _planos.normalizar_plano(perfil.get("plano"))
+        st.session_state.plano_usuario = plano
+        st.session_state.is_admin = bool(perfil.get("is_admin")) or admin_bootstrap
+        st.session_state["_perfil_db_admin"] = bool(perfil.get("is_admin"))
+        st.session_state["_perfil_disponivel"] = True
+        st.session_state.pop("_perfil_erro", None)
+        _registrar_plano_usuario(user_id, plano)
+    except Exception as exc:
+        # Migração ainda não rodada ou banco indisponível: fallback
+        # gracioso para o comportamento anterior, sem quebrar o app.
+        print(f"[PLANOS] perfil indisponível ({type(exc).__name__}): {exc}", flush=True)
+        st.session_state.plano_usuario = "pro"
+        st.session_state.is_admin = admin_bootstrap
+        st.session_state["_perfil_db_admin"] = False
+        st.session_state["_perfil_disponivel"] = False
+        st.session_state["_perfil_erro"] = f"{type(exc).__name__}: {exc}"
+        _registrar_plano_usuario(user_id, "pro")
+
+def _contar_midias_do_mes(user_id: str):
     """Conta quantos ANÚNCIOS distintos (ad_id) já tiveram pelo menos uma
     mídia baixada/persistida neste mês — é essa contagem que decide a cota
     do plano (ver PLANOS_QUOTA_MIDIAS e pode_baixar_midia). Conta por
@@ -2744,7 +2851,10 @@ def _contar_midias_do_mes(user_id: str) -> int:
         )
         return len({row["ad_id"] for row in (res.data or []) if row.get("ad_id")})
     except Exception:
-        return 0
+        # None = "não sei a contagem". pode_baixar_midia trata isso como
+        # bloqueio para plano com limite (fail closed), em vez de liberar
+        # download sem controle de cota como antes.
+        return None
 
 def _contar_midias_do_mes_por_empresa(user_id: str) -> dict:
     """Quebra a mesma contagem de _contar_midias_do_mes (ANÚNCIOS distintos
@@ -2781,12 +2891,12 @@ def _contar_midias_do_mes_por_empresa(user_id: str) -> dict:
         return resultado
 
 def pode_baixar_midia(user_id: str) -> bool:
-    limite = PLANOS_QUOTA_MIDIAS.get(obter_plano_usuario(), 0)
-    if limite is None:
+    plano = obter_plano_usuario(user_id)
+    if _planos.QUOTA_MIDIAS[plano] is None:
         return True
-    if limite == 0:
+    if _planos.QUOTA_MIDIAS[plano] == 0:
         return False
-    return _contar_midias_do_mes(user_id) < limite
+    return _planos.pode_baixar_midia(plano, _contar_midias_do_mes(user_id))
 
 def _slug_empresa(nome: str) -> str:
     nome = remover_acentos((nome or "").strip().lower())
@@ -14142,18 +14252,8 @@ def _formatar_detalhes_atividade(atividade: dict):
 
 
 
-PLANOS_COOLDOWN_SEGUNDOS = {
-    "free":    300,   # 5 min entre cliques na mesma ação
-    "starter": 120,   # 2 min
-    "pro":     30,    # 30 s
-    "agencia": 0,     # sem cooldown
-}
-
-PLANOS_COTA_MENSAL = {
-    "coleta_ads":   {"free": 5,  "starter": 30, "pro": 150, "agencia": None},
-    "coleta_redes": {"free": 5,  "starter": 30, "pro": 150, "agencia": None},
-    "analise_ia":   {"free": 5,  "starter": 40, "pro": 200, "agencia": None},
-}
+PLANOS_COOLDOWN_SEGUNDOS = _planos.COOLDOWN_SEGUNDOS
+PLANOS_COTA_MENSAL = _planos.COTA_MENSAL
 
 def _ultima_execucao_acao(user_id: str, tipo_acao: str):
     try:
@@ -14212,7 +14312,7 @@ def verificar_pode_executar_acao(user_id: str, tipo_acao: str):
     uma coleta/análise rodar. Devolve (permitido: bool, motivo: str)."""
     if not user_id:
         return True, ""
-    plano = obter_plano_usuario()
+    plano = obter_plano_usuario(user_id)
 
     cooldown_seg = PLANOS_COOLDOWN_SEGUNDOS.get(plano, 300)
     if cooldown_seg > 0:
@@ -21248,12 +21348,17 @@ if (
         st.session_state.user.id
     )
 
+# Plano/admin reais na sessão antes de montar menu e páginas. Cobre
+# login, sessão restaurada por cookie e cadastro com sessão imediata.
+if st.session_state.get("user"):
+    carregar_perfil_usuario(st.session_state.user)
+
 with st.sidebar:
 
     logo_white_b64 = get_logo_white_base64()
     logo_white_src = f"data:image/png;base64,{logo_white_b64}" if logo_white_b64 else ""
 
-    paginas = ["home", "cad", "geral", "redes", "sites", "ads", "google_ads", "insights", "sair", "notificacoes", "perfil_menu", "perfil"]
+    paginas = ["home", "cad", "geral", "redes", "sites", "ads", "google_ads", "insights", "sair", "notificacoes", "perfil_menu", "perfil", "admin_planos"]
     for p in paginas:
         if st.button(p, key=f"_hidden_{p}"):
             if p == "sair":
@@ -21324,6 +21429,21 @@ with st.sidebar:
     _PLANO_LABELS = {"free": "FREE", "starter": "STARTER", "pro": "PRO", "agencia": "BUS"}
     _plano_label = _PLANO_LABELS.get(_plano_atual, _plano_atual.upper())
     _plano_css = _plano_atual if _plano_atual in ("free", "starter", "pro", "agencia") else "free"
+
+    _menu_admin_html = ""
+    if usuario_eh_admin():
+        _classe_admin = "active" if pagina_atual == "admin_planos" else ""
+        _menu_admin_html = (
+            '<div class="sec"><span class="sec-dot"></span>'
+            '<span class="sec-label">Administração</span>'
+            '<span class="sec-line"></span></div>'
+            '<div class="nav-list">'
+            f'<a class="nav-item {_classe_admin}" onclick="nav(\'admin_planos\')">'
+            '<span class="nav-icon"><i class="fa-solid fa-user-shield"></i></span>'
+            '<span class="nav-label">Planos dos usuários</span>'
+            '<span class="nav-arrow"><i class="fa-solid fa-chevron-right"></i></span>'
+            "</a></div>"
+        )
 
     menu_html = f"""
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
@@ -21536,6 +21656,7 @@ body {{
         <span class="nav-arrow"><i class="fa-solid fa-chevron-right"></i></span>
     </a>
 </div>
+{_menu_admin_html}
 <div class="footer">
     <div class="footer-email">
         <div class="footer-perfil" onclick="nav('perfil_menu')">
@@ -21582,7 +21703,7 @@ setInterval(function() {{
 </script>
 """
 
-    components.html(menu_html, height=620, scrolling=False)
+    components.html(menu_html, height=700 if usuario_eh_admin() else 620, scrolling=False)
 
     if st.session_state.get("mostrar_perfil_menu"):
         with st.container(border=True):
@@ -24069,7 +24190,19 @@ function triggerAdicionar() {
 """, height=46, scrolling=False)
 
     st.markdown("<hr style='border:none;border-top:1px solid #e5e7eb;margin:4px 0 24px 0'/>", unsafe_allow_html=True)
- 
+
+    _limite_conc_cad = _planos.limite_concorrentes(obter_plano_usuario())
+    _qtd_conc_cad = len(st.session_state.dados["concorrentes"])
+    if _limite_conc_cad is not None:
+        st.caption(
+            f"Plano {_planos.PLANO_LABELS[obter_plano_usuario()]}: "
+            f"{_qtd_conc_cad} de {_limite_conc_cad} concorrentes cadastrados."
+            + (" Você já está acima do limite do plano atual — os concorrentes "
+               "existentes continuam funcionando, mas novos cadastros ficam "
+               "bloqueados até fazer upgrade ou remover algum."
+               if _qtd_conc_cad > _limite_conc_cad else "")
+        )
+
     if st.session_state.mostrar_form_concorrente or st.session_state.editando_concorrente is not None:
         concorrente_edit = None
         if st.session_state.editando_concorrente is not None:
@@ -24122,7 +24255,17 @@ function triggerAdicionar() {
                     "ads_id":       existing_ads_id,
                     "ads_page_pic": existing_page_pic,
                 }
-                if st.session_state.editando_concorrente is not None:
+                _editando_conc = st.session_state.editando_concorrente is not None
+                _pode_conc, _motivo_conc = (True, "") if _editando_conc else _planos.pode_adicionar_concorrente(
+                    obter_plano_usuario(),
+                    len(st.session_state.dados["concorrentes"]),
+                )
+                if not _pode_conc:
+                    # Cota do plano: bloqueia só o cadastro NOVO. Quem já
+                    # está acima do limite mantém os concorrentes atuais.
+                    st.error(_motivo_conc)
+                    st.stop()
+                if _editando_conc:
                     st.session_state.dados["concorrentes"][st.session_state.editando_concorrente] = dados_novos
                 else:
                     st.session_state.dados["concorrentes"].append(dados_novos)
@@ -50328,9 +50471,10 @@ html, body { background: transparent; overflow: hidden; }
 
         _user_id_uso = st.session_state.user.id if st.session_state.get("user") else None
 
-        _midias_usadas = _contar_midias_do_mes(_user_id_uso) if _user_id_uso else 0
+        _midias_usadas_raw = _contar_midias_do_mes(_user_id_uso) if _user_id_uso else 0
+        _midias_usadas = _midias_usadas_raw or 0
         _midias_limite = PLANOS_QUOTA_MIDIAS.get(_plano_atual_perfil, 0)
-        _detalhe_midias = ""
+        _detalhe_midias = "contagem indisponível no momento" if _midias_usadas_raw is None else ""
 
         _concorrentes_lista = (st.session_state.get("dados") or {}).get("concorrentes", [])
         _concorrentes_usados = len(_concorrentes_lista)
@@ -51800,6 +51944,211 @@ html, body { background: transparent; overflow: hidden; }
                         icon="⚠️",
                     )
                 st.rerun()
+
+elif st.session_state.pagina == "admin_planos":
+
+    st.markdown("## Administração — planos dos usuários")
+    st.caption(
+        "Altere o plano e a permissão de administrador de cada usuário. "
+        "A mudança vale no próximo login/refresh do usuário afetado; "
+        "se você alterar o seu próprio plano, vale na hora."
+    )
+
+    if not usuario_eh_admin():
+        st.error("Você não tem acesso a esta página.")
+    elif not st.session_state.get("_perfil_disponivel"):
+        st.warning(
+            "A tabela de perfis ainda não está disponível neste ambiente. "
+            "Para ativar os planos: (1) rode o arquivo "
+            "supabase/migrations/20261216_planos_admin.sql no SQL Editor do "
+            "Supabase; (2) promova seu usuário a admin com o update indicado "
+            "no topo do arquivo; (3) defina o secret ADMIN_EMAILS com o seu "
+            "e-mail de login; (4) recarregue a plataforma. Enquanto isso, "
+            "todo mundo continua no comportamento atual (plano PRO)."
+        )
+        if st.session_state.get("_perfil_erro"):
+            st.caption(f"Detalhe técnico: {st.session_state['_perfil_erro']}")
+        if st.button("Já rodei a migração — tentar de novo", key="_admin_recarregar_perfil"):
+            carregar_perfil_usuario(st.session_state.user, forcar=True)
+            st.rerun()
+    else:
+        if not st.session_state.get("_perfil_db_admin"):
+            st.warning(
+                "Você entrou pelo secret ADMIN_EMAILS, mas seu usuário ainda "
+                "não é admin no banco (is_admin). Sem isso, o banco (RLS) "
+                "não deixa listar nem alterar os planos dos outros. Rode no "
+                "SQL Editor do Supabase o update de promoção indicado no "
+                "topo de supabase/migrations/20261216_planos_admin.sql e "
+                "recarregue a página."
+            )
+
+        # Plano padrão de usuários novos (teste -> lançamento)
+        try:
+            _cfg_res = (
+                supabase.table("config_sistema")
+                .select("valor")
+                .eq("chave", "plano_padrao_novos_usuarios")
+                .limit(1)
+                .execute()
+            )
+            _plano_padrao_atual = _planos.normalizar_plano(
+                ((_cfg_res.data or [{}])[0]).get("valor")
+            )
+        except Exception:
+            _plano_padrao_atual = _plano_padrao_novos_usuarios()
+        _col_cfg1, _col_cfg2 = st.columns([3, 1])
+        with _col_cfg1:
+            _novo_padrao = st.selectbox(
+                "Plano de usuários novos (padrão ao criar conta)",
+                options=list(_planos.PLANOS),
+                index=list(_planos.PLANOS).index(_plano_padrao_atual),
+                format_func=lambda p: _planos.PLANO_LABELS[p],
+                key="_admin_plano_padrao",
+                help="Durante o teste, PRO. No lançamento, troque para FREE "
+                     "(e ajuste também o secret PLANO_PADRAO_NOVOS_USUARIOS).",
+            )
+        with _col_cfg2:
+            st.markdown("<div style='height:28px'></div>", unsafe_allow_html=True)
+            if st.button("Salvar padrão", key="_admin_salvar_padrao"):
+                try:
+                    _cfg_upd = (
+                        supabase.table("config_sistema")
+                        .update({"valor": _novo_padrao})
+                        .eq("chave", "plano_padrao_novos_usuarios")
+                        .execute()
+                    )
+                    if _cfg_upd.data:
+                        st.success(f"Usuários novos agora entram no plano {_planos.PLANO_LABELS[_novo_padrao]}.")
+                    else:
+                        st.error(
+                            "O banco não confirmou a alteração (seu usuário "
+                            "precisa ser admin no banco — is_admin)."
+                        )
+                except Exception as _exc_cfg:
+                    st.error(f"Erro ao salvar o plano padrão: {_exc_cfg}")
+
+        st.divider()
+
+        _busca_admin = st.text_input(
+            "Buscar usuário por e-mail",
+            placeholder="parte do e-mail…",
+            key="_admin_busca_email",
+        ).strip()
+
+        try:
+            _consulta_perfis = (
+                supabase.table("perfis_usuario")
+                .select("user_id,email,plano,is_admin,criado_em,atualizado_em")
+                .order("criado_em", desc=False)
+                .limit(200)
+            )
+            if _busca_admin:
+                _busca_like = _busca_admin.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+                _consulta_perfis = _consulta_perfis.ilike("email", f"%{_busca_like}%")
+            _perfis_admin = _consulta_perfis.execute().data or []
+            _erro_perfis_admin = None
+        except Exception as _exc_perfis:
+            _perfis_admin = []
+            _erro_perfis_admin = _exc_perfis
+
+        if _erro_perfis_admin is not None:
+            st.error(f"Erro ao listar usuários: {_erro_perfis_admin}")
+        elif not _perfis_admin:
+            st.info("Nenhum usuário encontrado para essa busca.")
+        else:
+            _contagem_planos = _planos.resumo_contagem_planos(_perfis_admin)
+            _cols_resumo = st.columns(len(_planos.PLANOS))
+            for _col_resumo, _plano_resumo in zip(_cols_resumo, _planos.PLANOS):
+                with _col_resumo:
+                    st.metric(
+                        _planos.PLANO_LABELS[_plano_resumo],
+                        _contagem_planos[_plano_resumo],
+                    )
+            st.caption("Contagem acima referente aos usuários listados abaixo.")
+            if len(_perfis_admin) >= 200:
+                st.caption("Mostrando os 200 primeiros — refine pela busca de e-mail.")
+
+            st.divider()
+            _meu_id_admin = str(st.session_state.user.id) if st.session_state.get("user") else ""
+            for _perfil_admin in _perfis_admin:
+                _uid_alvo = str(_perfil_admin.get("user_id") or "")
+                _email_alvo = _perfil_admin.get("email") or "(sem e-mail)"
+                _plano_alvo = _planos.normalizar_plano(_perfil_admin.get("plano"))
+                _criado_alvo = str(_perfil_admin.get("criado_em") or "")[:10]
+                _col_email, _col_plano, _col_admin, _col_salvar = st.columns([3.2, 1.6, 1.2, 1.2])
+                with _col_email:
+                    st.markdown(
+                        f"**{_email_alvo}**"
+                        + (" (você)" if _uid_alvo == _meu_id_admin else "")
+                    )
+                    st.caption(f"desde {_criado_alvo}" if _criado_alvo else "")
+                with _col_plano:
+                    _plano_escolhido = st.selectbox(
+                        "Plano",
+                        options=list(_planos.PLANOS),
+                        index=list(_planos.PLANOS).index(_plano_alvo),
+                        format_func=lambda p: _planos.PLANO_LABELS[p],
+                        key=f"_admin_plano_{_uid_alvo}",
+                        label_visibility="collapsed",
+                    )
+                with _col_admin:
+                    _admin_escolhido = st.checkbox(
+                        "Admin",
+                        value=bool(_perfil_admin.get("is_admin")),
+                        key=f"_admin_is_admin_{_uid_alvo}",
+                    )
+                with _col_salvar:
+                    _salvar_alvo = st.button(
+                        "Salvar", key=f"_admin_salvar_{_uid_alvo}", width="stretch"
+                    )
+                if _salvar_alvo:
+                    _removendo_proprio_admin = (
+                        _uid_alvo == _meu_id_admin
+                        and bool(_perfil_admin.get("is_admin"))
+                        and not _admin_escolhido
+                    )
+                    if _removendo_proprio_admin and not st.session_state.get(
+                        f"_admin_confirmar_remover_{_uid_alvo}"
+                    ):
+                        st.session_state[f"_admin_confirmar_remover_{_uid_alvo}"] = True
+                        st.warning(
+                            "Você está removendo o seu próprio acesso de "
+                            "administrador. Clique em Salvar de novo para confirmar."
+                        )
+                    else:
+                        st.session_state.pop(f"_admin_confirmar_remover_{_uid_alvo}", None)
+                        try:
+                            _upd_perfil = (
+                                supabase.table("perfis_usuario")
+                                .update({
+                                    "plano": _plano_escolhido,
+                                    "is_admin": bool(_admin_escolhido),
+                                })
+                                .eq("user_id", _uid_alvo)
+                                .execute()
+                            )
+                            if not _upd_perfil.data:
+                                st.error(
+                                    "O banco não confirmou a alteração. Confira "
+                                    "se o seu usuário é admin no banco (is_admin)."
+                                )
+                            else:
+                                _registrar_plano_usuario(_uid_alvo, _plano_escolhido)
+                                if _uid_alvo == _meu_id_admin:
+                                    st.session_state.plano_usuario = _plano_escolhido
+                                    st.session_state.is_admin = bool(_admin_escolhido) or _email_eh_admin_bootstrap(
+                                        st.session_state.user.email
+                                    )
+                                    st.session_state["_perfil_db_admin"] = bool(_admin_escolhido)
+                                st.success(
+                                    f"{_email_alvo}: plano {_planos.PLANO_LABELS[_plano_escolhido]}"
+                                    + (", admin" if _admin_escolhido else "")
+                                    + " salvo."
+                                )
+                                st.rerun()
+                        except Exception as _exc_upd_perfil:
+                            st.error(f"Erro ao salvar {_email_alvo}: {_exc_upd_perfil}")
+
 
 elif st.session_state.pagina == "notificacoes":
 

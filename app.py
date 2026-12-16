@@ -295,8 +295,21 @@ def _normalizar_ordinais_soltos_ads(html, amostras, empresas, renderizar_id):
     return "".join(segmentos)
 
 
+def _ocultar_abertura_especialista(texto):
+    """Remove apenas o parágrafo introdutório que começa com a apresentação da IA."""
+    return re.sub(
+        r"\A\s*(?:(?:ol[áa]|excelente)[!,.]?\s+)?[*_]*como\s+especialista\b"
+        r"[^\r\n]*(?:\r?\n(?![ \t]*(?:\r?\n|$|#{1,6}\s|[-*+]\s|\d+[.)]\s|\*\*[^*\r\n]+\*\*|---))[^\r\n]*)*"
+        r"(?:\r?\n[ \t]*)*",
+        "",
+        texto or "",
+        count=1,
+        flags=re.IGNORECASE,
+    )
+
+
 def _texto_exportavel_analise_ads(registro):
-    texto = registro.get("relatorio") or ""
+    texto = _ocultar_abertura_especialista(registro.get("relatorio"))
     empresas = registro.get("empresas") or [registro.get("empresa")]
     amostras = registro.get("amostra_ad_ids_por_empresa") or {}
     if registro.get("tipo") != "comparativo_ads":
@@ -28961,6 +28974,7 @@ html, body {{ background:transparent; font-family:'DM Sans',sans-serif; overflow
         label_sites_ativo = labels_sites_map.get(subtab_sites, "")
 
         def _md_to_html_sites(txt, analise=None):
+            txt = _ocultar_abertura_especialista(txt)
             if not txt: return ""
             txt, rodape_base = _separar_base_analise(txt)
             import re as _re
@@ -29226,7 +29240,7 @@ html, body {{ background:transparent; font-family:'DM Sans',sans-serif; overflow
 
         relatorios_sites_html     = {str(i): _md_to_html_sites(a.get("relatorio",""), a) for i, a in enumerate(analises)}
         relatorios_sites_json     = _json_sites.dumps(relatorios_sites_html, ensure_ascii=False)
-        relatorios_sites_raw      = {str(i): a.get("relatorio","") for i, a in enumerate(analises)}
+        relatorios_sites_raw      = {str(i): _ocultar_abertura_especialista(a.get("relatorio")) for i, a in enumerate(analises)}
         relatorios_sites_raw_json = _json_sites.dumps(relatorios_sites_raw, ensure_ascii=False)
 
         if lista_sites_ativa:
@@ -35090,6 +35104,7 @@ setTimeout(syncHeightTabs, 800);
         label_ativo_ads = labels_ads_map.get(subtab_ads_ativa, "")
  
         def _md_to_html_ads(txt, analise=None, ads_cache=None):
+            txt = _ocultar_abertura_especialista(txt)
             if not txt: return ""
             import re as _re
             import html as html_module
@@ -43135,6 +43150,7 @@ setTimeout(syncHeightTabs, 800);
         label_ativo_ads = labels_gads_map.get(subtab_gads_ativa, "")
  
         def _md_to_html_ads(txt, analise=None):
+            txt = _ocultar_abertura_especialista(txt)
             if not txt: return ""
             txt, rodape_fontes = _extrair_rodape_fontes_comparativo(txt, ICON_SVG_ADS["chart"])
             import re as _re
@@ -45312,6 +45328,7 @@ setHeight(false);
         """, unsafe_allow_html=True)
     else:
         def _md_to_html_insights(txt, analise=None):
+            txt = _ocultar_abertura_especialista(txt)
             if not txt:
                 return ""
             txt, rodape_base = _separar_base_analise(txt)
@@ -45497,7 +45514,7 @@ setHeight(false);
         abrir_insight_recente = st.session_state.pop("_abrir_insight_recente", False)
         relatorios_ins = {str(i): _md_to_html_insights(a.get("relatorio", ""), a) for i, a in enumerate(historico)}
         relatorios_ins_json = _json_ins.dumps(relatorios_ins, ensure_ascii=False)
-        relatorios_raw_ins = {str(i): a.get("relatorio", "") for i, a in enumerate(historico)}
+        relatorios_raw_ins = {str(i): _ocultar_abertura_especialista(a.get("relatorio")) for i, a in enumerate(historico)}
         relatorios_raw_ins_json = _json_ins.dumps(relatorios_raw_ins, ensure_ascii=False)
 
         cards_ins_html = ""
@@ -49143,6 +49160,7 @@ setTimeout(syncHeightTabs, 800);
         label_ativo = labels_map.get(subtab_analise, "")
 
         def _md_to_html_redes(txt, analise=None):
+            txt = _ocultar_abertura_especialista(txt)
             if not txt: return ""
             import re as _re
 
@@ -49534,7 +49552,7 @@ setTimeout(syncHeightTabs, 800);
 
         relatorios_redes      = {str(i): _md_to_html_redes(a.get("relatorio",""), a) for i, a in enumerate(analises_redes)}
         relatorios_redes_json = _json_redes.dumps(relatorios_redes, ensure_ascii=False)
-        relatorios_raw        = {str(i): a.get("relatorio","")                     for i, a in enumerate(analises_redes)}
+        relatorios_raw        = {str(i): _ocultar_abertura_especialista(a.get("relatorio"))                     for i, a in enumerate(analises_redes)}
         relatorios_raw_json   = _json_redes.dumps(relatorios_raw, ensure_ascii=False)
 
         if lista_ativa:

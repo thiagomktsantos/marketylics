@@ -1,0 +1,144 @@
+"""Regras puras dos planos do Marketylics.
+
+Este módulo não importa Streamlit nem Supabase de propósito: são só as
+regras de negócio (limites, cotas e decisões) para poderem ser testadas
+isoladas. O app.py importa daqui e mantém os nomes antigos
+(PLANOS_QUOTA_MIDIAS etc.) como aliases.
+
+Limite ``None`` significa ilimitado em todas as tabelas abaixo.
+"""
+
+PLANOS = ("free", "starter", "pro", "agencia")
+
+PLANO_LABELS = {
+    "free": "FREE",
+    "starter": "STARTER",
+    "pro": "PRO",
+    "agencia": "BUSINESS",
+}
+
+# Enquanto a plataforma estiver em teste, usuário novo entra como "pro"
+# para não travar quem está avaliando. No lançamento, trocar o padrão
+# para "free" (secret PLANO_PADRAO_NOVOS_USUARIOS no app e a chave
+# plano_padrao_novos_usuarios na tabela config_sistema — ver migração
+# supabase/migrations/20261216_planos_admin.sql).
+PLANO_PADRAO_TESTE = "pro"
+
+QUOTA_MIDIAS = {
+    "free": 0,        # não baixa mídia — mantém o link original (pode expirar)
+    "starter": 50,    # até 50 anúncios com mídia baixada/armazenada por mês
+    "pro": 500,       # até 500 anúncios com mídia baixada/armazenada por mês
+    "agencia": None,  # ilimitado
+}
+
+QUOTA_CONCORRENTES = {
+    "free": 1,
+    "starter": 5,
+    "pro": 20,
+    "agencia": None,  # ilimitado
+}
+
+COOLDOWN_SEGUNDOS = {
+    "free": 300,    # 5 min entre cliques na mesma ação
+    "starter": 120,  # 2 min
+    "pro": 30,      # 30 s
+    "agencia": 0,   # sem cooldown
+}
+
+COTA_MENSAL = {
+    "coleta_ads": {"free": 5, "starter": 30, "pro": 150, "agencia": None},
+    "coleta_redes": {"free": 5, "starter": 30, "pro": 150, "agencia": None},
+    "analise_ia": {"free": 5, "starter": 40, "pro": 200, "agencia": None},
+}
+
+
+def normalizar_plano(plano, padrao=PLANO_PADRAO_TESTE):
+    """Devolve um plano válido; qualquer valor estranho cai no padrão."""
+    plano = str(plano or "").strip().lower()
+    if plano in PLANOS:
+        return plano
+    padrao = str(padrao or "").strip().lower()
+    return padrao if padrao in PLANOS else PLANO_PADRAO_TESTE
+
+
+def limite_concorrentes(plano):
+    return QUOTA_CONCORRENTES[normalizar_plano(plano)]
+
+
+def pode_adicionar_concorrente(plano, quantidade_atual):
+    """(permitido, motivo) para cadastrar um concorrente novo.
+
+    Quem já está acima do limite (ex.: plano rebaixado pelo admin) não
+    perde nada: só não consegue adicionar outro até voltar para dentro
+    da cota ou fazer upgrade.
+    """
+    plano = normalizar_plano(plano)
+    limite = QUOTA_CONCORRENTES[plano]
+    if limite is None:
+        return True, ""
+    atual = max(0, int(quantidade_atual or 0))
+    if atual < limite:
+        return True, ""
+    return False, (
+        f"Seu plano {PLANO_LABELS[plano]} permite até {limite} "
+        f"concorrente{'s' if limite != 1 else ''} cadastrado"
+        f"{'s' if limite != 1 else ''} e você já tem {atual}. "
+        "Remova um concorrente ou faça upgrade do plano para adicionar outro."
+    )
+
+
+def pode_baixar_midia(plano, midias_usadas_no_mes):
+    """Decisão da cota de mídias.
+
+    ``midias_usadas_no_mes=None`` significa "a contagem falhou". Nesse
+    caso, para plano com limite finito, a decisão é NÃO baixar (fail
+    closed): baixar sem saber a cota é o que gera custo de
+    armazenamento sem controle. Plano ilimitado não depende da
+    contagem e continua liberado.
+    """
+    plano = normalizar_plano(plano)
+    limite = QUOTA_MIDIAS[plano]
+    if limite is None:
+        return True
+    if limite == 0:
+        return False
+    if midias_usadas_no_mes is None:
+        return False
+    return int(midias_usadas_no_mes) < limite
+
+
+def parse_admin_emails(valor):
+    """Normaliza o secret ADMIN_EMAILS (string separada por vírgula,
+    ponto e vírgula ou quebra de linha, ou lista) para um conjunto de
+    e-mails em minúsculas."""
+    if not valor:
+        return set()
+    if isinstance(valor, (list, tuple, set)):
+        itens = []
+        for item in valor:
+            itens.extend(parse_admin_emails(item))
+        return set(itens)
+    texto = str(valor).replace(";", ",").replace("\n", ",")
+    return {
+        parte.strip().lower()
+        for parte in texto.split(",")
+        if parte.strip()
+    }
+
+
+def eh_admin_email(email, admin_emails):
+    return bool(email) and str(email).strip().lower() in parse_admin_emails(admin_emails)
+
+
+def resumo_contagem_planos(perfis):
+    """Conta usuários por plano a partir das linhas de perfis_usuario."""
+    contagem = {plano: 0 for plano in PLANOS}
+    for perfil in perfis or []:
+        plano = normalizar_plano((perfil or {}).get("plano"), padrao="free")
+        # normalizar com padrao="free" só é alcançado se o banco tiver
+        # valor fora do check — conta como free para não sumir do total.
+        if str((perfil or {}).get("plano") or "").strip().lower() in PLANOS:
+            contagem[plano] += 1
+        else:
+            contagem["free"] += 1
+    return contagem

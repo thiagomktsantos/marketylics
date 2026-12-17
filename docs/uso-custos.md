@@ -10,7 +10,13 @@ Depois do deploy e da migração, cada operação relevante grava um evento em
 - Gemini: chamadas, tokens de entrada/cache/saída/pensamento/total, duração,
   sucesso/erro/bloqueio e custo estimado pelos tokens.
 - Apify: ator, run/dataset, itens retornados, duração, status e
-  `usageTotalUsd` retornado pela própria Apify.
+  `usageTotalUsd` retornado pela própria Apify. A seção dedicada
+  reproduz a leitura do console Apify: janela de 7/30/90 dias ou mês
+  atual, runs, itens/anúncios, custo dos runs, custo por 1.000 itens,
+  gráfico diário por ator (Facebook Ad Library Scraper e Google Ads
+  Scraper), tabela por ator, tabela de runs recentes e consulta do
+  usage oficial da conta contra o limite de crédito configurável em
+  `APIFY_LIMITE_CREDITO_USD` (padrão US$ 5).
 - RapidAPI/Instagram: cada tentativa HTTP, host/rota lógica, status, bytes,
   duração e headers de quota quando a API os envia. A seção dedicada
   reproduz a leitura do console RapidAPI: janela de 7/30/90 dias ou mês

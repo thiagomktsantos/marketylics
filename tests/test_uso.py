@@ -187,6 +187,39 @@ outra_metrica 9
         # 02:00 UTC = 23:00 do dia anterior em UTC-3.
         self.assertEqual(resumo["por_dia_api"][0]["dia"], "2026-12-16")
 
+    def test_resumo_apify(self):
+        eventos = [
+            {
+                "fornecedor": "apify", "servico": "meta_ads",
+                "operacao": "coleta_meta_ads", "status": "sucesso",
+                "quantidade": 100, "custo_usd": 0.075,
+                "duracao_ms": 30000, "criado_em": "2026-12-17T12:00:00Z",
+                "metadados": {
+                    "ator": "curious_coder~facebook-ads-library-scraper",
+                    "run_id": "run1", "empresa": "Empresa A",
+                },
+            },
+            {
+                "fornecedor": "apify", "servico": "google_ads",
+                "operacao": "coleta_google_ads", "status": "erro",
+                "quantidade": 0, "custo_usd": 0.01,
+                "duracao_ms": 10000, "criado_em": "2026-12-17T13:00:00Z",
+                "metadados": {"ator": "automation-lab~google-ads-scraper"},
+            },
+        ]
+        resumo = uso.resumo_apify(eventos)
+        self.assertEqual(resumo["total"]["runs"], 2)
+        self.assertEqual(resumo["total"]["itens"], 100)
+        self.assertEqual(resumo["total"]["taxa_erro_pct"], 50)
+        self.assertAlmostEqual(
+            resumo["total"]["custo_por_1000_itens_usd"], 0.85
+        )
+        self.assertEqual(
+            {item["ator"] for item in resumo["por_ator"]},
+            {"Facebook Ad Library Scraper", "Google Ads Scraper"},
+        )
+        self.assertEqual(resumo["runs_recentes"][0]["ator"], "Google Ads Scraper")
+
     def test_formatacao(self):
         self.assertEqual(uso.formatar_bytes(1_500_000), "1,50 MB")
         self.assertEqual(uso.formatar_numero(1234567), "1.234.567")

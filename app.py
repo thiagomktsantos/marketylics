@@ -52036,17 +52036,39 @@ elif st.session_state.pagina == "admin_planos":
             key="_admin_busca_email",
         ).strip()
 
-        try:
-            _consulta_perfis = (
+        _data_conta_disponivel = True
+
+        def _consultar_perfis_admin(com_data_conta):
+            _campos_perfis = (
+                "user_id,email,plano,is_admin,conta_criada_em,criado_em,atualizado_em"
+                if com_data_conta
+                else "user_id,email,plano,is_admin,criado_em,atualizado_em"
+            )
+            _consulta = (
                 supabase.table("perfis_usuario")
-                .select("user_id,email,plano,is_admin,criado_em,atualizado_em")
-                .order("criado_em", desc=False)
+                .select(_campos_perfis)
+                .order(
+                    "conta_criada_em" if com_data_conta else "criado_em",
+                    desc=False,
+                )
                 .limit(200)
             )
             if _busca_admin:
                 _busca_like = _busca_admin.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-                _consulta_perfis = _consulta_perfis.ilike("email", f"%{_busca_like}%")
-            _perfis_admin = _consulta_perfis.execute().data or []
+                _consulta = _consulta.ilike("email", f"%{_busca_like}%")
+            return _consulta.execute().data or []
+
+        try:
+            try:
+                _perfis_admin = _consultar_perfis_admin(True)
+            except Exception as _exc_data_conta:
+                # Banco ainda sem a migração da data real da conta: lista os
+                # usuários mesmo assim, mas a tela mostra "—" em Desde em vez
+                # de exibir a data de criação do perfil como se fosse a conta.
+                if "conta_criada_em" not in str(_exc_data_conta):
+                    raise
+                _data_conta_disponivel = False
+                _perfis_admin = _consultar_perfis_admin(False)
             _erro_perfis_admin = None
         except Exception as _exc_perfis:
             _perfis_admin = []
@@ -52070,6 +52092,14 @@ elif st.session_state.pagina == "admin_planos":
                 st.caption("Mostrando os 200 primeiros — refine pela busca de e-mail.")
 
             st.divider()
+            if not _data_conta_disponivel:
+                st.warning(
+                    "A data real de criação das contas ainda não foi ativada "
+                    "no banco. Rode o arquivo "
+                    "supabase/migrations/20261217_conta_criada_em.sql no SQL "
+                    "Editor do Supabase e recarregue esta página. Até lá, a "
+                    "coluna Desde mostra — em vez de uma data incorreta."
+                )
             _meu_id_admin = str(st.session_state.user.id) if st.session_state.get("user") else ""
             _origem_admin = []
             _linhas_admin = []
@@ -52077,7 +52107,6 @@ elif st.session_state.pagina == "admin_planos":
                 _uid_alvo = str(_perfil_admin.get("user_id") or "")
                 _email_alvo = _perfil_admin.get("email") or "(sem e-mail)"
                 _plano_alvo = _planos.normalizar_plano(_perfil_admin.get("plano"))
-                _criado_alvo = str(_perfil_admin.get("criado_em") or "")[:10]
                 _origem_admin.append(
                     {
                         "user_id": _uid_alvo,
@@ -52089,19 +52118,21 @@ elif st.session_state.pagina == "admin_planos":
                 _linhas_admin.append(
                     {
                         "user_id": _uid_alvo,
-                        "E-mail": _email_alvo
-                        + (" (você)" if _uid_alvo == _meu_id_admin else ""),
-                        "Desde": _criado_alvo,
-                        "Plano": _planos.PLANO_LABELS[_plano_alvo],
-                        "Admin": bool(_perfil_admin.get("is_admin")),
+                        "email": _email_alvo,
+                        "desde": (
+                            _planos.formatar_data_conta(
+                                _perfil_admin.get("conta_criada_em")
+                            )
+                            if _data_conta_disponivel
+                            else "—"
+                        ),
+                        "plano": _plano_alvo,
+                        "is_admin": bool(_perfil_admin.get("is_admin")),
                     }
                 )
-            _df_admin = pd.DataFrame(
-                _linhas_admin, columns=["user_id", "E-mail", "Desde", "Plano", "Admin"]
-            )
             # Chave derivada da busca + usuários/valores listados: trocar a
             # busca (ou recarregar com valores novos do banco) começa uma
-            # grade nova, sem misturar edições pendentes de outra lista.
+            # tabela nova, sem misturar edições pendentes de outra lista.
             import hashlib as _hashlib_admin
 
             _assinatura_admin = "\n".join(
@@ -52111,44 +52142,85 @@ elif st.session_state.pagina == "admin_planos":
                     for _origem in _origem_admin
                 ]
             )
-            _chave_editor_admin = "_admin_planilha_" + _hashlib_admin.sha1(
+            _chave_tabela_admin = _hashlib_admin.sha1(
                 _assinatura_admin.encode("utf-8")
             ).hexdigest()[:16]
             st.caption(
-                "Edite as colunas Plano e Admin direto na grade "
-                "(E-mail e Desde são só leitura) e clique em Salvar alterações."
+                "Clique na seta da coluna Plano para trocar o plano e marque "
+                "ou desmarque Admin. E-mail e Desde são somente leitura."
             )
-            _editado_admin = st.data_editor(
-                _df_admin,
-                key=_chave_editor_admin,
-                width="stretch",
-                hide_index=True,
-                num_rows="fixed",
-                disabled=["E-mail", "Desde"],
-                column_config={
-                    "user_id": None,
-                    "E-mail": st.column_config.TextColumn("E-mail", width="large"),
-                    "Desde": st.column_config.TextColumn("Desde", width="small"),
-                    "Plano": st.column_config.SelectboxColumn(
-                        "Plano",
-                        options=[
-                            _planos.PLANO_LABELS[_plano_opcao]
-                            for _plano_opcao in _planos.PLANOS
-                        ],
-                        required=True,
-                        width="medium",
-                    ),
-                    "Admin": st.column_config.CheckboxColumn("Admin", width="small"),
-                },
-            )
-            _registros_editados = [
-                {
-                    "user_id": str(_linha_editada.get("user_id") or ""),
-                    "Plano": str(_linha_editada.get("Plano") or ""),
-                    "Admin": bool(_linha_editada.get("Admin")),
+            st.markdown(
+                """
+                <style>
+                .st-key-admin_planilha_usuarios [data-testid="stHorizontalBlock"] {
+                    gap: 0 !important;
+                    align-items: stretch;
                 }
-                for _linha_editada in _editado_admin.to_dict("records")
-            ]
+                .st-key-admin_planilha_usuarios [data-testid="stColumn"] {
+                    border-bottom: 1px solid #d9dee7;
+                    padding: 6px 8px;
+                }
+                .st-key-admin_planilha_usuarios [data-testid="stCheckbox"] {
+                    padding-top: 8px;
+                }
+                </style>
+                """,
+                unsafe_allow_html=True,
+            )
+            _registros_editados = []
+            with st.container(key="admin_planilha_usuarios"):
+                _cabecalho_admin = st.columns([3.4, 1.25, 1.55, 0.95])
+                for _col_cabecalho, _titulo_cabecalho in zip(
+                    _cabecalho_admin,
+                    ["E-mail 🔒", "Desde 🔒", "Plano ▾", "Admin ✎"],
+                ):
+                    with _col_cabecalho:
+                        st.markdown(
+                            "<div style=\"background:#16283f;color:#ffffff;"
+                            "font-weight:700;padding:11px 12px;margin:-6px -8px;\">"
+                            f"{_titulo_cabecalho}</div>",
+                            unsafe_allow_html=True,
+                        )
+                for _linha_admin in _linhas_admin:
+                    _uid_linha = _linha_admin["user_id"]
+                    _cols_linha = st.columns([3.4, 1.25, 1.55, 0.95])
+                    with _cols_linha[0]:
+                        _rotulo_email = html.escape(_linha_admin["email"])
+                        if _uid_linha == _meu_id_admin:
+                            _rotulo_email += " <strong>(você)</strong>"
+                        st.markdown(
+                            "<div style=\"padding:9px 4px;overflow-wrap:anywhere;\">"
+                            f"{_rotulo_email}</div>",
+                            unsafe_allow_html=True,
+                        )
+                    with _cols_linha[1]:
+                        st.markdown(
+                            "<div style=\"padding:9px 4px;color:#667085;\">"
+                            f"🔒 {html.escape(_linha_admin['desde'])}</div>",
+                            unsafe_allow_html=True,
+                        )
+                    with _cols_linha[2]:
+                        _plano_editado = st.selectbox(
+                            "Plano",
+                            options=list(_planos.PLANOS),
+                            index=list(_planos.PLANOS).index(_linha_admin["plano"]),
+                            format_func=lambda plano: _planos.PLANO_LABELS[plano],
+                            key=f"_admin_plano_{_chave_tabela_admin}_{_uid_linha}",
+                            label_visibility="collapsed",
+                        )
+                    with _cols_linha[3]:
+                        _admin_editado = st.checkbox(
+                            "Admin",
+                            value=_linha_admin["is_admin"],
+                            key=f"_admin_is_admin_{_chave_tabela_admin}_{_uid_linha}",
+                        )
+                    _registros_editados.append(
+                        {
+                            "user_id": _uid_linha,
+                            "Plano": _planos.PLANO_LABELS[_plano_editado],
+                            "Admin": bool(_admin_editado),
+                        }
+                    )
             _alteracoes_admin = _planos.alteracoes_perfis_admin(
                 _origem_admin, _registros_editados
             )

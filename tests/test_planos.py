@@ -122,5 +122,17 @@ class TestAlteracoesPerfisAdmin(unittest.TestCase):
         self.assertEqual(alteracoes[0]["plano"], "pro")
 
 
+class TestFormatarDataConta(unittest.TestCase):
+    def test_timestamp_iso_vira_data_brasileira(self):
+        self.assertEqual(
+            planos.formatar_data_conta("2025-08-03T14:22:10.123456+00:00"),
+            "03/08/2025",
+        )
+
+    def test_ausente_ou_invalida_nao_inventa_data(self):
+        for valor in (None, "", "ontem", "2026-13-01", "2026-12-99"):
+            self.assertEqual(planos.formatar_data_conta(valor), "—")
+
+
 if __name__ == "__main__":
     unittest.main()

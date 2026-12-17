@@ -24486,6 +24486,198 @@ def _render_admin_uso_custos():
     st.markdown(f"#### Viabilidade por plano em {_uso.rotulo_mes(mes_referencia)}")
     st.dataframe(linhas_planos_mes, use_container_width=True, hide_index=True)
 
+    st.markdown("### Apify / anúncios")
+    st.caption(
+        "Mesma leitura do console da Apify, dentro do Marketylics: runs "
+        "por ator (Facebook Ad Library Scraper e Google Ads Scraper), "
+        "status, itens/anúncios retornados, duração e custo retornado "
+        "pela própria Apify em cada run. O histórico medido começa na "
+        "ativação desta medição."
+    )
+    janelas_apify = {
+        "7_dias": "Últimos 7 dias",
+        "30_dias": "Últimos 30 dias",
+        "90_dias": "Últimos 90 dias",
+        "mes_atual": "Mês atual",
+    }
+    janela_apify = st.selectbox(
+        "Janela Apify",
+        options=list(janelas_apify),
+        format_func=lambda chave: janelas_apify[chave],
+        key="_admin_apify_janela",
+    )
+    hoje_local_apify = (
+        datetime.datetime.now(datetime.timezone.utc)
+        - datetime.timedelta(hours=3)
+    ).date()
+    if janela_apify == "mes_atual":
+        inicio_apify_local = hoje_local_apify.replace(day=1)
+        fim_apify_local = hoje_local_apify + datetime.timedelta(days=1)
+    else:
+        dias_apify = int(janela_apify.split("_")[0])
+        inicio_apify_local = hoje_local_apify - datetime.timedelta(days=dias_apify - 1)
+        fim_apify_local = hoje_local_apify + datetime.timedelta(days=1)
+    eventos_apify = []
+    erro_apify = None
+    try:
+        eventos_apify_brutos = _eventos_uso_admin_cache(
+            (inicio_apify_local - datetime.timedelta(days=1)).isoformat(),
+            (fim_apify_local + datetime.timedelta(days=1)).isoformat(),
+            "apify",
+            usuario_filtro,
+        )
+        for evento in eventos_apify_brutos:
+            try:
+                instante = datetime.datetime.fromisoformat(
+                    str(evento.get("criado_em") or "").replace("Z", "+00:00")
+                )
+                if instante.tzinfo is None:
+                    instante = instante.replace(tzinfo=datetime.timezone.utc)
+                dia_local = (instante - datetime.timedelta(hours=3)).date()
+            except ValueError:
+                continue
+            if inicio_apify_local <= dia_local < fim_apify_local:
+                eventos_apify.append(evento)
+    except Exception as exc:
+        erro_apify = exc
+    if erro_apify is not None:
+        st.caption(f"Apify indisponível nesta janela: {erro_apify}")
+    resumo_apify = _uso.resumo_apify(eventos_apify)
+    total_apify = resumo_apify["total"]
+    cols = st.columns(4)
+    cols[0].metric(
+        "Runs",
+        _uso.formatar_numero(total_apify["runs"]),
+        janelas_apify[janela_apify],
+    )
+    cols[1].metric(
+        "Itens / anúncios",
+        _uso.formatar_numero(total_apify["itens"]),
+        f"{_uso.formatar_numero(total_apify['sucessos'])} sucesso · "
+        f"{_uso.formatar_numero(total_apify['erros'])} erro",
+    )
+    cols[2].metric(
+        "Custo dos runs",
+        _uso.formatar_usd(total_apify["custo_usd"]),
+        _uso.formatar_brl(total_apify["custo_usd"], precos),
+    )
+    cols[3].metric(
+        "Custo por 1.000 itens",
+        _uso.formatar_usd(total_apify["custo_por_1000_itens_usd"]),
+        f"duração média {total_apify['duracao_media_s']:.0f} s".replace(".", ","),
+    )
+    if not eventos_apify:
+        st.info(
+            "Ainda não há runs Apify medidos nesta janela. Depois de uma "
+            "coleta Meta ou Google Ads, clique em Atualizar "
+            "acompanhamento mensal ou recarregue a página."
+        )
+    else:
+        dias_grafico_apify = []
+        cursor_dia_apify = inicio_apify_local
+        while cursor_dia_apify < fim_apify_local:
+            dias_grafico_apify.append(cursor_dia_apify.isoformat())
+            cursor_dia_apify += datetime.timedelta(days=1)
+        atores_grafico = [item["ator"] for item in resumo_apify["por_ator"]]
+        runs_dia_ator = {
+            (item["dia"], item["ator"]): item["runs"]
+            for item in resumo_apify["por_dia_ator"]
+        }
+        df_apify = pd.DataFrame([
+            {
+                "Dia": dia,
+                **{
+                    ator: runs_dia_ator.get((dia, ator), 0)
+                    for ator in atores_grafico
+                },
+            }
+            for dia in dias_grafico_apify
+        ]).set_index("Dia")
+        st.bar_chart(df_apify)
+        st.dataframe([
+            {
+                "Ator": item["ator"],
+                "Runs": item["runs"],
+                "Sucesso": item["sucessos"],
+                "Erro": item["erros"],
+                "Taxa de erro (%)": round(item["taxa_erro_pct"], 1),
+                "Itens": int(item["itens"]),
+                "Custo (US$)": round(item["custo_usd"], 6),
+                "Custo/run (US$)": round(item["custo_medio_run_usd"], 6),
+                "Custo/1.000 itens (US$)": round(
+                    item["custo_por_1000_itens_usd"], 4
+                ),
+                "Duração média (s)": round(item["duracao_media_s"]),
+                "Duração p95 (s)": round(item["duracao_p95_s"]),
+            }
+            for item in resumo_apify["por_ator"]
+        ], use_container_width=True, hide_index=True)
+        st.markdown("#### Runs recentes")
+        st.dataframe([
+            {
+                "Quando": item["quando"],
+                "Ator": item["ator"],
+                "Status": item["status"],
+                "Empresa": item["empresa"],
+                "Itens": int(item["itens"]),
+                "Limite pedido": item["limite_solicitado"],
+                "Duração (s)": round(item["duracao_s"]),
+                "Custo (US$)": round(item["custo_usd"], 6),
+                "Run ID": item["run_id"],
+                "Erro": item["erro"],
+            }
+            for item in resumo_apify["runs_recentes"][:100]
+        ], use_container_width=True, hide_index=True)
+
+    limite_credito_apify = _uso._numero(
+        _secret_uso("APIFY_LIMITE_CREDITO_USD", 5)
+    )
+    if st.button(
+        "Consultar uso oficial da conta Apify",
+        key="_admin_apify_consultar_oficial",
+    ):
+        with st.spinner("Consultando a Apify..."):
+            st.session_state["_admin_apify_oficial"] = _uso_apify_conta()
+    apify_oficial_tela = st.session_state.get("_admin_apify_oficial") or {}
+    if apify_oficial_tela:
+        if apify_oficial_tela.get("disponivel"):
+            dados_apify_tela = apify_oficial_tela.get("dados") or {}
+            uso_oficial_apify = None
+            for chave in (
+                "totalUsageCreditsUsdAfterVolumeDiscount",
+                "totalUsageCreditsUsd",
+                "monthlyUsageCreditsUsd",
+            ):
+                if dados_apify_tela.get(chave) is not None:
+                    uso_oficial_apify = _uso._numero(dados_apify_tela.get(chave))
+                    break
+            if uso_oficial_apify is not None:
+                percentual_apify = _uso.percentual_uso(
+                    uso_oficial_apify, limite_credito_apify
+                )
+                st.metric(
+                    "Usage oficial da conta no ciclo",
+                    f"{_uso.formatar_usd(uso_oficial_apify)} / "
+                    f"{_uso.formatar_usd(limite_credito_apify)}",
+                    f"{percentual_apify:.1f}% · "
+                    f"{_uso.status_quota(percentual_apify)}".replace(".", ","),
+                )
+            with st.expander("Detalhes retornados pela Apify"):
+                st.json(dados_apify_tela)
+        else:
+            st.warning(
+                apify_oficial_tela.get("erro")
+                or "Consulta oficial da Apify indisponível."
+            )
+    st.caption(
+        "O limite de crédito exibido usa `APIFY_LIMITE_CREDITO_USD` "
+        "(padrão US$ 5, o crédito mostrado na sua conta). Ajuste nos "
+        "secrets se mudar de plano. O preço de referência do Facebook "
+        "Ad Library Scraper na sua foto é a partir de US$ 0,75 por "
+        "1.000 anúncios; o painel compara isso com o custo real por "
+        "1.000 itens dos runs medidos."
+    )
+
     st.markdown("### RapidAPI / Instagram")
     st.caption(
         "Mesma leitura do console da RapidAPI, dentro do Marketylics: "

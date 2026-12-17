@@ -513,6 +513,122 @@ def resumo_rapidapi(eventos, *, fuso_horas=-3):
     }
 
 
+ROTULOS_APIFY = {
+    "curious_coder~facebook-ads-library-scraper": "Facebook Ad Library Scraper",
+    "curious_coder/facebook-ads-library-scraper": "Facebook Ad Library Scraper",
+    "automation-lab~google-ads-scraper": "Google Ads Scraper",
+    "automation-lab/google-ads-scraper": "Google Ads Scraper",
+    "meta_ads": "Facebook Ad Library Scraper",
+    "google_ads": "Google Ads Scraper",
+}
+
+
+def rotulo_apify(evento):
+    metadados = (evento or {}).get("metadados") or {}
+    ator = str(metadados.get("ator") or "").strip()
+    if ator:
+        return ROTULOS_APIFY.get(ator, ator)
+    servico = str((evento or {}).get("servico") or "").strip()
+    return ROTULOS_APIFY.get(servico, servico or "Apify")
+
+
+def resumo_apify(eventos, *, fuso_horas=-3):
+    """Resumo tipo console Apify a partir dos runs medidos.
+
+    Agrupa runs, itens/anúncios, custo retornado pela Apify e duração
+    por ator e por dia local, e devolve os runs recentes para a tabela
+    de execuções. Snapshots oficiais manuais ficam fora da conta.
+    """
+    from datetime import timedelta
+
+    medidos = [
+        evento for evento in eventos or []
+        if isinstance(evento, dict)
+        and str(evento.get("fornecedor") or "") == "apify"
+        and str(evento.get("operacao") or "") != "snapshot_oficial"
+    ]
+
+    def novo():
+        return {
+            "runs": 0, "sucessos": 0, "erros": 0, "vazios": 0,
+            "itens": 0.0, "custo_usd": 0.0, "duracoes_ms": [],
+        }
+
+    def acumular(destino, evento):
+        destino["runs"] += 1
+        status = str(evento.get("status") or "sucesso").lower()
+        if status in ("erro", "error", "falha", "failed"):
+            destino["erros"] += 1
+        elif status in ("vazio", "empty"):
+            destino["vazios"] += 1
+        else:
+            destino["sucessos"] += 1
+        destino["itens"] += _numero(evento.get("quantidade"))
+        destino["custo_usd"] += _numero(evento.get("custo_usd"))
+        destino["duracoes_ms"].append(_numero(evento.get("duracao_ms")))
+
+    def finalizar(item):
+        duracoes = item.pop("duracoes_ms")
+        itens = item["itens"]
+        return {
+            **item,
+            "taxa_erro_pct": (item["erros"] / item["runs"] * 100) if item["runs"] else 0.0,
+            "duracao_media_s": (sum(duracoes) / len(duracoes) / 1000) if duracoes else 0.0,
+            "duracao_p95_s": _percentil(duracoes, 95) / 1000,
+            "custo_por_1000_itens_usd": (item["custo_usd"] / itens * 1000) if itens else 0.0,
+            "custo_medio_run_usd": (item["custo_usd"] / item["runs"]) if item["runs"] else 0.0,
+        }
+
+    total = novo()
+    por_ator = defaultdict(novo)
+    por_dia_ator = defaultdict(novo)
+    runs_recentes = []
+    for evento in medidos:
+        ator = rotulo_apify(evento)
+        metadados = evento.get("metadados") or {}
+        criado = str(evento.get("criado_em") or "")
+        dia = criado[:10] or "sem-data"
+        quando_local = criado[:16].replace("T", " ")
+        try:
+            instante = datetime.fromisoformat(criado.replace("Z", "+00:00"))
+            if instante.tzinfo is None:
+                instante = instante.replace(tzinfo=timezone.utc)
+            local = instante + timedelta(hours=fuso_horas)
+            dia = local.date().isoformat()
+            quando_local = local.strftime("%d/%m/%Y %H:%M")
+        except ValueError:
+            pass
+        for destino in (total, por_ator[ator], por_dia_ator[(dia, ator)]):
+            acumular(destino, evento)
+        runs_recentes.append({
+            "quando": quando_local,
+            "criado_em": criado,
+            "ator": ator,
+            "operacao": str(evento.get("operacao") or ""),
+            "status": str(evento.get("status") or "sucesso"),
+            "itens": _numero(evento.get("quantidade")),
+            "duracao_s": _numero(evento.get("duracao_ms")) / 1000,
+            "custo_usd": _numero(evento.get("custo_usd")),
+            "empresa": str(metadados.get("empresa") or ""),
+            "run_id": str(metadados.get("run_id") or ""),
+            "limite_solicitado": metadados.get("limite_solicitado"),
+            "erro": str(metadados.get("erro") or ""),
+        })
+    runs_recentes.sort(key=lambda item: item["criado_em"], reverse=True)
+    return {
+        "total": finalizar(total),
+        "por_ator": [
+            {"ator": ator, **finalizar(item)}
+            for ator, item in sorted(por_ator.items())
+        ],
+        "por_dia_ator": [
+            {"dia": dia, "ator": ator, **finalizar(item)}
+            for (dia, ator), item in sorted(por_dia_ator.items())
+        ],
+        "runs_recentes": runs_recentes,
+    }
+
+
 MESES_PT = (
     "jan", "fev", "mar", "abr", "mai", "jun",
     "jul", "ago", "set", "out", "nov", "dez",

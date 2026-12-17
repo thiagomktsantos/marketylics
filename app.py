@@ -25140,7 +25140,182 @@ def _render_admin_uso_custos():
             f"20261217_uso_custos.sql e recarregue. Detalhe: {exc}"
         )
 
-    st.markdown("### Cloudflare R2")
+    st.markdown("### Cloudflare R2 / mídias")
+    nome_bucket_r2 = str(_secret_uso("R2_BUCKET_NAME", "") or "bucket R2")
+    st.caption(
+        f"Bucket `{nome_bucket_r2}` (Standard): tamanho atual, objetos "
+        "por usuário/prefixo, uploads medidos e uso contra as franquias "
+        "mensais do R2 — 10 GB de storage, 1 milhão de operações "
+        "Classe A e 10 milhões de Classe B. Egress é grátis no R2."
+    )
+    snapshot_r2 = {}
+    snapshot_r2_quando = ""
+    try:
+        linhas_snapshot_r2 = (
+            supabase.table("uso_eventos")
+            .select("metadados,criado_em")
+            .eq("fornecedor", "cloudflare_r2")
+            .eq("operacao", "snapshot_oficial")
+            .order("criado_em", desc=True)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+        if linhas_snapshot_r2:
+            snapshot_r2 = linhas_snapshot_r2[0].get("metadados") or {}
+            snapshot_r2_quando = str(
+                linhas_snapshot_r2[0].get("criado_em") or ""
+            )[:16].replace("T", " ")
+    except Exception:
+        snapshot_r2 = {}
+
+    bucket_bytes_r2 = 0
+    fonte_bucket_r2 = "sem inventário nem snapshot"
+    if inventario_r2 and inventario_r2.get("disponivel"):
+        bucket_bytes_r2 = _uso._numero(inventario_r2.get("bytes"))
+        fonte_bucket_r2 = "inventário atual do bucket"
+    elif snapshot_r2.get("bucket_gb") is not None:
+        bucket_bytes_r2 = _uso._numero(snapshot_r2.get("bucket_gb")) * 1024 ** 3
+        fonte_bucket_r2 = "snapshot oficial registrado"
+    classe_a_r2 = _uso._numero(snapshot_r2.get("classe_a"))
+    classe_b_r2 = _uso._numero(snapshot_r2.get("classe_b"))
+    cotas_r2 = _uso.cotas_r2(
+        bucket_bytes=bucket_bytes_r2,
+        classe_a=classe_a_r2,
+        classe_b=classe_b_r2,
+        precos=precos,
+    )
+    cols = st.columns(4)
+    cols[0].metric(
+        "Bucket Size",
+        _uso.formatar_bytes(bucket_bytes_r2),
+        fonte_bucket_r2,
+    )
+    cols[1].metric(
+        "Class A Operations",
+        _uso.formatar_numero(classe_a_r2),
+        "snapshot oficial" if snapshot_r2 else "registre o snapshot abaixo",
+    )
+    cols[2].metric(
+        "Class B Operations",
+        _uso.formatar_numero(classe_b_r2),
+        "snapshot oficial" if snapshot_r2 else "registre o snapshot abaixo",
+    )
+    cols[3].metric(
+        "Custo estimado do ciclo",
+        _uso.formatar_usd(cotas_r2["custo_total_usd"]),
+        _uso.formatar_brl(cotas_r2["custo_total_usd"], precos),
+    )
+    st.dataframe([
+        {
+            "Métrica": linha["metrica"],
+            "Uso": (
+                _uso.formatar_bytes(linha["uso"])
+                if linha["metrica"] == "Bucket Size"
+                else _uso.formatar_numero(linha["uso"])
+            ),
+            "Franquia mensal": (
+                _uso.formatar_bytes(linha["limite"])
+                if linha["metrica"] == "Bucket Size"
+                else _uso.formatar_numero(linha["limite"])
+            ),
+            "Uso da franquia (%)": round(linha["percentual"], 2),
+            "Status": linha["status"],
+            "Fonte": (
+                fonte_bucket_r2
+                if linha["metrica"] == "Bucket Size"
+                else "snapshot oficial registrado"
+                if snapshot_r2 else "aguardando snapshot"
+            ),
+        }
+        for linha in cotas_r2["linhas"]
+    ], use_container_width=True, hide_index=True)
+    if snapshot_r2:
+        st.caption(
+            "Último snapshot oficial do R2"
+            + (
+                f" ({snapshot_r2.get('periodo')})"
+                if snapshot_r2.get("periodo") else ""
+            )
+            + f", registrado em {snapshot_r2_quando} UTC. "
+            "Com `CLOUDFLARE_API_TOKEN` de leitura configurado, a "
+            "consulta oficial abaixo traz operações e banda sem snapshot "
+            "manual."
+        )
+    with st.expander("Registrar snapshot oficial do R2"):
+        st.caption(
+            "Copie os valores da tela Usage do bucket na Cloudflare. "
+            "O snapshot guarda o histórico do ciclo e alimenta as "
+            "franquias acima sem duplicar uploads medidos."
+        )
+        col_r2_1, col_r2_2, col_r2_3 = st.columns(3)
+        with col_r2_1:
+            snap_r2_bucket = st.number_input(
+                "Bucket Size (GB)", min_value=0.0, step=0.01,
+                value=float(snapshot_r2.get("bucket_gb") or 0),
+                key="_admin_r2_snap_bucket",
+            )
+        with col_r2_2:
+            snap_r2_classe_a = st.number_input(
+                "Class A Operations", min_value=0, step=1,
+                value=int(snapshot_r2.get("classe_a") or 0),
+                key="_admin_r2_snap_classe_a",
+            )
+        with col_r2_3:
+            snap_r2_classe_b = st.number_input(
+                "Class B Operations", min_value=0, step=1,
+                value=int(snapshot_r2.get("classe_b") or 0),
+                key="_admin_r2_snap_classe_b",
+            )
+        snap_r2_periodo = st.text_input(
+            "Período do snapshot",
+            value=str(snapshot_r2.get("periodo") or ""),
+            placeholder="ex.: 1 a 17 dez/2026",
+            key="_admin_r2_snap_periodo",
+        )
+        if st.button("Salvar snapshot do R2", key="_admin_r2_snap_salvar"):
+            salvo_r2 = registrar_evento_uso(
+                fornecedor="cloudflare_r2",
+                servico=nome_bucket_r2,
+                operacao="snapshot_oficial",
+                quantidade=1,
+                unidade="snapshot",
+                custo_usd=0,
+                custo_fonte="snapshot_oficial_manual",
+                status="sucesso",
+                metadados={
+                    "bucket_gb": float(snap_r2_bucket),
+                    "classe_a": int(snap_r2_classe_a),
+                    "classe_b": int(snap_r2_classe_b),
+                    "periodo": str(snap_r2_periodo or "")[:80],
+                    "storage_class": "Standard",
+                },
+            )
+            if salvo_r2:
+                _eventos_uso_admin_cache.clear()
+                st.success("Snapshot oficial do R2 salvo.")
+                st.rerun()
+            else:
+                st.error("Não consegui salvar o snapshot oficial do R2.")
+
+    try:
+        inicio_mes_r2, fim_mes_r2 = _uso.periodo_datas("mes_atual")
+        uploads_r2 = _uso.resumo_r2_uploads(
+            _eventos_uso_admin_cache(
+                inicio_mes_r2, fim_mes_r2, "cloudflare_r2", usuario_filtro
+            )
+        )
+        st.caption(
+            "Uploads de mídia medidos pela plataforma no mês atual: "
+            f"{_uso.formatar_numero(uploads_r2['objetos'])} objetos · "
+            f"{_uso.formatar_bytes(uploads_r2['bytes'])} enviados · "
+            f"{_uso.formatar_usd(uploads_r2['custo_usd'])} estimado sem "
+            "franquia. O histórico medido começa na ativação."
+        )
+    except Exception as exc:
+        st.caption(f"Uploads medidos do R2 indisponíveis: {exc}")
+
     if not inventario_r2:
         st.caption(
             "Clique em “Atualizar inventário atual do R2” acima para listar "
@@ -25149,18 +25324,16 @@ def _render_admin_uso_custos():
     elif not inventario_r2.get("disponivel"):
         st.warning(inventario_r2.get("erro") or "Inventário do R2 indisponível.")
     else:
-        custo_storage = _uso.custo_r2_armazenamento_usd(inventario_r2["bytes"], precos)
-        cols = st.columns(4)
+        cols = st.columns(3)
         cols[0].metric("Objetos atuais", _uso.formatar_numero(inventario_r2["objetos"]))
         cols[1].metric("Armazenado atual", _uso.formatar_bytes(inventario_r2["bytes"]))
-        cols[2].metric(
-            "Storage estimado/mês",
-            _uso.formatar_usd(custo_storage),
-            _uso.formatar_brl(custo_storage, precos),
-        )
-        cols[3].metric("Egress", "Grátis no R2")
+        cols[2].metric("Egress", "Grátis no R2")
         if inventario_r2.get("truncado"):
             st.warning("Inventário truncado no limite de segurança de objetos.")
+        rotulos_prefixo_r2 = {
+            "checkpoints": "checkpoints/ (coleta Google Ads)",
+            "manifests": "manifests/ (coleta Google Ads)",
+        }
         linhas_r2 = []
         for dono, dados in sorted(
             (inventario_r2.get("por_usuario") or {}).items(),
@@ -25169,10 +25342,20 @@ def _render_admin_uso_custos():
         )[:100]:
             perfil = perfil_por_id.get(dono, {})
             linhas_r2.append({
-                "Usuário/prefixo": perfil.get("email") or dono,
+                "Usuário/prefixo": (
+                    perfil.get("email")
+                    or rotulos_prefixo_r2.get(dono)
+                    or dono
+                ),
                 "Objetos": dados.get("objetos", 0),
                 "Armazenado": _uso.formatar_bytes(dados.get("bytes", 0)),
                 "Bytes": dados.get("bytes", 0),
+                "% do bucket": round(
+                    _uso.percentual_uso(
+                        dados.get("bytes", 0), inventario_r2.get("bytes", 0)
+                    ),
+                    2,
+                ),
             })
         if linhas_r2:
             st.dataframe(linhas_r2, use_container_width=True, hide_index=True)

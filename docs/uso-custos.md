@@ -25,7 +25,12 @@ Depois do deploy e da migração, cada operação relevante grava um evento em
   operação/rota, limite mensal opcional via
   `RAPIDAPI_LIMITE_CHAMADAS_MES` e registro de foto oficial do console
   para guardar o histórico anterior à medição sem duplicar chamadas.
-- Cloudflare R2/mídias: objetos e bytes enviados por usuário; inventário
+- Cloudflare R2/mídias: seção dedicada com Bucket Size, Class A/B
+  Operations contra as franquias mensais (10 GB, 1M e 10M), custo
+  estimado do ciclo, snapshot oficial copiado da tela Usage,
+  uploads medidos no mês e inventário por usuário/prefixo
+  (incluindo `checkpoints/` e `manifests/`); objetos e bytes
+  enviados por usuário; inventário
   atual do bucket sob demanda, no total e por prefixo de usuário.
 - OCR/EasyOCR e Whisper: itens, duração, sucesso/erro e custo interno
   opcional por hora de CPU.

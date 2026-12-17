@@ -629,6 +629,88 @@ def resumo_apify(eventos, *, fuso_horas=-3):
     }
 
 
+LIMITES_R2_GRATIS = {
+    "armazenamento_gb": 10,
+    "classe_a": 1_000_000,
+    "classe_b": 10_000_000,
+}
+
+
+def cotas_r2(bucket_bytes=0, classe_a=0, classe_b=0, precos=None):
+    """Uso do R2 contra as franquias mensais e custo estimado.
+
+    Storage usa o tamanho atual como aproximação de GB-month; a
+    fatura real usa a média do pico diário. Operações usam as
+    franquias de 1M Classe A e 10M Classe B.
+    """
+    precos = precos_com_sobreposicao(precos)
+    bucket_bytes = max(0.0, _numero(bucket_bytes))
+    classe_a = max(0.0, _numero(classe_a))
+    classe_b = max(0.0, _numero(classe_b))
+    limite_bytes = LIMITES_R2_GRATIS["armazenamento_gb"] * 1024 ** 3
+    custo_storage = custo_r2_armazenamento_usd(bucket_bytes, precos)
+    custo_operacoes = custo_r2_operacoes_usd(classe_a, classe_b, precos)
+    linhas = [
+        {
+            "metrica": "Bucket Size",
+            "uso": bucket_bytes,
+            "limite": limite_bytes,
+            "percentual": percentual_uso(bucket_bytes, limite_bytes),
+        },
+        {
+            "metrica": "Class A Operations",
+            "uso": classe_a,
+            "limite": LIMITES_R2_GRATIS["classe_a"],
+            "percentual": percentual_uso(
+                classe_a, LIMITES_R2_GRATIS["classe_a"]
+            ),
+        },
+        {
+            "metrica": "Class B Operations",
+            "uso": classe_b,
+            "limite": LIMITES_R2_GRATIS["classe_b"],
+            "percentual": percentual_uso(
+                classe_b, LIMITES_R2_GRATIS["classe_b"]
+            ),
+        },
+    ]
+    for linha in linhas:
+        linha["status"] = status_quota(linha["percentual"])
+    return {
+        "linhas": linhas,
+        "custo_storage_usd": custo_storage,
+        "custo_operacoes_usd": custo_operacoes,
+        "custo_total_usd": custo_storage + custo_operacoes,
+    }
+
+
+def resumo_r2_uploads(eventos):
+    """Uploads de mídia medidos pela plataforma no período."""
+    medidos = [
+        evento for evento in eventos or []
+        if isinstance(evento, dict)
+        and str(evento.get("fornecedor") or "") == "cloudflare_r2"
+        and str(evento.get("operacao") or "") != "snapshot_oficial"
+    ]
+    objetos = sum(_numero(evento.get("quantidade")) for evento in medidos)
+    bytes_total = sum(
+        _numero(evento.get("bytes_quantidade")) for evento in medidos
+    )
+    custo = sum(_numero(evento.get("custo_usd")) for evento in medidos)
+    erros = sum(
+        1 for evento in medidos
+        if str(evento.get("status") or "").lower()
+        in ("erro", "error", "falha", "failed")
+    )
+    return {
+        "eventos": len(medidos),
+        "objetos": objetos,
+        "bytes": bytes_total,
+        "custo_usd": custo,
+        "erros": erros,
+    }
+
+
 MESES_PT = (
     "jan", "fev", "mar", "abr", "mai", "jun",
     "jul", "ago", "set", "out", "nov", "dez",

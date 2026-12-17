@@ -248,6 +248,37 @@ outra_metrica 9
         self.assertEqual(resumo["objetos"], 3)
         self.assertEqual(resumo["bytes"], 300)
 
+    def test_resumo_gemini(self):
+        eventos = [
+            {
+                "fornecedor": "gemini", "servico": "gemini-2.5-flash",
+                "operacao": "Análise", "status": "sucesso",
+                "tokens_entrada": 1000, "tokens_saida": 500,
+                "tokens_total": 1500, "custo_usd": 0.002,
+                "duracao_ms": 2000, "criado_em": "2026-12-17T12:00:00Z",
+            },
+            {
+                "fornecedor": "gemini", "servico": "gemini-2.5-flash",
+                "operacao": "Análise", "status": "erro",
+                "duracao_ms": 1000, "criado_em": "2026-12-17T13:00:00Z",
+                "metadados": {"erro_tipo": "ServiceUnavailable"},
+            },
+            {
+                "fornecedor": "gemini", "servico": "gemini-2.5-flash",
+                "operacao": "Análise", "status": "bloqueado",
+                "criado_em": "2026-12-17T14:00:00Z",
+            },
+        ]
+        resumo = uso.resumo_gemini(eventos)
+        self.assertEqual(resumo["total"]["solicitacoes"], 2)
+        self.assertEqual(resumo["total"]["bloqueados"], 1)
+        self.assertEqual(resumo["total"]["taxa_sucesso_pct"], 50)
+        self.assertEqual(resumo["total"]["tokens_entrada"], 1000)
+        self.assertEqual(
+            resumo["erros_por_tipo"],
+            [{"erro": "ServiceUnavailable", "quantidade": 1}],
+        )
+
     def test_formatacao(self):
         self.assertEqual(uso.formatar_bytes(1_500_000), "1,50 MB")
         self.assertEqual(uso.formatar_numero(1234567), "1.234.567")

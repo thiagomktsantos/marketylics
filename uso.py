@@ -984,3 +984,114 @@ def periodo_datas(nome, hoje=None):
         else:
             fim = inicio.replace(month=inicio.month + 1)
     return inicio.isoformat(), fim.isoformat()
+
+
+def _percentil(valores, percentual):
+    ordenados = sorted(_numero(valor) for valor in valores)
+    if not ordenados:
+        return 0.0
+    if len(ordenados) == 1:
+        return ordenados[0]
+    posicao = (len(ordenados) - 1) * max(0.0, min(100.0, percentual)) / 100
+    inferior = int(posicao)
+    superior = min(inferior + 1, len(ordenados) - 1)
+    fracao = posicao - inferior
+    return ordenados[inferior] * (1 - fracao) + ordenados[superior] * fracao
+
+
+def visao_mercadologica_planos(usuarios, cotas_por_plano, precos_brl=None,
+                               usd_brl=5.4):
+    """Qual plano cada usuário realmente usa, e quanto isso custa.
+
+    ``usuarios``: dicts com email, plano_atual, coleta_ads, coleta_redes,
+    analise_ia e custo_usd do mês. ``cotas_por_plano``: plano -> ação ->
+    limite mensal (None = ilimitado), na ordem crescente dos planos.
+    O plano ideal é o menor plano cuja cota comporta o uso do mês.
+    """
+    precos_brl = precos_brl or {}
+    planos = list(cotas_por_plano)
+    acoes = ("coleta_ads", "coleta_redes", "analise_ia")
+    linhas_usuarios = []
+    for usuario in usuarios or []:
+        uso_usuario = {
+            acao: max(0, int(_numero(usuario.get(acao)))) for acao in acoes
+        }
+        plano_ideal = planos[-1] if planos else ""
+        for plano in planos:
+            limites = cotas_por_plano.get(plano) or {}
+            if all(
+                limites.get(acao) is None
+                or uso_usuario[acao] <= _numero(limites.get(acao))
+                for acao in acoes
+            ):
+                plano_ideal = plano
+                break
+        atual = str(usuario.get("plano_atual") or "")
+        indice_atual = planos.index(atual) if atual in planos else -1
+        indice_ideal = planos.index(plano_ideal) if plano_ideal in planos else -1
+        if indice_ideal > indice_atual:
+            movimento = "precisa upgrade"
+        elif 0 <= indice_ideal < indice_atual:
+            movimento = "cabe em plano menor"
+        else:
+            movimento = "plano certo"
+        linhas_usuarios.append({
+            "email": usuario.get("email") or "",
+            "plano_atual": atual,
+            "plano_ideal": plano_ideal,
+            "movimento": movimento,
+            **uso_usuario,
+            "acoes_cota": sum(uso_usuario.values()),
+            "custo_usd": _numero(usuario.get("custo_usd")),
+        })
+
+    linhas_planos = []
+    for plano in planos:
+        ideais = [u for u in linhas_usuarios if u["plano_ideal"] == plano]
+        custos = [u["custo_usd"] for u in ideais]
+        preco = _numero(precos_brl.get(plano))
+        custo_medio_brl = (
+            sum(custos) / len(custos) * _numero(usd_brl) if custos else 0.0
+        )
+        linhas_planos.append({
+            "plano": plano,
+            "usuarios_ideais": len(ideais),
+            "participacao_pct": (
+                len(ideais) / len(linhas_usuarios) * 100
+                if linhas_usuarios else 0.0
+            ),
+            "custo_medio_usd": sum(custos) / len(custos) if custos else 0.0,
+            "custo_p80_usd": _percentil(custos, 80),
+            "maior_custo_usd": max(custos) if custos else 0.0,
+            "preco_brl": preco,
+            "margem_media_brl": preco - custo_medio_brl if preco else None,
+            "receita_potencial_brl": preco * len(ideais),
+        })
+
+    percentis_uso = {
+        acao: {
+            "p50": _percentil([u[acao] for u in linhas_usuarios], 50),
+            "p80": _percentil([u[acao] for u in linhas_usuarios], 80),
+            "p95": _percentil([u[acao] for u in linhas_usuarios], 95),
+            "maximo": max((u[acao] for u in linhas_usuarios), default=0),
+        }
+        for acao in acoes
+    }
+    custos_todos = [u["custo_usd"] for u in linhas_usuarios]
+    return {
+        "usuarios": linhas_usuarios,
+        "planos": linhas_planos,
+        "percentis_uso": percentis_uso,
+        "custo_medio_usuario_usd": (
+            sum(custos_todos) / len(custos_todos) if custos_todos else 0.0
+        ),
+        "custo_p80_usuario_usd": _percentil(custos_todos, 80),
+        "maior_custo_usuario_usd": max(custos_todos) if custos_todos else 0.0,
+        "precisam_upgrade": sum(
+            1 for u in linhas_usuarios if u["movimento"] == "precisa upgrade"
+        ),
+        "cabem_menor": sum(
+            1 for u in linhas_usuarios
+            if u["movimento"] == "cabe em plano menor"
+        ),
+    }

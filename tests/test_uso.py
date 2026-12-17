@@ -291,6 +291,32 @@ outra_metrica 9
         self.assertFalse(inicial_salva)
         self.assertEqual(salva["tokens_entrada"], 1)
 
+    def test_visao_mercadologica_planos(self):
+        cotas = {
+            "free": {"coleta_ads": 5, "coleta_redes": 5, "analise_ia": 5},
+            "starter": {"coleta_ads": 30, "coleta_redes": 30, "analise_ia": 40},
+            "pro": {"coleta_ads": 150, "coleta_redes": 150, "analise_ia": 200},
+            "agencia": {"coleta_ads": None, "coleta_redes": None, "analise_ia": None},
+        }
+        usuarios = [
+            {"email": "a@x", "plano_atual": "pro", "coleta_ads": 3,
+             "coleta_redes": 2, "analise_ia": 4, "custo_usd": 0.10},
+            {"email": "b@x", "plano_atual": "starter", "coleta_ads": 80,
+             "coleta_redes": 10, "analise_ia": 10, "custo_usd": 1.00},
+            {"email": "c@x", "plano_atual": "pro", "coleta_ads": 20,
+             "coleta_redes": 20, "analise_ia": 30, "custo_usd": 0.50},
+        ]
+        visao = uso.visao_mercadologica_planos(
+            usuarios, cotas, {"starter": 99, "pro": 199}, usd_brl=5.0
+        )
+        ideais = {u["email"]: u["plano_ideal"] for u in visao["usuarios"]}
+        self.assertEqual(ideais, {"a@x": "free", "b@x": "pro", "c@x": "starter"})
+        self.assertEqual(visao["precisam_upgrade"], 1)
+        self.assertEqual(visao["cabem_menor"], 2)
+        starter = [p for p in visao["planos"] if p["plano"] == "starter"][0]
+        self.assertEqual(starter["usuarios_ideais"], 1)
+        self.assertAlmostEqual(starter["margem_media_brl"], 99 - 0.5 * 5)
+
     def test_formatacao(self):
         self.assertEqual(uso.formatar_bytes(1_500_000), "1,50 MB")
         self.assertEqual(uso.formatar_numero(1234567), "1.234.567")

@@ -9,6 +9,14 @@ RapidAPI, Supabase, Cloudflare R2 e Consulta oficial. A Visão geral
 mostra os dados das telas enviadas por Thiago em 17/12/2026, que já
 vêm preenchidos nos formulários de snapshot de cada fornecedor.
 
+Os dados das telas enviadas em 17/12/2026 são a foto oficial inicial
+(`DADOS_ENVIADOS_20261217` em `uso.py`): aparecem nos cards de Gemini,
+Apify e RapidAPI e alimentam as tabelas de cotas do Supabase e do R2
+mesmo antes de qualquer snapshot ser salvo. Um snapshot salvo depois
+substitui a foto inicial nas tabelas. A foto não entra na medição por
+evento, para não duplicar o que a plataforma passar a medir; os cards
+"Medido pela plataforma nesta janela" mostram só eventos novos.
+
 ## O que é medido pela plataforma
 
 Depois do deploy e da migração, cada operação relevante grava um evento em

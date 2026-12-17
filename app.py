@@ -24603,6 +24603,33 @@ div[data-testid="stMetric"] {
             st.caption(f"Gemini indisponível nesta janela: {erro_gemini}")
         resumo_gemini = _uso.resumo_gemini(eventos_gemini)
         total_gemini = resumo_gemini["total"]
+        foto_gemini = _uso.DADOS_ENVIADOS_20261217["gemini"]
+        st.markdown("#### Foto oficial que você enviou")
+        cols = st.columns(4)
+        cols[0].metric(
+            "Tokens de entrada (foto)",
+            _uso.formatar_numero(foto_gemini["tokens_entrada"]),
+            foto_gemini["periodo"],
+        )
+        cols[1].metric(
+            "Tokens de saída (foto)",
+            _uso.formatar_numero(foto_gemini["tokens_saida"]),
+            "nível gratuito",
+        )
+        cols[2].metric(
+            "Solicitações (foto)",
+            _uso.formatar_numero(foto_gemini["solicitacoes"]),
+            "erros 503 no início de dez/2026",
+        )
+        cols[3].metric(
+            "Custo da foto se fosse pago",
+            _uso.formatar_usd(_uso.custo_gemini_usd(
+                foto_gemini["tokens_entrada"], foto_gemini["tokens_saida"],
+                0, precos,
+            )),
+            "cobrança real: US$ 0,00 no nível gratuito",
+        )
+        st.markdown("#### Medido pela plataforma nesta janela")
         cols = st.columns(4)
         cols[0].metric(
             "Total de tokens de entrada",
@@ -24633,7 +24660,8 @@ div[data-testid="stMetric"] {
             )
         if not eventos_gemini:
             st.info(
-                "Ainda não há chamadas Gemini medidas nesta janela. Depois "
+                "Os cards acima já mostram a foto que você enviou. Ainda " 
+                "não há chamadas Gemini medidas nesta janela. Depois "
                 "de uma análise de IA, clique em Atualizar acompanhamento "
                 "mensal ou recarregue a página."
             )
@@ -24893,6 +24921,22 @@ div[data-testid="stMetric"] {
             st.caption(f"Apify indisponível nesta janela: {erro_apify}")
         resumo_apify = _uso.resumo_apify(eventos_apify)
         total_apify = resumo_apify["total"]
+        foto_apify = _uso.DADOS_ENVIADOS_20261217["apify"]
+        st.markdown("#### Foto oficial que você enviou")
+        cols = st.columns(4)
+        cols[0].metric(
+            "Facebook Ad Library Scraper",
+            f"US$ {foto_apify['preco_1000_anuncios_usd']:.2f}".replace(".", ","),
+            "a partir de, por 1.000 anúncios",
+        )
+        cols[1].metric(
+            "Usage da conta (foto)",
+            _uso.formatar_usd(foto_apify["usage_usd"]),
+            f"de {_uso.formatar_usd(foto_apify['limite_credito_usd'])} de crédito",
+        )
+        cols[2].metric("RAM da conta (foto)", "0 MB", "de 16 GB")
+        cols[3].metric("Foto enviada em", "17/12/2026", foto_apify["periodo"])
+        st.markdown("#### Medido pela plataforma nesta janela")
         cols = st.columns(4)
         cols[0].metric(
             "Runs",
@@ -25088,6 +25132,28 @@ div[data-testid="stMetric"] {
             st.caption(f"RapidAPI indisponível nesta janela: {erro_rapidapi}")
         resumo_rapidapi = _uso.resumo_rapidapi(eventos_rapidapi)
         total_rapidapi = resumo_rapidapi["total"]
+        foto_rapidapi = _uso.DADOS_ENVIADOS_20261217["rapidapi"]
+        st.markdown("#### Foto oficial que você enviou")
+        cols = st.columns(4)
+        cols[0].metric(
+            "API Calls (foto)",
+            _uso.formatar_numero(foto_rapidapi["chamadas"]),
+            foto_rapidapi["periodo"],
+        )
+        cols[1].metric(
+            "Errors (foto)",
+            f"{foto_rapidapi['taxa_erro_pct']:.0f}%",
+            "taxa média de erro",
+        )
+        cols[2].metric(
+            "Latency (foto)",
+            f"{foto_rapidapi['latencia_media_ms']:,.2f} ms".replace(",", "X").replace(".", ",").replace("X", "."),
+            "latência média",
+        )
+        cols[3].metric(
+            "APIs da foto", "2", "Instagram Looter · Instagram Data",
+        )
+        st.markdown("#### Medido pela plataforma nesta janela")
         cols = st.columns(4)
         cols[0].metric(
             "API Calls",
@@ -25111,7 +25177,8 @@ div[data-testid="stMetric"] {
         )
         if not eventos_rapidapi:
             st.info(
-                "Ainda não há chamadas RapidAPI medidas nesta janela. Depois "
+                "Os cards acima já mostram a foto que você enviou. Ainda "
+                "não há chamadas RapidAPI medidas nesta janela. Depois "
                 "de uma coleta de redes, clique em Atualizar acompanhamento "
                 "mensal ou recarregue a página."
             )
@@ -25331,6 +25398,9 @@ div[data-testid="stMetric"] {
                     snapshot_quando = str(linhas_snapshot[0].get("criado_em") or "")[:16].replace("T", " ")
             except Exception:
                 snapshot_supabase = {}
+            foto_supabase, foto_supabase_inicial = (
+                _uso.snapshot_ou_dados_enviados("supabase", snapshot_supabase)
+            )
             banco_mb = _uso._numero(dados_supabase.get("banco_bytes")) / 1_000_000
             linhas_quota_supabase = []
 
@@ -25349,9 +25419,9 @@ div[data-testid="stMetric"] {
                 })
 
             _linha_quota_supabase(
-                "Egress", snapshot_supabase.get("egress_gb"),
+                "Egress", foto_supabase.get("egress_gb"),
                 limites_supabase["egress_gb"], "GB",
-                "snapshot oficial" if snapshot_supabase else "registrar snapshot abaixo",
+                "dados que você enviou em 17/12/2026" if foto_supabase_inicial else "snapshot oficial salvo",
             )
             _linha_quota_supabase(
                 "Database size", banco_mb, limites_supabase["banco_mb"], "MB",
@@ -25359,24 +25429,24 @@ div[data-testid="stMetric"] {
             )
             _linha_quota_supabase(
                 "Monthly active users",
-                snapshot_supabase.get("usuarios_ativos_mes"),
+                foto_supabase.get("usuarios_ativos_mes"),
                 limites_supabase["usuarios_ativos_mes"], "usuários",
-                "snapshot oficial" if snapshot_supabase else "registrar snapshot abaixo",
+                "dados que você enviou em 17/12/2026" if foto_supabase_inicial else "snapshot oficial salvo",
             )
             _linha_quota_supabase(
-                "File storage", snapshot_supabase.get("file_storage_gb"),
+                "File storage", foto_supabase.get("file_storage_gb"),
                 limites_supabase["file_storage_gb"], "GB",
-                "snapshot oficial" if snapshot_supabase else "registrar snapshot abaixo",
+                "dados que você enviou em 17/12/2026" if foto_supabase_inicial else "snapshot oficial salvo",
             )
             _linha_quota_supabase(
-                "Log Ingestion", snapshot_supabase.get("log_ingestion_gb"),
+                "Log Ingestion", foto_supabase.get("log_ingestion_gb"),
                 limites_supabase["log_ingestion_gb"], "GB",
-                "snapshot oficial" if snapshot_supabase else "registrar snapshot abaixo",
+                "dados que você enviou em 17/12/2026" if foto_supabase_inicial else "snapshot oficial salvo",
             )
             _linha_quota_supabase(
-                "Log Query", snapshot_supabase.get("log_query_gb"),
+                "Log Query", foto_supabase.get("log_query_gb"),
                 limites_supabase["log_query_gb"], "GB",
-                "snapshot oficial" if snapshot_supabase else "registrar snapshot abaixo",
+                "dados que você enviou em 17/12/2026" if foto_supabase_inicial else "snapshot oficial salvo",
             )
             st.markdown("#### Cotas do plano Supabase")
             st.dataframe(linhas_quota_supabase, use_container_width=True, hide_index=True)
@@ -25392,11 +25462,11 @@ div[data-testid="stMetric"] {
                 )
             else:
                 st.caption(
-                    "Egress, usuários ativos, file storage e logs não são "
-                    "expostos pela API pública do Supabase. Registre uma vez "
-                    "os valores da tela Free plan usage no formulário abaixo; "
-                    "eles ficam salvos e o painel passa a mostrar o percentual "
-                    "de cada cota sem você abrir o Supabase."
+                    "A tabela acima já usa os dados da tela que você "
+                    "enviou em 17/12/2026. Egress, usuários ativos, file "
+                    "storage e logs não são expostos pela API pública do "
+                    "Supabase; quando quiser atualizar a foto, salve os "
+                    "valores novos no formulário abaixo."
                 )
             with st.expander("Registrar snapshot oficial do Supabase"):
                 st.caption(
@@ -25522,16 +25592,22 @@ div[data-testid="stMetric"] {
         except Exception:
             snapshot_r2 = {}
 
+        foto_r2, foto_r2_inicial = _uso.snapshot_ou_dados_enviados(
+            "cloudflare_r2", snapshot_r2
+        )
         bucket_bytes_r2 = 0
         fonte_bucket_r2 = "sem inventário nem snapshot"
         if inventario_r2 and inventario_r2.get("disponivel"):
             bucket_bytes_r2 = _uso._numero(inventario_r2.get("bytes"))
             fonte_bucket_r2 = "inventário atual do bucket"
-        elif snapshot_r2.get("bucket_gb") is not None:
-            bucket_bytes_r2 = _uso._numero(snapshot_r2.get("bucket_gb")) * 1024 ** 3
-            fonte_bucket_r2 = "snapshot oficial registrado"
-        classe_a_r2 = _uso._numero(snapshot_r2.get("classe_a"))
-        classe_b_r2 = _uso._numero(snapshot_r2.get("classe_b"))
+        elif foto_r2.get("bucket_gb") is not None:
+            bucket_bytes_r2 = _uso._numero(foto_r2.get("bucket_gb")) * 1024 ** 3
+            fonte_bucket_r2 = (
+                "dados que você enviou em 17/12/2026"
+                if foto_r2_inicial else "snapshot oficial registrado"
+            )
+        classe_a_r2 = _uso._numero(foto_r2.get("classe_a"))
+        classe_b_r2 = _uso._numero(foto_r2.get("classe_b"))
         cotas_r2 = _uso.cotas_r2(
             bucket_bytes=bucket_bytes_r2,
             classe_a=classe_a_r2,
@@ -25547,12 +25623,12 @@ div[data-testid="stMetric"] {
         cols[1].metric(
             "Class A Operations",
             _uso.formatar_numero(classe_a_r2),
-            "snapshot oficial" if snapshot_r2 else "registre o snapshot abaixo",
+            "dados que você enviou" if foto_r2_inicial else "snapshot oficial salvo",
         )
         cols[2].metric(
             "Class B Operations",
             _uso.formatar_numero(classe_b_r2),
-            "snapshot oficial" if snapshot_r2 else "registre o snapshot abaixo",
+            "dados que você enviou" if foto_r2_inicial else "snapshot oficial salvo",
         )
         cols[3].metric(
             "Custo estimado do ciclo",
@@ -25577,8 +25653,8 @@ div[data-testid="stMetric"] {
                 "Fonte": (
                     fonte_bucket_r2
                     if linha["metrica"] == "Bucket Size"
-                    else "snapshot oficial registrado"
-                    if snapshot_r2 else "aguardando snapshot"
+                    else "dados que você enviou em 17/12/2026"
+                    if foto_r2_inicial else "snapshot oficial registrado"
                 ),
             }
             for linha in cotas_r2["linhas"]

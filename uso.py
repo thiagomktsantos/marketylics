@@ -1,0 +1,347 @@
+"""Regras puras de medição de uso/custos do Marketylics.
+
+Este módulo não acessa rede, Streamlit nem banco: ele só normaliza
+eventos, estima custos com preços configuráveis e agrega os eventos
+para a página Administração → Uso e custos. Isso permite testar a
+matemática isoladamente, sem executar o app inteiro.
+"""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from datetime import datetime, timezone
+import math
+
+
+# Preços padrão em USD. São apenas estimativas internas e podem ser
+# sobrescritos por secrets do app (ver _precos_uso no app.py), porque
+# tabela de fornecedor muda sem o código mudar.
+PRECOS_PADRAO = {
+    # Gemini 2.5 Flash / modelo equivalente roteado: USD por 1M tokens.
+    "gemini_entrada_1m_usd": 0.30,
+    "gemini_cache_1m_usd": 0.03,
+    "gemini_saida_1m_usd": 2.50,
+    # RapidAPI depende do plano/endpoint contratado; 0 = mostrar uso
+    # sem inventar custo até Thiago configurar o preço por requisição.
+    "rapidapi_requisicao_usd": 0.0,
+    # Cloudflare R2 Standard.
+    "r2_gb_mes_usd": 0.015,
+    "r2_classe_a_1m_usd": 4.50,
+    "r2_classe_b_1m_usd": 0.36,
+    # Processamento local não tem fatura por item; fica em 0 por padrão
+    # e pode receber um custo interno por hora de CPU se desejado.
+    "cpu_local_hora_usd": 0.0,
+    # Conversão apenas para exibição aproximada em reais.
+    "usd_brl": 5.40,
+}
+
+FORNECEDORES = {
+    "gemini": "Gemini / IA",
+    "apify": "Apify",
+    "rapidapi": "RapidAPI / Instagram",
+    "supabase": "Supabase",
+    "cloudflare_r2": "Cloudflare R2",
+    "local": "Processamento local",
+    "outro": "Outro",
+}
+
+
+def _numero(valor, padrao=0.0):
+    try:
+        numero = float(valor)
+    except (TypeError, ValueError):
+        return float(padrao)
+    return numero if math.isfinite(numero) else float(padrao)
+
+
+def _inteiro(valor, padrao=0):
+    return max(0, int(_numero(valor, padrao)))
+
+
+def precos_com_sobreposicao(sobreposicao=None):
+    """Mescla preços configurados sobre os padrões, ignorando inválidos."""
+    precos = dict(PRECOS_PADRAO)
+    for chave, valor in (sobreposicao or {}).items():
+        if chave in precos and valor is not None and str(valor).strip() != "":
+            numero = _numero(valor, precos[chave])
+            if numero >= 0:
+                precos[chave] = numero
+    return precos
+
+
+def custo_gemini_usd(tokens_entrada=0, tokens_saida=0, tokens_cache=0, precos=None):
+    """Estimativa do Gemini separando cache da entrada normal."""
+    precos = precos_com_sobreposicao(precos)
+    entrada = _inteiro(tokens_entrada)
+    saida = _inteiro(tokens_saida)
+    cache = min(entrada, _inteiro(tokens_cache))
+    entrada_normal = entrada - cache
+    return (
+        entrada_normal * precos["gemini_entrada_1m_usd"]
+        + cache * precos["gemini_cache_1m_usd"]
+        + saida * precos["gemini_saida_1m_usd"]
+    ) / 1_000_000
+
+
+def custo_r2_armazenamento_usd(bytes_armazenados=0, precos=None, *, aplicar_franquia=True):
+    """Estimativa mensal do R2 a partir do tamanho atual do bucket.
+
+    A fatura real usa média do pico diário em GB-month e franquias; aqui
+    o painel deixa isso explícito e usa o inventário atual como base.
+    """
+    precos = precos_com_sobreposicao(precos)
+    gb = max(0.0, _numero(bytes_armazenados)) / 1_000_000_000
+    if aplicar_franquia:
+        gb = max(0.0, gb - 10.0)
+    return gb * precos["r2_gb_mes_usd"]
+
+
+def custo_r2_operacoes_usd(classe_a=0, classe_b=0, precos=None, *, aplicar_franquia=True):
+    precos = precos_com_sobreposicao(precos)
+    a = _inteiro(classe_a)
+    b = _inteiro(classe_b)
+    if aplicar_franquia:
+        a = max(0, a - 1_000_000)
+        b = max(0, b - 10_000_000)
+    return (
+        a * precos["r2_classe_a_1m_usd"]
+        + b * precos["r2_classe_b_1m_usd"]
+    ) / 1_000_000
+
+
+def extrair_tokens_gemini(resposta):
+    """Lê usage_metadata de objetos/dicts sem depender do SDK do Google."""
+    uso = None
+    if isinstance(resposta, dict):
+        uso = resposta.get("usage_metadata") or resposta.get("usageMetadata")
+    else:
+        uso = getattr(resposta, "usage_metadata", None) or getattr(
+            resposta, "usageMetadata", None
+        )
+    if uso is None:
+        return {"entrada": 0, "saida": 0, "cache": 0, "pensamento": 0, "total": 0}
+
+    def campo(*nomes):
+        for nome in nomes:
+            if isinstance(uso, dict) and uso.get(nome) is not None:
+                return _inteiro(uso.get(nome))
+            valor = getattr(uso, nome, None)
+            if valor is not None:
+                return _inteiro(valor)
+        return 0
+
+    entrada = campo("prompt_token_count", "promptTokenCount", "input_token_count")
+    candidatos = campo(
+        "candidates_token_count", "candidatesTokenCount", "output_token_count"
+    )
+    pensamento = campo("thoughts_token_count", "thoughtsTokenCount")
+    cache = campo("cached_content_token_count", "cachedContentTokenCount")
+    total = campo("total_token_count", "totalTokenCount")
+    saida = candidatos + pensamento
+    if not total:
+        total = entrada + saida
+    return {
+        "entrada": entrada,
+        "saida": saida,
+        "cache": cache,
+        "pensamento": pensamento,
+        "total": total,
+    }
+
+
+def montar_evento(
+    *,
+    user_id=None,
+    fornecedor="outro",
+    servico="",
+    operacao="",
+    quantidade=1,
+    unidade="evento",
+    tokens_entrada=0,
+    tokens_saida=0,
+    tokens_cache=0,
+    tokens_total=0,
+    bytes_quantidade=0,
+    duracao_ms=0,
+    custo_usd=0,
+    custo_fonte="estimado",
+    status="sucesso",
+    metadados=None,
+):
+    """Evento pronto para inserir em public.uso_eventos.
+
+    Metadados devem ser seguros: nunca colocar token/chave, prompt,
+    resposta completa ou URL assinada aqui.
+    """
+    fornecedor = str(fornecedor or "outro").strip().lower()
+    if fornecedor not in FORNECEDORES:
+        fornecedor = "outro"
+    entrada = _inteiro(tokens_entrada)
+    saida = _inteiro(tokens_saida)
+    total = _inteiro(tokens_total) or (entrada + saida)
+    return {
+        "user_id": str(user_id) if user_id else None,
+        "fornecedor": fornecedor,
+        "servico": str(servico or "")[:120],
+        "operacao": str(operacao or "")[:160],
+        "quantidade": max(0.0, _numero(quantidade, 1)),
+        "unidade": str(unidade or "evento")[:40],
+        "tokens_entrada": entrada,
+        "tokens_saida": saida,
+        "tokens_cache": min(entrada, _inteiro(tokens_cache)),
+        "tokens_total": total,
+        "bytes_quantidade": _inteiro(bytes_quantidade),
+        "duracao_ms": _inteiro(duracao_ms),
+        "custo_usd": round(max(0.0, _numero(custo_usd)), 8),
+        "custo_fonte": str(custo_fonte or "estimado")[:40],
+        "status": str(status or "sucesso")[:40],
+        "metadados": dict(metadados or {}),
+    }
+
+
+def _data_evento(evento):
+    valor = evento.get("criado_em") or evento.get("created_at") or ""
+    if isinstance(valor, datetime):
+        return valor.date().isoformat()
+    texto = str(valor)
+    return texto[:10] if len(texto) >= 10 else "sem-data"
+
+
+def _novo_resumo():
+    return {
+        "eventos": 0,
+        "quantidade": 0.0,
+        "tokens_entrada": 0,
+        "tokens_saida": 0,
+        "tokens_cache": 0,
+        "tokens_total": 0,
+        "bytes": 0,
+        "duracao_ms": 0,
+        "custo_usd": 0.0,
+        "sucessos": 0,
+        "erros": 0,
+        "bloqueados": 0,
+    }
+
+
+def _acumular(resumo, evento):
+    resumo["eventos"] += 1
+    resumo["quantidade"] += _numero(evento.get("quantidade"), 1)
+    resumo["tokens_entrada"] += _inteiro(evento.get("tokens_entrada"))
+    resumo["tokens_saida"] += _inteiro(evento.get("tokens_saida"))
+    resumo["tokens_cache"] += _inteiro(evento.get("tokens_cache"))
+    resumo["tokens_total"] += _inteiro(evento.get("tokens_total"))
+    resumo["bytes"] += _inteiro(evento.get("bytes_quantidade"))
+    resumo["duracao_ms"] += _inteiro(evento.get("duracao_ms"))
+    resumo["custo_usd"] += _numero(evento.get("custo_usd"))
+    status = str(evento.get("status") or "sucesso").lower()
+    if status in ("erro", "error", "falha", "failed"):
+        resumo["erros"] += 1
+    elif status in ("bloqueado", "blocked"):
+        resumo["bloqueados"] += 1
+    else:
+        resumo["sucessos"] += 1
+
+
+def agregar_eventos(eventos):
+    """Agrega por total, fornecedor, usuário, operação e dia."""
+    total = _novo_resumo()
+    por_fornecedor = defaultdict(_novo_resumo)
+    por_usuario = defaultdict(_novo_resumo)
+    por_operacao = defaultdict(_novo_resumo)
+    por_dia = defaultdict(_novo_resumo)
+
+    for evento in eventos or []:
+        if not isinstance(evento, dict):
+            continue
+        fornecedor = str(evento.get("fornecedor") or "outro")
+        usuario = str(evento.get("user_id") or "sem-usuario")
+        operacao = " · ".join(
+            parte
+            for parte in (
+                FORNECEDORES.get(fornecedor, fornecedor),
+                str(evento.get("servico") or ""),
+                str(evento.get("operacao") or ""),
+            )
+            if parte
+        )
+        for resumo in (
+            total,
+            por_fornecedor[fornecedor],
+            por_usuario[usuario],
+            por_operacao[operacao],
+            por_dia[_data_evento(evento)],
+        ):
+            _acumular(resumo, evento)
+
+    def ordenado(mapa, *, por_chave=False):
+        itens = [{"chave": chave, **resumo} for chave, resumo in mapa.items()]
+        if por_chave:
+            return sorted(itens, key=lambda item: item["chave"])
+        return sorted(
+            itens,
+            key=lambda item: (item["custo_usd"], item["tokens_total"], item["eventos"]),
+            reverse=True,
+        )
+
+    return {
+        "total": total,
+        "por_fornecedor": ordenado(por_fornecedor),
+        "por_usuario": ordenado(por_usuario),
+        "por_operacao": ordenado(por_operacao),
+        "por_dia": ordenado(por_dia, por_chave=True),
+    }
+
+
+def formatar_usd(valor):
+    valor = _numero(valor)
+    if 0 < abs(valor) < 0.01:
+        return f"US$ {valor:.4f}".replace(".", ",")
+    return f"US$ {valor:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def formatar_brl(valor_usd, precos=None):
+    precos = precos_com_sobreposicao(precos)
+    valor = _numero(valor_usd) * precos["usd_brl"]
+    return f"R$ {valor:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def formatar_bytes(valor):
+    tamanho = max(0.0, _numero(valor))
+    unidades = ("B", "KB", "MB", "GB", "TB")
+    indice = 0
+    while tamanho >= 1000 and indice < len(unidades) - 1:
+        tamanho /= 1000
+        indice += 1
+    if indice == 0:
+        return f"{int(tamanho)} B"
+    return f"{tamanho:.2f} {unidades[indice]}".replace(".", ",")
+
+
+def formatar_numero(valor):
+    return f"{_numero(valor):,.0f}".replace(",", ".")
+
+
+def periodo_datas(nome, hoje=None):
+    """Retorna (inicio, fim_exclusivo) em datas ISO para filtros do painel."""
+    hoje = hoje or datetime.now(timezone.utc).date()
+    nome = str(nome or "mes_atual")
+    if nome == "hoje":
+        inicio = hoje
+        fim = hoje.fromordinal(hoje.toordinal() + 1)
+    elif nome == "7_dias":
+        inicio = hoje.fromordinal(hoje.toordinal() - 6)
+        fim = hoje.fromordinal(hoje.toordinal() + 1)
+    elif nome == "30_dias":
+        inicio = hoje.fromordinal(hoje.toordinal() - 29)
+        fim = hoje.fromordinal(hoje.toordinal() + 1)
+    elif nome == "mes_anterior":
+        fim = hoje.replace(day=1)
+        inicio = fim.fromordinal(fim.toordinal() - 1).replace(day=1)
+    else:  # mes_atual
+        inicio = hoje.replace(day=1)
+        if inicio.month == 12:
+            fim = inicio.replace(year=inicio.year + 1, month=1)
+        else:
+            fim = inicio.replace(month=inicio.month + 1)
+    return inicio.isoformat(), fim.isoformat()

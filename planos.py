@@ -142,3 +142,84 @@ def resumo_contagem_planos(perfis):
         else:
             contagem["free"] += 1
     return contagem
+
+
+PLANO_POR_LABEL = {label: plano for plano, label in PLANO_LABELS.items()}
+
+
+def _admin_como_bool(valor):
+    """bool de verdade, ou None se o valor não for interpretável."""
+    if isinstance(valor, bool):
+        return valor
+    if isinstance(valor, int) and valor in (0, 1):
+        return bool(valor)
+    if isinstance(valor, str):
+        texto = valor.strip().lower()
+        if texto in ("true", "1", "sim"):
+            return True
+        if texto in ("false", "0", "não", "nao"):
+            return False
+    return None
+
+
+def alteracoes_perfis_admin(origem, editado):
+    """Diff entre os perfis listados e a grade editada pelo admin.
+
+    ``origem``: lista de dicts do banco (user_id, email, plano interno
+    ex. "agencia", is_admin). ``editado``: lista de dicts da grade
+    (user_id, "Plano" com o label exibido ex. "BUSINESS" — ou "plano"
+    interno —, "Admin"/is_admin).
+
+    Devolve só as linhas alteradas, como dicts
+    {"user_id", "email", "plano" (interno, normalizado), "is_admin" (bool)},
+    na ordem em que aparecem em ``editado``.
+
+    Segurança (escolha documentada): linha com user_id desconhecido,
+    duplicado (vale a primeira ocorrência), plano/label inválido ou
+    admin não interpretável é IGNORADA — nunca cai num padrão. Assim um
+    valor estranho vindo da grade jamais vira gravação no banco.
+    """
+    origem_por_id = {}
+    for perfil in origem or []:
+        if not isinstance(perfil, dict):
+            continue
+        uid = str(perfil.get("user_id") or "").strip()
+        if uid and uid not in origem_por_id:
+            origem_por_id[uid] = perfil
+
+    alteracoes = []
+    vistos = set()
+    for linha in editado or []:
+        if not isinstance(linha, dict):
+            continue
+        uid = str(linha.get("user_id") or "").strip()
+        if not uid or uid in vistos or uid not in origem_por_id:
+            continue
+        vistos.add(uid)
+
+        texto_plano = str(linha.get("Plano", linha.get("plano")) or "").strip()
+        plano = PLANO_POR_LABEL.get(texto_plano.upper())
+        if plano is None and texto_plano.lower() in PLANOS:
+            plano = texto_plano.lower()
+        if plano is None:
+            continue
+
+        is_admin = _admin_como_bool(linha.get("Admin", linha.get("is_admin")))
+        if is_admin is None:
+            continue
+
+        original = origem_por_id[uid]
+        if (
+            plano == normalizar_plano(original.get("plano"))
+            and is_admin == bool(original.get("is_admin"))
+        ):
+            continue
+        alteracoes.append(
+            {
+                "user_id": uid,
+                "email": original.get("email") or "",
+                "plano": plano,
+                "is_admin": is_admin,
+            }
+        )
+    return alteracoes

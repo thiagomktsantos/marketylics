@@ -54,5 +54,73 @@ class TestPlanos(unittest.TestCase):
         self.assertEqual(sum(contagem.values()), len(perfis))
 
 
+class TestAlteracoesPerfisAdmin(unittest.TestCase):
+    ORIGEM = [
+        {"user_id": "u1", "email": "um@exemplo.com", "plano": "pro", "is_admin": True},
+        {"user_id": "u2", "email": "dois@exemplo.com", "plano": "free", "is_admin": False},
+        {"user_id": "u3", "email": "tres@exemplo.com", "plano": "agencia", "is_admin": False},
+    ]
+
+    def _grade(self, **mudancas):
+        linhas = [
+            {"user_id": "u1", "Plano": "PRO", "Admin": True},
+            {"user_id": "u2", "Plano": "FREE", "Admin": False},
+            {"user_id": "u3", "Plano": "BUSINESS", "Admin": False},
+        ]
+        for linha in linhas:
+            linha.update(mudancas.get(linha["user_id"], {}))
+        return linhas
+
+    def test_sem_mudanca_retorna_vazio(self):
+        self.assertEqual(planos.alteracoes_perfis_admin(self.ORIGEM, self._grade()), [])
+
+    def test_mudanca_de_plano(self):
+        alteracoes = planos.alteracoes_perfis_admin(
+            self.ORIGEM, self._grade(u2={"Plano": "STARTER"})
+        )
+        self.assertEqual(
+            alteracoes,
+            [{"user_id": "u2", "email": "dois@exemplo.com",
+              "plano": "starter", "is_admin": False}],
+        )
+
+    def test_mudanca_de_admin(self):
+        alteracoes = planos.alteracoes_perfis_admin(
+            self.ORIGEM, self._grade(u1={"Admin": False}, u3={"Admin": True})
+        )
+        self.assertEqual([a["user_id"] for a in alteracoes], ["u1", "u3"])
+        self.assertFalse(alteracoes[0]["is_admin"])
+        self.assertTrue(alteracoes[1]["is_admin"])
+        # Plano inalterado acompanha a linha (update grava os dois campos).
+        self.assertEqual(alteracoes[1]["plano"], "agencia")
+
+    def test_label_business_vira_agencia(self):
+        alteracoes = planos.alteracoes_perfis_admin(
+            self.ORIGEM, self._grade(u2={"Plano": "BUSINESS"})
+        )
+        self.assertEqual(alteracoes[0]["plano"], "agencia")
+        # Nome interno também é aceito.
+        alteracoes = planos.alteracoes_perfis_admin(
+            self.ORIGEM, self._grade(u2={"Plano": "agencia"})
+        )
+        self.assertEqual(alteracoes[0]["plano"], "agencia")
+
+    def test_linha_desconhecida_e_valor_invalido_sao_ignorados(self):
+        grade = self._grade(
+            u2={"Plano": "PREMIUM"},          # label inválido: não grava
+            u3={"Admin": "talvez"},           # admin inválido: não grava
+        )
+        grade.append({"user_id": "fantasma", "Plano": "PRO", "Admin": True})
+        grade.append({"Plano": "PRO", "Admin": True})  # sem user_id
+        self.assertEqual(planos.alteracoes_perfis_admin(self.ORIGEM, grade), [])
+
+    def test_duplicado_vale_a_primeira_ocorrencia(self):
+        grade = self._grade(u2={"Plano": "PRO"})
+        grade.append({"user_id": "u2", "Plano": "BUSINESS", "Admin": True})
+        alteracoes = planos.alteracoes_perfis_admin(self.ORIGEM, grade)
+        self.assertEqual(len(alteracoes), 1)
+        self.assertEqual(alteracoes[0]["plano"], "pro")
+
+
 if __name__ == "__main__":
     unittest.main()

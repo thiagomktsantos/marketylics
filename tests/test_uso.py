@@ -143,6 +143,50 @@ outra_metrica 9
         self.assertEqual(metricas["node_network_transmit_bytes_total"], 1500)
         self.assertEqual(metricas["pg_database_size_mb"], 80)
 
+    def test_resumo_rapidapi(self):
+        eventos = [
+            {
+                "fornecedor": "rapidapi",
+                "servico": "instagram-looter2.p.rapidapi.com",
+                "operacao": "instagram_perfil",
+                "status": "sucesso",
+                "duracao_ms": 1000,
+                "bytes_quantidade": 100,
+                "custo_usd": 0.01,
+                "criado_em": "2026-12-17T02:00:00Z",
+                "metadados": {"rota": "/profile2", "status_http": 200},
+            },
+            {
+                "fornecedor": "rapidapi",
+                "servico": "instagram-data21.p.rapidapi.com",
+                "operacao": "instagram_posts_data",
+                "status": "erro",
+                "duracao_ms": 3000,
+                "bytes_quantidade": 50,
+                "custo_usd": 0.01,
+                "criado_em": "2026-12-17T12:00:00Z",
+                "metadados": {"rota": "/posts", "status_http": 500},
+            },
+            {
+                "fornecedor": "rapidapi",
+                "operacao": "snapshot_oficial",
+                "status": "sucesso",
+                "criado_em": "2026-12-17T12:00:00Z",
+                "metadados": {"chamadas": 95},
+            },
+        ]
+        resumo = uso.resumo_rapidapi(eventos)
+        self.assertEqual(resumo["total"]["chamadas"], 2)
+        self.assertEqual(resumo["total"]["erros"], 1)
+        self.assertEqual(resumo["total"]["taxa_erro_pct"], 50)
+        self.assertEqual(resumo["total"]["latencia_media_ms"], 2000)
+        self.assertEqual(
+            {item["api"] for item in resumo["por_api"]},
+            {"Instagram Looter", "Instagram Data"},
+        )
+        # 02:00 UTC = 23:00 do dia anterior em UTC-3.
+        self.assertEqual(resumo["por_dia_api"][0]["dia"], "2026-12-16")
+
     def test_formatacao(self):
         self.assertEqual(uso.formatar_bytes(1_500_000), "1,50 MB")
         self.assertEqual(uso.formatar_numero(1234567), "1.234.567")

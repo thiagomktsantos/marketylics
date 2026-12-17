@@ -12,7 +12,13 @@ Depois do deploy e da migração, cada operação relevante grava um evento em
 - Apify: ator, run/dataset, itens retornados, duração, status e
   `usageTotalUsd` retornado pela própria Apify.
 - RapidAPI/Instagram: cada tentativa HTTP, host/rota lógica, status, bytes,
-  duração e headers de quota quando a API os envia.
+  duração e headers de quota quando a API os envia. A seção dedicada
+  reproduz a leitura do console RapidAPI: janela de 7/30/90 dias ou mês
+  atual, API Calls, taxa de erro, latência média/p95, gráfico diário por
+  API (Instagram Looter e Instagram Data), tabela por API e por
+  operação/rota, limite mensal opcional via
+  `RAPIDAPI_LIMITE_CHAMADAS_MES` e registro de foto oficial do console
+  para guardar o histórico anterior à medição sem duplicar chamadas.
 - Cloudflare R2/mídias: objetos e bytes enviados por usuário; inventário
   atual do bucket sob demanda, no total e por prefixo de usuário.
 - OCR/EasyOCR e Whisper: itens, duração, sucesso/erro e custo interno

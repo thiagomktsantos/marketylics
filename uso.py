@@ -393,6 +393,126 @@ def extrair_metricas_prometheus(texto, nomes):
     return {nome: totais[nome] for nome in encontrados}
 
 
+ROTULOS_RAPIDAPI = {
+    "instagram-looter2.p.rapidapi.com": "Instagram Looter",
+    "instagram-data21.p.rapidapi.com": "Instagram Data",
+}
+
+
+def rotulo_rapidapi(servico):
+    texto = str(servico or "").strip()
+    return ROTULOS_RAPIDAPI.get(texto, texto or "RapidAPI")
+
+
+def _percentil(valores, percentual):
+    ordenados = sorted(_numero(valor) for valor in valores or [])
+    if not ordenados:
+        return 0.0
+    indice = min(
+        len(ordenados) - 1,
+        max(0, int(round((len(ordenados) - 1) * percentual / 100))),
+    )
+    return ordenados[indice]
+
+
+def resumo_rapidapi(eventos, *, fuso_horas=-3):
+    """Resumo tipo console RapidAPI a partir dos eventos medidos.
+
+    Agrupa chamadas, erros e latência por API (host), dia local,
+    operação/rota e status HTTP. Snapshots oficiais manuais ficam fora
+    da conta medida para não duplicar chamadas.
+    """
+    from datetime import timedelta
+
+    medidos = [
+        evento for evento in eventos or []
+        if isinstance(evento, dict)
+        and str(evento.get("fornecedor") or "") == "rapidapi"
+        and str(evento.get("operacao") or "") != "snapshot_oficial"
+    ]
+
+    def novo():
+        return {
+            "chamadas": 0, "erros": 0, "duracoes_ms": [],
+            "bytes": 0, "custo_usd": 0.0,
+        }
+
+    def acumular(destino, evento):
+        destino["chamadas"] += 1
+        status = str(evento.get("status") or "sucesso").lower()
+        metadados = evento.get("metadados") or {}
+        status_http = int(_numero(metadados.get("status_http")))
+        if status in ("erro", "error", "falha", "failed") or status_http >= 400:
+            destino["erros"] += 1
+        destino["duracoes_ms"].append(_numero(evento.get("duracao_ms")))
+        destino["bytes"] += _inteiro(evento.get("bytes_quantidade"))
+        destino["custo_usd"] += _numero(evento.get("custo_usd"))
+
+    def finalizar(item):
+        chamadas = item["chamadas"]
+        duracoes = item.pop("duracoes_ms")
+        return {
+            **item,
+            "taxa_erro_pct": (item["erros"] / chamadas * 100) if chamadas else 0.0,
+            "latencia_media_ms": (sum(duracoes) / len(duracoes)) if duracoes else 0.0,
+            "latencia_p95_ms": _percentil(duracoes, 95),
+        }
+
+    total = novo()
+    por_api = defaultdict(novo)
+    por_dia_api = defaultdict(novo)
+    por_operacao = defaultdict(novo)
+    quota_por_api = {}
+    for evento in medidos:
+        api = rotulo_rapidapi(evento.get("servico"))
+        metadados = evento.get("metadados") or {}
+        rota = str(metadados.get("rota") or "")
+        operacao = " · ".join(
+            parte for parte in (api, str(evento.get("operacao") or ""), rota) if parte
+        )
+        criado = str(evento.get("criado_em") or "")
+        dia = criado[:10] or "sem-data"
+        try:
+            instante = datetime.fromisoformat(criado.replace("Z", "+00:00"))
+            if instante.tzinfo is None:
+                instante = instante.replace(tzinfo=timezone.utc)
+            dia = (instante + timedelta(hours=fuso_horas)).date().isoformat()
+        except ValueError:
+            pass
+        for destino in (
+            total,
+            por_api[api],
+            por_dia_api[(dia, api)],
+            por_operacao[operacao],
+        ):
+            acumular(destino, evento)
+        quota = metadados.get("quota") or {}
+        if quota:
+            quota_por_api[api] = {
+                "quota": quota,
+                "quando": criado,
+            }
+    return {
+        "total": finalizar(total),
+        "por_api": [
+            {"api": api, **finalizar(item), "quota": quota_por_api.get(api, {})}
+            for api, item in sorted(por_api.items())
+        ],
+        "por_dia_api": [
+            {"dia": dia, "api": api, **finalizar(item)}
+            for (dia, api), item in sorted(por_dia_api.items())
+        ],
+        "por_operacao": [
+            {"operacao": operacao, **finalizar(item)}
+            for operacao, item in sorted(
+                por_operacao.items(),
+                key=lambda par: par[1]["chamadas"],
+                reverse=True,
+            )
+        ],
+    }
+
+
 MESES_PT = (
     "jan", "fev", "mar", "abr", "mai", "jun",
     "jul", "ago", "set", "out", "nov", "dez",

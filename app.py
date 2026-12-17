@@ -23932,7 +23932,8 @@ def _eventos_uso_admin_cache(inicio, fim, fornecedor, usuario):
         .select(
             "user_id,fornecedor,servico,operacao,quantidade,unidade,"
             "tokens_entrada,tokens_saida,tokens_cache,tokens_total,"
-            "bytes_quantidade,duracao_ms,custo_usd,custo_fonte,status,criado_em"
+            "bytes_quantidade,duracao_ms,custo_usd,custo_fonte,status,"
+            "metadados,criado_em"
         )
         .gte("criado_em", f"{inicio}T00:00:00Z")
         .lt("criado_em", f"{fim}T00:00:00Z")
@@ -24484,6 +24485,267 @@ def _render_admin_uso_custos():
         })
     st.markdown(f"#### Viabilidade por plano em {_uso.rotulo_mes(mes_referencia)}")
     st.dataframe(linhas_planos_mes, use_container_width=True, hide_index=True)
+
+    st.markdown("### RapidAPI / Instagram")
+    st.caption(
+        "Mesma leitura do console da RapidAPI, dentro do Marketylics: "
+        "chamadas, taxa de erro e latência por API (Instagram Looter e "
+        "Instagram Data), por dia e por operação/rota. Cada tentativa "
+        "HTTP conta como uma chamada, igual à RapidAPI. O histórico "
+        "medido começa na ativação desta medição."
+    )
+    janelas_rapidapi = {
+        "7_dias": "Últimos 7 dias",
+        "30_dias": "Últimos 30 dias",
+        "90_dias": "Últimos 90 dias",
+        "mes_atual": "Mês atual",
+    }
+    janela_rapidapi = st.selectbox(
+        "Janela RapidAPI",
+        options=list(janelas_rapidapi),
+        format_func=lambda chave: janelas_rapidapi[chave],
+        key="_admin_rapidapi_janela",
+    )
+    hoje_local = (
+        datetime.datetime.now(datetime.timezone.utc)
+        - datetime.timedelta(hours=3)
+    ).date()
+    if janela_rapidapi == "mes_atual":
+        inicio_rapidapi_local = hoje_local.replace(day=1)
+        fim_rapidapi_local = hoje_local + datetime.timedelta(days=1)
+    else:
+        dias_rapidapi = int(janela_rapidapi.split("_")[0])
+        inicio_rapidapi_local = hoje_local - datetime.timedelta(days=dias_rapidapi - 1)
+        fim_rapidapi_local = hoje_local + datetime.timedelta(days=1)
+    eventos_rapidapi = []
+    erro_rapidapi = None
+    try:
+        eventos_rapidapi_brutos = _eventos_uso_admin_cache(
+            (inicio_rapidapi_local - datetime.timedelta(days=1)).isoformat(),
+            (fim_rapidapi_local + datetime.timedelta(days=1)).isoformat(),
+            "rapidapi",
+            usuario_filtro,
+        )
+        for evento in eventos_rapidapi_brutos:
+            try:
+                instante = datetime.datetime.fromisoformat(
+                    str(evento.get("criado_em") or "").replace("Z", "+00:00")
+                )
+                if instante.tzinfo is None:
+                    instante = instante.replace(tzinfo=datetime.timezone.utc)
+                dia_local = (
+                    instante - datetime.timedelta(hours=3)
+                ).date()
+            except ValueError:
+                continue
+            if inicio_rapidapi_local <= dia_local < fim_rapidapi_local:
+                eventos_rapidapi.append(evento)
+    except Exception as exc:
+        erro_rapidapi = exc
+    if erro_rapidapi is not None:
+        st.caption(f"RapidAPI indisponível nesta janela: {erro_rapidapi}")
+    resumo_rapidapi = _uso.resumo_rapidapi(eventos_rapidapi)
+    total_rapidapi = resumo_rapidapi["total"]
+    cols = st.columns(4)
+    cols[0].metric(
+        "API Calls",
+        _uso.formatar_numero(total_rapidapi["chamadas"]),
+        janelas_rapidapi[janela_rapidapi],
+    )
+    cols[1].metric(
+        "Errors",
+        f"{total_rapidapi['taxa_erro_pct']:.0f}%".replace(".", ","),
+        f"{_uso.formatar_numero(total_rapidapi['erros'])} chamadas com erro",
+    )
+    cols[2].metric(
+        "Latency",
+        f"{total_rapidapi['latencia_media_ms']:,.0f} ms".replace(",", "."),
+        f"p95 {total_rapidapi['latencia_p95_ms']:,.0f} ms".replace(",", "."),
+    )
+    cols[3].metric(
+        "Custo estimado",
+        _uso.formatar_usd(total_rapidapi["custo_usd"]),
+        _uso.formatar_brl(total_rapidapi["custo_usd"], precos),
+    )
+    if not eventos_rapidapi:
+        st.info(
+            "Ainda não há chamadas RapidAPI medidas nesta janela. Depois "
+            "de uma coleta de redes, clique em Atualizar acompanhamento "
+            "mensal ou recarregue a página."
+        )
+    else:
+        dias_grafico = []
+        cursor_dia = inicio_rapidapi_local
+        while cursor_dia < fim_rapidapi_local:
+            dias_grafico.append(cursor_dia.isoformat())
+            cursor_dia += datetime.timedelta(days=1)
+        apis_grafico = [item["api"] for item in resumo_rapidapi["por_api"]]
+        chamadas_dia_api = {
+            (item["dia"], item["api"]): item["chamadas"]
+            for item in resumo_rapidapi["por_dia_api"]
+        }
+        df_rapidapi = pd.DataFrame([
+            {
+                "Dia": dia,
+                **{
+                    api: chamadas_dia_api.get((dia, api), 0)
+                    for api in apis_grafico
+                },
+            }
+            for dia in dias_grafico
+        ]).set_index("Dia")
+        st.line_chart(df_rapidapi)
+        st.dataframe([
+            {
+                "API": item["api"],
+                "Chamadas": item["chamadas"],
+                "Erros": item["erros"],
+                "Taxa de erro (%)": round(item["taxa_erro_pct"], 1),
+                "Latência média (ms)": round(item["latencia_media_ms"]),
+                "Latência p95 (ms)": round(item["latencia_p95_ms"]),
+                "Bytes": item["bytes"],
+                "Custo (US$)": round(item["custo_usd"], 6),
+                "Quota informada pela API": (
+                    str((item.get("quota") or {}).get("quota") or "—")
+                ),
+            }
+            for item in resumo_rapidapi["por_api"]
+        ], use_container_width=True, hide_index=True)
+        st.dataframe([
+            {
+                "Operação / rota": item["operacao"],
+                "Chamadas": item["chamadas"],
+                "Erros": item["erros"],
+                "Taxa de erro (%)": round(item["taxa_erro_pct"], 1),
+                "Latência média (ms)": round(item["latencia_media_ms"]),
+                "Custo (US$)": round(item["custo_usd"], 6),
+            }
+            for item in resumo_rapidapi["por_operacao"][:50]
+        ], use_container_width=True, hide_index=True)
+
+    limite_rapidapi_mes = _uso._numero(
+        _secret_uso("RAPIDAPI_LIMITE_CHAMADAS_MES", 0)
+    )
+    if limite_rapidapi_mes > 0:
+        try:
+            inicio_mes_rapidapi, fim_mes_rapidapi = _uso.periodo_datas("mes_atual")
+            eventos_rapidapi_mes = [
+                evento for evento in _eventos_uso_admin_cache(
+                    inicio_mes_rapidapi, fim_mes_rapidapi,
+                    "rapidapi", usuario_filtro,
+                )
+                if str(evento.get("operacao") or "") != "snapshot_oficial"
+            ]
+            chamadas_mes_rapidapi = len(eventos_rapidapi_mes)
+            percentual_rapidapi = _uso.percentual_uso(
+                chamadas_mes_rapidapi, limite_rapidapi_mes
+            )
+            st.metric(
+                "Chamadas RapidAPI no mês × limite configurado",
+                f"{_uso.formatar_numero(chamadas_mes_rapidapi)} / "
+                f"{_uso.formatar_numero(limite_rapidapi_mes)}",
+                f"{percentual_rapidapi:.1f}% · {_uso.status_quota(percentual_rapidapi)}".replace(".", ","),
+            )
+        except Exception as exc:
+            st.caption(f"Limite mensal RapidAPI indisponível: {exc}")
+    else:
+        st.caption(
+            "Para acompanhar o teto do plano contratado, configure "
+            "`RAPIDAPI_LIMITE_CHAMADAS_MES` nos secrets e o custo por "
+            "requisição em `USO_RAPIDAPI_REQUISICAO_USD`."
+        )
+
+    snapshot_rapidapi = {}
+    snapshot_rapidapi_quando = ""
+    try:
+        linhas_snapshot_rapidapi = (
+            supabase.table("uso_eventos")
+            .select("metadados,criado_em")
+            .eq("fornecedor", "rapidapi")
+            .eq("operacao", "snapshot_oficial")
+            .order("criado_em", desc=True)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+        if linhas_snapshot_rapidapi:
+            snapshot_rapidapi = linhas_snapshot_rapidapi[0].get("metadados") or {}
+            snapshot_rapidapi_quando = str(
+                linhas_snapshot_rapidapi[0].get("criado_em") or ""
+            )[:16].replace("T", " ")
+    except Exception:
+        snapshot_rapidapi = {}
+    if snapshot_rapidapi:
+        st.caption(
+            "Última foto oficial registrada do console RapidAPI: "
+            f"{_uso.formatar_numero(snapshot_rapidapi.get('chamadas', 0))} chamadas · "
+            f"{_uso._numero(snapshot_rapidapi.get('taxa_erro_pct')):.0f}% de erro · "
+            f"{_uso._numero(snapshot_rapidapi.get('latencia_media_ms')):,.0f} ms".replace(",", ".")
+            + (
+                f" · {snapshot_rapidapi.get('periodo')}"
+                if snapshot_rapidapi.get("periodo") else ""
+            )
+            + f" · registrada em {snapshot_rapidapi_quando} UTC."
+        )
+    with st.expander("Registrar foto oficial do console RapidAPI"):
+        st.caption(
+            "Use para guardar o histórico anterior à medição ou conferir "
+            "o painel contra o console. A foto não entra na conta de "
+            "chamadas medidas, para não duplicar."
+        )
+        col_rapid_1, col_rapid_2, col_rapid_3 = st.columns(3)
+        with col_rapid_1:
+            snap_rapid_chamadas = st.number_input(
+                "API Calls", min_value=0, step=1,
+                value=int(snapshot_rapidapi.get("chamadas") or 0),
+                key="_admin_rapidapi_snap_chamadas",
+            )
+        with col_rapid_2:
+            snap_rapid_erro = st.number_input(
+                "Errors (%)", min_value=0.0, max_value=100.0, step=1.0,
+                value=float(snapshot_rapidapi.get("taxa_erro_pct") or 0),
+                key="_admin_rapidapi_snap_erro",
+            )
+        with col_rapid_3:
+            snap_rapid_latencia = st.number_input(
+                "Latency média (ms)", min_value=0.0, step=1.0,
+                value=float(snapshot_rapidapi.get("latencia_media_ms") or 0),
+                key="_admin_rapidapi_snap_latencia",
+            )
+        snap_rapid_periodo = st.text_input(
+            "Período da foto",
+            value=str(snapshot_rapidapi.get("periodo") or ""),
+            placeholder="ex.: últimos 7 dias até 17/12/2026",
+            key="_admin_rapidapi_snap_periodo",
+        )
+        if st.button(
+            "Salvar foto oficial da RapidAPI",
+            key="_admin_rapidapi_snap_salvar",
+        ):
+            salvo_rapidapi = registrar_evento_uso(
+                fornecedor="rapidapi",
+                servico="rapidapi",
+                operacao="snapshot_oficial",
+                quantidade=1,
+                unidade="snapshot",
+                custo_usd=0,
+                custo_fonte="snapshot_oficial_manual",
+                status="sucesso",
+                metadados={
+                    "chamadas": int(snap_rapid_chamadas),
+                    "taxa_erro_pct": float(snap_rapid_erro),
+                    "latencia_media_ms": float(snap_rapid_latencia),
+                    "periodo": str(snap_rapid_periodo or "")[:80],
+                    "apis": ["Instagram Looter", "Instagram Data"],
+                },
+            )
+            if salvo_rapidapi:
+                _eventos_uso_admin_cache.clear()
+                st.success("Foto oficial da RapidAPI salva.")
+                st.rerun()
+            else:
+                st.error("Não consegui salvar a foto oficial da RapidAPI.")
 
     st.markdown("### Supabase")
     try:

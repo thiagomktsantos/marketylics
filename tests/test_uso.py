@@ -220,6 +220,34 @@ outra_metrica 9
         )
         self.assertEqual(resumo["runs_recentes"][0]["ator"], "Google Ads Scraper")
 
+    def test_cotas_r2_e_uploads(self):
+        cotas = uso.cotas_r2(
+            bucket_bytes=int(1.01 * 1024 ** 3),
+            classe_a=959,
+            classe_b=39210,
+        )
+        percentuais = {
+            linha["metrica"]: linha["percentual"]
+            for linha in cotas["linhas"]
+        }
+        self.assertAlmostEqual(percentuais["Bucket Size"], 10.1, places=1)
+        self.assertLess(percentuais["Class A Operations"], 0.1)
+        self.assertLess(percentuais["Class B Operations"], 0.5)
+        self.assertEqual(cotas["custo_total_usd"], 0)
+        resumo = uso.resumo_r2_uploads([
+            {
+                "fornecedor": "cloudflare_r2", "operacao": "upload_midia",
+                "quantidade": 3, "bytes_quantidade": 300,
+                "custo_usd": 0.001, "status": "sucesso",
+            },
+            {
+                "fornecedor": "cloudflare_r2",
+                "operacao": "snapshot_oficial", "quantidade": 1,
+            },
+        ])
+        self.assertEqual(resumo["objetos"], 3)
+        self.assertEqual(resumo["bytes"], 300)
+
     def test_formatacao(self):
         self.assertEqual(uso.formatar_bytes(1_500_000), "1,50 MB")
         self.assertEqual(uso.formatar_numero(1234567), "1.234.567")

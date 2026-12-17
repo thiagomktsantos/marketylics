@@ -24697,7 +24697,7 @@ div[data-testid="stMetric"] {
         janela_gemini = st.selectbox(
             "Intervalo de tempo Gemini",
             options=list(janelas_gemini),
-            index=2,
+            index=3,
             format_func=lambda chave: janelas_gemini[chave],
             key="_admin_gemini_janela",
         )
@@ -24794,9 +24794,102 @@ div[data-testid="stMetric"] {
                 "bloqueadas por cota/cooldown nesta janela (não contam como "
                 "solicitação nem gastam tokens)."
             )
+        # Uso do mês atual, independente da janela escolhida acima.
+        inicio_mes_gemini_local = hoje_local_gemini.replace(day=1)
+        eventos_mes_gemini = []
+        try:
+            for evento in _eventos_uso_admin_cache(
+                (inicio_mes_gemini_local - datetime.timedelta(days=1)).isoformat(),
+                (hoje_local_gemini + datetime.timedelta(days=2)).isoformat(),
+                "gemini",
+                usuario_filtro,
+            ):
+                try:
+                    instante_mes = datetime.datetime.fromisoformat(
+                        str(evento.get("criado_em") or "").replace("Z", "+00:00")
+                    )
+                    if instante_mes.tzinfo is None:
+                        instante_mes = instante_mes.replace(
+                            tzinfo=datetime.timezone.utc
+                        )
+                    dia_mes_local = (
+                        instante_mes - datetime.timedelta(hours=3)
+                    ).date()
+                except ValueError:
+                    continue
+                if inicio_mes_gemini_local <= dia_mes_local <= hoje_local_gemini:
+                    eventos_mes_gemini.append(evento)
+        except Exception:
+            eventos_mes_gemini = [
+                evento for evento in eventos_gemini
+                if str(evento.get("criado_em") or "")[:7]
+                == hoje_local_gemini.isoformat()[:7]
+            ]
+        total_mes_gemini = _uso.resumo_gemini(eventos_mes_gemini)["total"]
+        st.markdown(
+            f"#### Uso do mês — {_uso.rotulo_mes(hoje_local_gemini.isoformat()[:7])}"
+        )
+        cols = st.columns(4)
+        cols[0].metric(
+            "Tokens de entrada no mês",
+            _uso.formatar_numero(total_mes_gemini["tokens_entrada"]),
+            f"desde {inicio_mes_gemini_local.strftime('%d/%m/%Y')}",
+        )
+        cols[1].metric(
+            "Tokens de saída no mês",
+            _uso.formatar_numero(total_mes_gemini["tokens_saida"]),
+            f"{_uso.formatar_numero(total_mes_gemini['tokens_cache'])} em cache",
+        )
+        cols[2].metric(
+            "Solicitações no mês",
+            _uso.formatar_numero(total_mes_gemini["solicitacoes"]),
+            f"{_uso.formatar_numero(total_mes_gemini['erros'])} erros · "
+            f"{_uso.formatar_numero(total_mes_gemini['bloqueados'])} bloqueadas",
+        )
+        cols[3].metric(
+            "Custo estimado no mês",
+            _uso.formatar_usd(total_mes_gemini["custo_usd"]),
+            _uso.formatar_brl(total_mes_gemini["custo_usd"], precos),
+        )
+
+        # Uso por dia da janela, com dias zerados explícitos.
+        dias_janela_gemini = []
+        cursor_dia_janela = inicio_gemini_local
+        while cursor_dia_janela < fim_gemini_local:
+            dias_janela_gemini.append(cursor_dia_janela)
+            cursor_dia_janela += datetime.timedelta(days=1)
+        por_dia_janela = {
+            item["dia"]: item for item in resumo_gemini["por_dia"]
+        }
+        linhas_dia_gemini = []
+        for dia_janela in dias_janela_gemini:
+            item_dia = por_dia_janela.get(dia_janela.isoformat(), {})
+            linhas_dia_gemini.append({
+                "Dia": dia_janela.strftime("%d/%m/%Y"),
+                "Solicitações": int(item_dia.get("solicitacoes") or 0),
+                "Erros": int(item_dia.get("erros") or 0),
+                "Tokens entrada": int(item_dia.get("tokens_entrada") or 0),
+                "Tokens saída": int(item_dia.get("tokens_saida") or 0),
+                "Custo (US$)": round(_uso._numero(item_dia.get("custo_usd")), 6),
+            })
+        st.markdown("#### Uso por dia")
+        df_dia_gemini = pd.DataFrame(linhas_dia_gemini).set_index("Dia")
+        st.bar_chart(df_dia_gemini[["Solicitações", "Erros"]])
+        st.line_chart(df_dia_gemini[["Tokens entrada", "Tokens saída"]])
+        st.dataframe(
+            list(reversed(linhas_dia_gemini[:]))[:31],
+            use_container_width=True, hide_index=True,
+        )
+        st.caption(
+            "A tabela mostra os últimos 31 dias da janela escolhida; o "
+            "gráfico cobre a janela inteira. Dias zerados significam que "
+            "nenhuma chamada Gemini foi medida naquele dia — a medição "
+            "começou na ativação do painel, e o histórico anterior é a "
+            "foto oficial acima, sem quebra por dia."
+        )
         if not eventos_gemini:
             st.info(
-                "Os cards acima já mostram a foto que você enviou. Ainda " 
+                "Os cards acima já mostram a foto que você enviou. Ainda "
                 "não há chamadas Gemini medidas nesta janela. Depois "
                 "de uma análise de IA, clique em Atualizar acompanhamento "
                 "mensal ou recarregue a página."

@@ -223,3 +223,24 @@ def alteracoes_perfis_admin(origem, editado):
             }
         )
     return alteracoes
+
+
+def formatar_data_conta(valor):
+    """Data de criação da conta para exibição (DD/MM/AAAA) ou "—".
+
+    Aceita o timestamp ISO vindo do Supabase. Valor ausente ou inválido
+    nunca vira uma data inventada.
+    """
+    texto = str(valor or "").strip()
+    data = texto[:10]
+    partes = data.split("-")
+    if len(partes) != 3:
+        return "—"
+    ano, mes, dia = partes
+    if not (len(ano) == 4 and len(mes) == 2 and len(dia) == 2):
+        return "—"
+    if not (ano.isdigit() and mes.isdigit() and dia.isdigit()):
+        return "—"
+    if not (1 <= int(mes) <= 12 and 1 <= int(dia) <= 31):
+        return "—"
+    return f"{dia}/{mes}/{ano}"

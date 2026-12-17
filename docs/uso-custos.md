@@ -2,6 +2,13 @@
 
 Página: **Administração → Uso e custos**.
 
+A página usa o cabeçalho padrão do site (título NexaText, subtítulo e
+caixa de controles azul-clara com período/fornecedor/usuário) e divide
+o conteúdo em abas: Visão geral, Mensal e viabilidade, Gemini, Apify,
+RapidAPI, Supabase, Cloudflare R2 e Consulta oficial. A Visão geral
+mostra os dados das telas enviadas por Thiago em 17/12/2026, que já
+vêm preenchidos nos formulários de snapshot de cada fornecedor.
+
 ## O que é medido pela plataforma
 
 Depois do deploy e da migração, cada operação relevante grava um evento em

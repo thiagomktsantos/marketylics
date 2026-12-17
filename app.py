@@ -17503,7 +17503,8 @@ section.main .block-container {
 .st-key-page_header_geral,
 .st-key-page_header_sites,
 .st-key-page_header_insights,
-.st-key-page_header_notificacoes {
+.st-key-page_header_notificacoes,
+.st-key-page_header_admin_uso {
     margin-top: clamp(-80px, -5vw, -64px) !important;
 }
 
@@ -17517,7 +17518,8 @@ section.main .block-container {
 .st-key-page_header_google [data-testid="stHorizontalBlock"],
 .st-key-page_header_insights [data-testid="stHorizontalBlock"],
 .st-key-page_header_redes [data-testid="stHorizontalBlock"],
-.st-key-page_header_notificacoes [data-testid="stHorizontalBlock"] {
+.st-key-page_header_notificacoes [data-testid="stHorizontalBlock"],
+.st-key-page_header_admin_uso [data-testid="stHorizontalBlock"] {
     align-items: center !important;
 }
 
@@ -17527,7 +17529,8 @@ section.main .block-container {
     .st-key-page_header_geral,
     .st-key-page_header_sites,
     .st-key-page_header_insights,
-    .st-key-page_header_notificacoes {
+    .st-key-page_header_notificacoes,
+    .st-key-page_header_admin_uso {
         margin-top: -48px !important;
     }
 }
@@ -23970,14 +23973,51 @@ def _render_admin_uso_custos():
     existentes, tamanho interno do Supabase, inventário atual do R2 e
     consultas oficiais opcionais aos fornecedores.
     """
-    st.markdown("## Administração — uso e custos")
-    st.caption(
-        "Controle central de IA/tokens, Apify, RapidAPI, Supabase, "
-        "Cloudflare R2, mídias, OCR e transcrições — sem abrir o painel "
-        "de cada fornecedor. Custos marcados como estimados são "
-        "calculados pela plataforma; valores oficiais aparecem separados "
-        "quando o fornecedor expõe essa consulta."
-    )
+    _page_header_admin_uso = st.container(key="page_header_admin_uso")
+    _h1_admin_uso, _h2_admin_uso = _page_header_admin_uso.columns([4.5, 5.5])
+    with _h1_admin_uso:
+        components.html("""
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+@font-face {
+    font-family: 'NexaText Black';
+    src: url('https://raw.githubusercontent.com/thiagomktsantos/marketylics/main/utils/Nexa%20Black%20Regular.ttf') format('truetype');
+}
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { background: transparent; overflow: hidden; }
+.titulo {
+    font-family: 'NexaText Black', 'DM Sans', sans-serif;
+    font-size: 28px; line-height: 1.2; font-weight: 700; color: #1a2e4a; padding-top: 3px;
+    text-transform: uppercase; margin: 0 0 5px 0; letter-spacing: 0.35px;
+    white-space: nowrap;
+}
+.sub { display: block; width: 100%; font-family: 'DM Sans', sans-serif; font-size: 14px; line-height: 1.35; color: #6b7280; white-space: normal; overflow-wrap: break-word; }
+</style>
+<div class="titulo">Uso e custos</div>
+<div class="sub">Controle de IA, anúncios, redes, banco e mídias sem abrir cada fornecedor.</div>
+""", height=86)
+    _controles_admin_uso = _h2_admin_uso.container(key="admin_uso_controles")
+    st.markdown("""
+<style>
+.st-key-admin_uso_controles {
+    background: #d2dde9; border-radius: 14px; padding: 14px 16px;
+}
+.st-key-admin_uso_controles [data-testid="stSelectbox"] label {
+    color: #0e2a47 !important; font-weight: 700 !important;
+}
+div[data-testid="stTabs"] button[data-baseweb="tab"] {
+    font-family: 'DM Sans', sans-serif !important; font-weight: 700 !important;
+    color: #0e2a47 !important;
+}
+div[data-testid="stTabs"] button[aria-selected="true"] {
+    color: #0780c0 !important;
+}
+div[data-testid="stMetric"] {
+    background: #ffffff; border: 1px solid #e5e7eb; border-radius: 14px;
+    padding: 14px 16px; box-shadow: 0 1px 4px rgba(0,0,0,0.06);
+}
+</style>
+""", unsafe_allow_html=True)
     if not usuario_eh_admin():
         st.error("Você não tem acesso a esta página.")
         return
@@ -23991,7 +24031,7 @@ def _render_admin_uso_custos():
         "mes_anterior": "Mês anterior",
         "mes_especifico": "Mês específico (últimos 12)",
     }
-    col_periodo, col_fornecedor, col_usuario = st.columns([1.2, 1.4, 2.0])
+    col_periodo, col_fornecedor, col_usuario = _controles_admin_uso.columns([1.1, 1.2, 1.7])
     with col_periodo:
         periodo = st.selectbox(
             "Período",
@@ -24128,1137 +24168,576 @@ def _render_admin_uso_custos():
             "para reconstruir com precisão."
         )
 
-    cols = st.columns(4)
-    cols[0].metric(
-        "Custo medido/estimado",
-        _uso.formatar_usd(total["custo_usd"]),
-        _uso.formatar_brl(total["custo_usd"], precos),
-    )
-    cols[1].metric("Tokens de IA", _uso.formatar_numero(total["tokens_total"]))
-    cols[2].metric("Eventos medidos", _uso.formatar_numero(total["eventos"]))
-    cols[3].metric(
-        "Erros / bloqueios",
-        f"{_uso.formatar_numero(total['erros'])} / {_uso.formatar_numero(total['bloqueados'])}",
-    )
-
-    cols = st.columns(4)
-    cols[0].metric(
-        "Gemini: chamadas",
-        _uso.formatar_numero(gemini["eventos"]),
-        f"{_uso.formatar_numero(gemini['tokens_entrada'])} entrada · "
-        f"{_uso.formatar_numero(gemini['tokens_saida'])} saída",
-    )
-    cols[1].metric(
-        "Apify: itens / custo",
-        _uso.formatar_numero(apify["quantidade"]),
-        _uso.formatar_usd(apify["custo_usd"]),
-    )
-    cols[2].metric(
-        "RapidAPI: requisições",
-        _uso.formatar_numero(rapidapi["eventos"]),
-        _uso.formatar_usd(rapidapi["custo_usd"]),
-    )
-    cols[3].metric(
-        "OCR/Whisper: itens",
-        _uso.formatar_numero(local["eventos"]),
-        f"{local['duracao_ms'] / 60000:.1f} min de processamento".replace(".", ","),
-    )
-
-    st.caption(
-        f"R2 medido no período: {_uso.formatar_numero(r2_eventos['quantidade'])} "
-        f"objetos enviados, {_uso.formatar_bytes(r2_eventos['bytes'])}. "
-        "O armazenamento atual do bucket aparece na seção Cloudflare R2."
-    )
-
-    # Inventário R2 é sob demanda: listar o bucket também é operação.
-    inventario_r2 = st.session_state.get("_admin_uso_inventario_r2")
-    if st.button("Atualizar inventário atual do R2", key="_admin_uso_r2_atualizar"):
-        with st.spinner("Listando objetos do bucket R2..."):
-            inventario_r2 = _inventario_r2_admin()
-            st.session_state["_admin_uso_inventario_r2"] = inventario_r2
-
-    st.markdown("### Por usuário")
-    linhas_usuarios = []
-    for item in resumo["por_usuario"]:
-        perfil = perfil_por_id.get(item["chave"], {})
-        r2_usuario = {}
-        if inventario_r2 and inventario_r2.get("disponivel"):
-            r2_usuario = (inventario_r2.get("por_usuario") or {}).get(item["chave"], {})
-        linhas_usuarios.append({
-            "E-mail": perfil.get("email") or item["chave"],
-            "Plano": _planos.PLANO_LABELS.get(
-                _planos.normalizar_plano(perfil.get("plano")), "—"
-            ) if perfil else "—",
-            "Custo (US$)": round(item["custo_usd"], 6),
-            "Tokens IA": item["tokens_total"],
-            "Eventos": item["eventos"],
-            "Quantidade": item["quantidade"],
-            "Bytes": item["bytes"],
-            "R2 atual": _uso.formatar_bytes(r2_usuario.get("bytes", 0)) if r2_usuario else "—",
-            "Erros": item["erros"],
-        })
-    if linhas_usuarios:
-        st.dataframe(linhas_usuarios, use_container_width=True, hide_index=True)
-        st.download_button(
-            "Baixar resumo por usuário (CSV)",
-            data=pd.DataFrame(linhas_usuarios).to_csv(index=False).encode("utf-8"),
-            file_name=f"uso-custos-usuarios-{inicio}.csv",
-            mime="text/csv",
-            key="_admin_uso_csv_usuarios",
+    (aba_visao, aba_mensal, aba_gemini, aba_apify, aba_rapidapi, aba_supabase, aba_r2, aba_oficial) = st.tabs(['Visão geral', 'Mensal e viabilidade', 'Gemini', 'Apify', 'RapidAPI', 'Supabase', 'Cloudflare R2', 'Consulta oficial'])
+    with aba_visao:
+        st.markdown("### Dados que você enviou em 17/12/2026")
+        st.caption(
+            "Estes são os números das telas que você mandou. Eles já "
+            "vêm preenchidos nos formulários de cada aba; é só salvar "
+            "uma vez para ficarem registrados no painel."
         )
-    else:
-        st.caption("Sem eventos por usuário neste filtro.")
-
-    st.markdown("### Por fornecedor e operação")
-    linhas_fornecedores = [{
-        "Fornecedor": _uso.FORNECEDORES.get(item["chave"], item["chave"]),
-        "Custo (US$)": round(item["custo_usd"], 6),
-        "Eventos": item["eventos"],
-        "Quantidade": item["quantidade"],
-        "Tokens": item["tokens_total"],
-        "Bytes": item["bytes"],
-        "Erros": item["erros"],
-    } for item in resumo["por_fornecedor"]]
-    if linhas_fornecedores:
-        st.dataframe(linhas_fornecedores, use_container_width=True, hide_index=True)
-    linhas_operacoes = [{
-        "Operação": item["chave"],
-        "Custo (US$)": round(item["custo_usd"], 6),
-        "Eventos": item["eventos"],
-        "Quantidade": item["quantidade"],
-        "Tokens": item["tokens_total"],
-        "Duração (min)": round(item["duracao_ms"] / 60000, 2),
-        "Erros": item["erros"],
-    } for item in resumo["por_operacao"][:50]]
-    if linhas_operacoes:
-        st.dataframe(linhas_operacoes, use_container_width=True, hide_index=True)
-
-    if resumo["por_dia"]:
-        st.markdown("### Evolução diária")
-        df_dia = pd.DataFrame([{
-            "Dia": item["chave"],
-            "Custo (US$)": item["custo_usd"],
-            "Tokens": item["tokens_total"],
-            "Eventos": item["eventos"],
-        } for item in resumo["por_dia"]]).set_index("Dia")
-        st.line_chart(df_dia[["Custo (US$)", "Eventos"]])
-        st.dataframe(df_dia, use_container_width=True)
-
-    st.markdown("### Acompanhamento mensal e viabilidade")
-    st.caption(
-        "Como as cotas resetam por mês, esta seção acompanha os últimos "
-        "12 meses no mesmo recorte dos filtros acima: custo medido, "
-        "usuários ativos, custo por usuário ativo e quanto das cotas "
-        "mensais foi usado no mês de referência. O histórico detalhado "
-        "só existe a partir da ativação da medição; meses anteriores "
-        "aparecem zerados quando não há evento gravado."
-    )
-    if st.button(
-        "Atualizar acompanhamento mensal",
-        key="_admin_uso_mensal_atualizar",
-    ):
-        _eventos_uso_admin_cache.clear()
-        _cotas_mensais_admin_cache.clear()
-        st.rerun()
-
-    meses_12 = list(reversed(_uso.meses_recentes(12)))
-    inicio_12 = meses_12[0]["inicio"]
-    fim_12 = meses_12[-1]["fim"]
-    eventos_mensais = []
-    cotas_mensais = []
-    erro_mensal = None
-    try:
-        eventos_mensais = _eventos_uso_admin_cache(
-            inicio_12, fim_12, fornecedor, usuario_filtro
-        )
-    except Exception as exc:
-        erro_mensal = exc
-    try:
-        cotas_mensais = _cotas_mensais_admin_cache(inicio_12)
-    except Exception as exc:
-        if erro_mensal is None:
-            erro_mensal = exc
-    if erro_mensal is not None:
-        st.caption(f"Acompanhamento mensal indisponível: {erro_mensal}")
-    if len(eventos_mensais) >= 100000:
-        st.warning(
-            "O histórico mensal leu 100.000 eventos; refine fornecedor/"
-            "usuário para uma conta mensal completa."
-        )
-
-    resumo_mensal = _uso.agregar_eventos(eventos_mensais)
-    mensal_por_chave = {
-        item["chave"]: item for item in resumo_mensal["por_mes"]
-    }
-    linhas_mensais = []
-    custo_mes_anterior = None
-    for mes in meses_12:
-        item = mensal_por_chave.get(mes["chave"], {})
-        custo_mes = _uso._numero(item.get("custo_usd"))
-        ativos_mes = int(item.get("usuarios_ativos") or 0)
-        variacao = None
-        if custo_mes_anterior not in (None, 0):
-            variacao = (custo_mes / custo_mes_anterior - 1) * 100
-        linhas_mensais.append({
-            "Mês": mes["rotulo"],
-            "Custo (US$)": round(custo_mes, 6),
-            "Custo (R$ aprox.)": round(custo_mes * precos["usd_brl"], 2),
-            "Variação vs mês anterior (%)": (
-                round(variacao, 1) if variacao is not None else None
-            ),
-            "Usuários ativos": ativos_mes,
-            "Custo/usuário ativo (US$)": (
-                round(custo_mes / ativos_mes, 6) if ativos_mes else 0
-            ),
-            "Tokens IA": int(item.get("tokens_total") or 0),
-            "Eventos": int(item.get("eventos") or 0),
-            "Erros": int(item.get("erros") or 0),
-        })
-        custo_mes_anterior = custo_mes
-    df_mensal = pd.DataFrame(linhas_mensais).set_index("Mês")
-    st.bar_chart(df_mensal[["Custo (US$)"]])
-    st.dataframe(df_mensal, use_container_width=True)
-    st.download_button(
-        "Baixar acompanhamento mensal (CSV)",
-        data=pd.DataFrame(linhas_mensais).to_csv(index=False).encode("utf-8"),
-        file_name="uso-custos-mensal-12-meses.csv",
-        mime="text/csv",
-        key="_admin_uso_csv_mensal",
-    )
-
-    if mes_referencia == mes_atual_chave:
-        custo_mes_atual = _uso._numero(
-            (mensal_por_chave.get(mes_atual_chave) or {}).get("custo_usd")
-        )
-        projecao = _uso.projecao_linear_mes(custo_mes_atual)
-        cols = st.columns(3)
+        st.dataframe([
+            {"Fornecedor": "Gemini", "Dados enviados": "199.338 tokens de entrada · 125.353 de saída · 45 solicitações em 90 dias"},
+            {"Fornecedor": "Apify", "Dados enviados": "Facebook Ad Library Scraper a partir de US$ 0,75/1.000 anúncios · usage US$ 0,00/US$ 5,00"},
+            {"Fornecedor": "RapidAPI", "Dados enviados": "95 chamadas em 7 dias · 37% de erro · 7.920,63 ms de latência média"},
+            {"Fornecedor": "Supabase", "Dados enviados": "Egress 0,71/5 GB · banco 80/500 MB · MAU 1/50.000 · logs 0,08/1 GB e 3,53/100 GB"},
+            {"Fornecedor": "Cloudflare R2", "Dados enviados": "Bucket 1,01 GB · Classe A 959 · Classe B 39.210 de 1 a 17 dez"},
+        ], use_container_width=True, hide_index=True)
+        cols = st.columns(4)
         cols[0].metric(
-            f"Custo em {_uso.rotulo_mes(mes_atual_chave)} até agora",
-            _uso.formatar_usd(custo_mes_atual),
-            _uso.formatar_brl(custo_mes_atual, precos),
+            "Custo medido/estimado",
+            _uso.formatar_usd(total["custo_usd"]),
+            _uso.formatar_brl(total["custo_usd"], precos),
+        )
+        cols[1].metric("Tokens de IA", _uso.formatar_numero(total["tokens_total"]))
+        cols[2].metric("Eventos medidos", _uso.formatar_numero(total["eventos"]))
+        cols[3].metric(
+            "Erros / bloqueios",
+            f"{_uso.formatar_numero(total['erros'])} / {_uso.formatar_numero(total['bloqueados'])}",
+        )
+
+        cols = st.columns(4)
+        cols[0].metric(
+            "Gemini: chamadas",
+            _uso.formatar_numero(gemini["eventos"]),
+            f"{_uso.formatar_numero(gemini['tokens_entrada'])} entrada · "
+            f"{_uso.formatar_numero(gemini['tokens_saida'])} saída",
         )
         cols[1].metric(
-            "Projeção linear do mês",
-            _uso.formatar_usd(projecao["projecao"]),
-            _uso.formatar_brl(projecao["projecao"], precos),
+            "Apify: itens / custo",
+            _uso.formatar_numero(apify["quantidade"]),
+            _uso.formatar_usd(apify["custo_usd"]),
         )
         cols[2].metric(
-            "Dias decorridos do mês",
-            f"{projecao['dias_decorridos']}/{projecao['dias_mes']}",
+            "RapidAPI: requisições",
+            _uso.formatar_numero(rapidapi["eventos"]),
+            _uso.formatar_usd(rapidapi["custo_usd"]),
         )
+        cols[3].metric(
+            "OCR/Whisper: itens",
+            _uso.formatar_numero(local["eventos"]),
+            f"{local['duracao_ms'] / 60000:.1f} min de processamento".replace(".", ","),
+        )
+
         st.caption(
-            "A projeção é só a média diária até hoje multiplicada pelos "
-            "dias do mês. No primeiro mês de medição ela tende a "
-            "subestimar, porque a medição começou no meio do mês."
+            f"R2 medido no período: {_uso.formatar_numero(r2_eventos['quantidade'])} "
+            f"objetos enviados, {_uso.formatar_bytes(r2_eventos['bytes'])}. "
+            "O armazenamento atual do bucket aparece na seção Cloudflare R2."
         )
 
-    # Cotas do mês de referência cruzadas com o custo medido do mesmo mês.
-    rotulos_acoes_cota = {
-        "coleta_ads": "Coletas Meta/Google",
-        "coleta_redes": "Coletas redes",
-        "analise_ia": "Análises IA",
-    }
-    cota_por_usuario = {}
-    for item in cotas_mensais:
-        if str(item.get("mes") or "")[:7] != mes_referencia:
-            continue
-        uid = str(item.get("user_id") or "")
-        if usuario_filtro != "todos" and uid != usuario_filtro:
-            continue
-        cota_por_usuario.setdefault(uid, {})[str(item.get("tipo_acao") or "")] = int(
-            _uso._numero(item.get("quantidade"))
-        )
-    custo_usuario_mes = {}
-    for evento in eventos_mensais:
-        if str(evento.get("criado_em") or "")[:7] != mes_referencia:
-            continue
-        uid = str(evento.get("user_id") or "sem-usuario")
-        dados = custo_usuario_mes.setdefault(
-            uid, {"custo_usd": 0.0, "tokens_total": 0, "eventos": 0}
-        )
-        dados["custo_usd"] += _uso._numero(evento.get("custo_usd"))
-        dados["tokens_total"] += int(_uso._numero(evento.get("tokens_total")))
-        dados["eventos"] += 1
+        # Inventário R2 é sob demanda: listar o bucket também é operação.
+        inventario_r2 = st.session_state.get("_admin_uso_inventario_r2")
+        if st.button("Atualizar inventário atual do R2", key="_admin_uso_r2_atualizar"):
+            with st.spinner("Listando objetos do bucket R2..."):
+                inventario_r2 = _inventario_r2_admin()
+                st.session_state["_admin_uso_inventario_r2"] = inventario_r2
 
-    perfis_referencia = [
-        perfil for perfil in perfis
-        if usuario_filtro == "todos"
-        or str(perfil.get("user_id")) == usuario_filtro
-    ]
-    linhas_cota_mes = []
-    for perfil in perfis_referencia:
-        uid = str(perfil.get("user_id") or "")
-        plano = _planos.normalizar_plano(perfil.get("plano"))
-        usados = cota_por_usuario.get(uid, {})
-        medido = custo_usuario_mes.get(uid, {})
-        total_acoes_cota = sum(
-            usados.get(acao, 0) for acao in rotulos_acoes_cota
-        )
-        if not total_acoes_cota and not medido.get("eventos"):
-            continue
-        linha = {
-            "E-mail": perfil.get("email") or uid,
-            "Plano": _planos.PLANO_LABELS.get(plano, plano),
-            "Custo no mês (US$)": round(_uso._numero(medido.get("custo_usd")), 6),
-            "Tokens IA": int(medido.get("tokens_total") or 0),
-        }
-        percentuais = []
-        for acao, rotulo in rotulos_acoes_cota.items():
-            limite = _planos.COTA_MENSAL.get(acao, {}).get(plano)
-            usado = usados.get(acao, 0)
-            linha[rotulo] = f"{usado}/{'∞' if limite is None else limite}"
-            if limite:
-                percentual = usado / limite * 100
-                percentuais.append(percentual)
-                linha[f"% {rotulo}"] = round(percentual, 1)
-            else:
-                linha[f"% {rotulo}"] = None
-        linha["Maior uso de cota (%)"] = (
-            round(max(percentuais), 1) if percentuais else None
-        )
-        linha["Custo/ação de cota (US$)"] = (
-            round(_uso._numero(medido.get("custo_usd")) / total_acoes_cota, 6)
-            if total_acoes_cota else None
-        )
-        linhas_cota_mes.append(linha)
-    linhas_cota_mes.sort(
-        key=lambda linha: linha["Custo no mês (US$)"], reverse=True
-    )
-    st.markdown(
-        f"#### Cotas × custo em {_uso.rotulo_mes(mes_referencia)}"
-    )
-    if linhas_cota_mes:
-        st.dataframe(linhas_cota_mes, use_container_width=True, hide_index=True)
-        st.download_button(
-            "Baixar cotas × custo do mês (CSV)",
-            data=pd.DataFrame(linhas_cota_mes).to_csv(index=False).encode("utf-8"),
-            file_name=f"cotas-custo-{mes_referencia}.csv",
-            mime="text/csv",
-            key="_admin_uso_csv_cotas_mes",
-        )
-    else:
-        st.caption(
-            "Sem uso de cota nem custo medido neste mês de referência."
-        )
-    st.caption(
-        "Custo/ação de cota divide todo o custo medido do usuário no mês "
-        "pelas ações que consomem cota; serve para comparar planos e "
-        "usuários, não como preço exato de uma ação isolada. A cota de "
-        "mídias armazenadas continua contada à parte, na tabela de mídias."
-    )
-
-    linhas_planos_mes = []
-    for plano in _planos.PLANOS:
-        cadastrados = [
-            perfil for perfil in perfis_referencia
-            if _planos.normalizar_plano(perfil.get("plano")) == plano
-        ]
-        linhas_plano = [
-            linha for linha in linhas_cota_mes
-            if linha["Plano"] == _planos.PLANO_LABELS.get(plano, plano)
-        ]
-        custo_plano = sum(linha["Custo no mês (US$)"] for linha in linhas_plano)
-        percentuais_plano = [
-            linha["Maior uso de cota (%)"]
-            for linha in linhas_plano
-            if linha["Maior uso de cota (%)"] is not None
-        ]
-        linhas_planos_mes.append({
-            "Plano": _planos.PLANO_LABELS.get(plano, plano),
-            "Usuários cadastrados": len(cadastrados),
-            "Ativos no mês": len(linhas_plano),
-            "Custo no mês (US$)": round(custo_plano, 6),
-            "Custo médio/ativo (US$)": (
-                round(custo_plano / len(linhas_plano), 6) if linhas_plano else 0
-            ),
-            "Maior custo de um usuário (US$)": (
-                max(linha["Custo no mês (US$)"] for linha in linhas_plano)
-                if linhas_plano else 0
-            ),
-            "Maior uso médio de cota (%)": (
-                round(sum(percentuais_plano) / len(percentuais_plano), 1)
-                if percentuais_plano else None
-            ),
-            "Usuários com cota ≥80%": sum(
-                1 for percentual in percentuais_plano if percentual >= 80
-            ),
-        })
-    st.markdown(f"#### Viabilidade por plano em {_uso.rotulo_mes(mes_referencia)}")
-    st.dataframe(linhas_planos_mes, use_container_width=True, hide_index=True)
-
-    st.markdown("### Gemini / IA")
-    st.caption(
-        "Mesma leitura da tela Uso da API Gemini, dentro do Marketylics: "
-        "tokens de entrada e saída, solicitações, taxa de sucesso, "
-        "erros e uso por modelo, em horário local (UTC-3). O custo é "
-        "estimado pelos preços configurados; no nível gratuito, a "
-        "cobrança real pode ser zero. O histórico medido começa na "
-        "ativação desta medição."
-    )
-    janelas_gemini = {
-        "7_dias": "Últimos 7 dias",
-        "30_dias": "Últimos 30 dias",
-        "90_dias": "Últimos 90 dias",
-        "mes_atual": "Mês atual",
-    }
-    janela_gemini = st.selectbox(
-        "Intervalo de tempo Gemini",
-        options=list(janelas_gemini),
-        index=2,
-        format_func=lambda chave: janelas_gemini[chave],
-        key="_admin_gemini_janela",
-    )
-    hoje_local_gemini = (
-        datetime.datetime.now(datetime.timezone.utc)
-        - datetime.timedelta(hours=3)
-    ).date()
-    if janela_gemini == "mes_atual":
-        inicio_gemini_local = hoje_local_gemini.replace(day=1)
-        fim_gemini_local = hoje_local_gemini + datetime.timedelta(days=1)
-    else:
-        dias_gemini = int(janela_gemini.split("_")[0])
-        inicio_gemini_local = hoje_local_gemini - datetime.timedelta(days=dias_gemini - 1)
-        fim_gemini_local = hoje_local_gemini + datetime.timedelta(days=1)
-    eventos_gemini = []
-    erro_gemini = None
-    try:
-        eventos_gemini_brutos = _eventos_uso_admin_cache(
-            (inicio_gemini_local - datetime.timedelta(days=1)).isoformat(),
-            (fim_gemini_local + datetime.timedelta(days=1)).isoformat(),
-            "gemini",
-            usuario_filtro,
-        )
-        for evento in eventos_gemini_brutos:
-            try:
-                instante = datetime.datetime.fromisoformat(
-                    str(evento.get("criado_em") or "").replace("Z", "+00:00")
-                )
-                if instante.tzinfo is None:
-                    instante = instante.replace(tzinfo=datetime.timezone.utc)
-                dia_local = (instante - datetime.timedelta(hours=3)).date()
-            except ValueError:
-                continue
-            if inicio_gemini_local <= dia_local < fim_gemini_local:
-                eventos_gemini.append(evento)
-    except Exception as exc:
-        erro_gemini = exc
-    if erro_gemini is not None:
-        st.caption(f"Gemini indisponível nesta janela: {erro_gemini}")
-    resumo_gemini = _uso.resumo_gemini(eventos_gemini)
-    total_gemini = resumo_gemini["total"]
-    cols = st.columns(4)
-    cols[0].metric(
-        "Total de tokens de entrada",
-        _uso.formatar_numero(total_gemini["tokens_entrada"]),
-        janelas_gemini[janela_gemini],
-    )
-    cols[1].metric(
-        "Total de tokens de saída",
-        _uso.formatar_numero(total_gemini["tokens_saida"]),
-        f"{_uso.formatar_numero(total_gemini['tokens_cache'])} em cache",
-    )
-    cols[2].metric(
-        "Total de solicitações",
-        _uso.formatar_numero(total_gemini["solicitacoes"]),
-        f"{total_gemini['taxa_sucesso_pct']:.0f}% de sucesso · "
-        f"{_uso.formatar_numero(total_gemini['erros'])} erros".replace(".", ","),
-    )
-    cols[3].metric(
-        "Custo estimado",
-        _uso.formatar_usd(total_gemini["custo_usd"]),
-        _uso.formatar_brl(total_gemini["custo_usd"], precos),
-    )
-    if total_gemini["bloqueados"]:
-        st.caption(
-            f"{_uso.formatar_numero(total_gemini['bloqueados'])} chamadas "
-            "bloqueadas por cota/cooldown nesta janela (não contam como "
-            "solicitação nem gastam tokens)."
-        )
-    if not eventos_gemini:
-        st.info(
-            "Ainda não há chamadas Gemini medidas nesta janela. Depois "
-            "de uma análise de IA, clique em Atualizar acompanhamento "
-            "mensal ou recarregue a página."
-        )
-    else:
-        dias_grafico_gemini = []
-        cursor_dia_gemini = inicio_gemini_local
-        while cursor_dia_gemini < fim_gemini_local:
-            dias_grafico_gemini.append(cursor_dia_gemini.isoformat())
-            cursor_dia_gemini += datetime.timedelta(days=1)
-        por_dia_gemini = {
-            item["dia"]: item for item in resumo_gemini["por_dia"]
-        }
-        df_solicitacoes_gemini = pd.DataFrame([
-            {
-                "Dia": dia,
-                "Solicitações": por_dia_gemini.get(dia, {}).get("solicitacoes", 0),
-                "Erros": por_dia_gemini.get(dia, {}).get("erros", 0),
-            }
-            for dia in dias_grafico_gemini
-        ]).set_index("Dia")
-        st.markdown("#### Visão geral")
-        st.bar_chart(df_solicitacoes_gemini)
-        modelos_gemini = [item["modelo"] for item in resumo_gemini["por_modelo"]]
-        tokens_dia_modelo = {
-            (item["dia"], item["modelo"]): item
-            for item in resumo_gemini["por_dia_modelo"]
-        }
-        st.markdown("#### Uso por modelo")
-        col_tokens_entrada, col_tokens_saida = st.columns(2)
-        with col_tokens_entrada:
-            st.caption("Tokens de entrada por modelo")
-            st.line_chart(pd.DataFrame([
-                {
-                    "Dia": dia,
-                    **{
-                        modelo: tokens_dia_modelo.get(
-                            (dia, modelo), {}
-                        ).get("tokens_entrada", 0)
-                        for modelo in modelos_gemini
-                    },
-                }
-                for dia in dias_grafico_gemini
-            ]).set_index("Dia"))
-        with col_tokens_saida:
-            st.caption("Tokens de saída por modelo")
-            st.line_chart(pd.DataFrame([
-                {
-                    "Dia": dia,
-                    **{
-                        modelo: tokens_dia_modelo.get(
-                            (dia, modelo), {}
-                        ).get("tokens_saida", 0)
-                        for modelo in modelos_gemini
-                    },
-                }
-                for dia in dias_grafico_gemini
-            ]).set_index("Dia"))
-        st.dataframe([
-            {
-                "Modelo": item["modelo"],
-                "Solicitações": item["solicitacoes"],
-                "Sucesso (%)": round(item["taxa_sucesso_pct"], 1),
-                "Erros": item["erros"],
-                "Tokens entrada": item["tokens_entrada"],
-                "Tokens saída": item["tokens_saida"],
-                "Tokens cache": item["tokens_cache"],
-                "Tokens/solicitação": round(item["tokens_por_solicitacao"]),
+        st.markdown("### Por usuário")
+        linhas_usuarios = []
+        for item in resumo["por_usuario"]:
+            perfil = perfil_por_id.get(item["chave"], {})
+            r2_usuario = {}
+            if inventario_r2 and inventario_r2.get("disponivel"):
+                r2_usuario = (inventario_r2.get("por_usuario") or {}).get(item["chave"], {})
+            linhas_usuarios.append({
+                "E-mail": perfil.get("email") or item["chave"],
+                "Plano": _planos.PLANO_LABELS.get(
+                    _planos.normalizar_plano(perfil.get("plano")), "—"
+                ) if perfil else "—",
                 "Custo (US$)": round(item["custo_usd"], 6),
-                "Custo/solicitação (US$)": round(
-                    item["custo_medio_solicitacao_usd"], 6
-                ),
-                "Duração média (s)": round(item["duracao_media_s"], 1),
-            }
-            for item in resumo_gemini["por_modelo"]
-        ], use_container_width=True, hide_index=True)
-        if resumo_gemini["erros_por_tipo"]:
-            st.markdown("#### Erros da API")
-            st.dataframe([
-                {
-                    "Erro": item["erro"],
-                    "Quantidade": item["quantidade"],
-                }
-                for item in resumo_gemini["erros_por_tipo"]
-            ], use_container_width=True, hide_index=True)
-        st.markdown("#### Custo por operação/análise")
-        st.dataframe([
-            {
-                "Operação/análise": item["operacao"],
-                "Solicitações": item["solicitacoes"],
+                "Tokens IA": item["tokens_total"],
+                "Eventos": item["eventos"],
+                "Quantidade": item["quantidade"],
+                "Bytes": item["bytes"],
+                "R2 atual": _uso.formatar_bytes(r2_usuario.get("bytes", 0)) if r2_usuario else "—",
                 "Erros": item["erros"],
-                "Tokens entrada": item["tokens_entrada"],
-                "Tokens saída": item["tokens_saida"],
-                "Custo (US$)": round(item["custo_usd"], 6),
-            }
-            for item in resumo_gemini["por_operacao"][:50]
-        ], use_container_width=True, hide_index=True)
+            })
+        if linhas_usuarios:
+            st.dataframe(linhas_usuarios, use_container_width=True, hide_index=True)
+            st.download_button(
+                "Baixar resumo por usuário (CSV)",
+                data=pd.DataFrame(linhas_usuarios).to_csv(index=False).encode("utf-8"),
+                file_name=f"uso-custos-usuarios-{inicio}.csv",
+                mime="text/csv",
+                key="_admin_uso_csv_usuarios",
+            )
+        else:
+            st.caption("Sem eventos por usuário neste filtro.")
 
-    snapshot_gemini = {}
-    snapshot_gemini_quando = ""
-    try:
-        linhas_snapshot_gemini = (
-            supabase.table("uso_eventos")
-            .select("metadados,criado_em")
-            .eq("fornecedor", "gemini")
-            .eq("operacao", "snapshot_oficial")
-            .order("criado_em", desc=True)
-            .limit(1)
-            .execute()
-            .data
-            or []
-        )
-        if linhas_snapshot_gemini:
-            snapshot_gemini = linhas_snapshot_gemini[0].get("metadados") or {}
-            snapshot_gemini_quando = str(
-                linhas_snapshot_gemini[0].get("criado_em") or ""
-            )[:16].replace("T", " ")
-    except Exception:
-        snapshot_gemini = {}
-    if snapshot_gemini:
-        custo_snapshot_gemini = _uso.custo_gemini_usd(
-            snapshot_gemini.get("tokens_entrada", 0),
-            snapshot_gemini.get("tokens_saida", 0),
-            0,
-            precos,
-        )
+        st.markdown("### Por fornecedor e operação")
+        linhas_fornecedores = [{
+            "Fornecedor": _uso.FORNECEDORES.get(item["chave"], item["chave"]),
+            "Custo (US$)": round(item["custo_usd"], 6),
+            "Eventos": item["eventos"],
+            "Quantidade": item["quantidade"],
+            "Tokens": item["tokens_total"],
+            "Bytes": item["bytes"],
+            "Erros": item["erros"],
+        } for item in resumo["por_fornecedor"]]
+        if linhas_fornecedores:
+            st.dataframe(linhas_fornecedores, use_container_width=True, hide_index=True)
+        linhas_operacoes = [{
+            "Operação": item["chave"],
+            "Custo (US$)": round(item["custo_usd"], 6),
+            "Eventos": item["eventos"],
+            "Quantidade": item["quantidade"],
+            "Tokens": item["tokens_total"],
+            "Duração (min)": round(item["duracao_ms"] / 60000, 2),
+            "Erros": item["erros"],
+        } for item in resumo["por_operacao"][:50]]
+        if linhas_operacoes:
+            st.dataframe(linhas_operacoes, use_container_width=True, hide_index=True)
+
+        if resumo["por_dia"]:
+            st.markdown("### Evolução diária")
+            df_dia = pd.DataFrame([{
+                "Dia": item["chave"],
+                "Custo (US$)": item["custo_usd"],
+                "Tokens": item["tokens_total"],
+                "Eventos": item["eventos"],
+            } for item in resumo["por_dia"]]).set_index("Dia")
+            st.line_chart(df_dia[["Custo (US$)", "Eventos"]])
+            st.dataframe(df_dia, use_container_width=True)
+
+    with aba_mensal:
+        st.markdown("### Acompanhamento mensal e viabilidade")
         st.caption(
-            "Última foto oficial registrada do console Gemini: "
-            f"{_uso.formatar_numero(snapshot_gemini.get('tokens_entrada', 0))} "
-            "tokens de entrada · "
-            f"{_uso.formatar_numero(snapshot_gemini.get('tokens_saida', 0))} "
-            "de saída · "
-            f"{_uso.formatar_numero(snapshot_gemini.get('solicitacoes', 0))} "
-            "solicitações"
-            + (
-                f" · {snapshot_gemini.get('periodo')}"
-                if snapshot_gemini.get("periodo") else ""
-            )
-            + f" · custo estimado se fosse pago: "
-            f"{_uso.formatar_usd(custo_snapshot_gemini)} · registrada em "
-            f"{snapshot_gemini_quando} UTC."
-        )
-    with st.expander("Registrar foto oficial do console Gemini"):
-        st.caption(
-            "Use para guardar o histórico anterior à medição ou conferir "
-            "o painel contra o console. A foto não entra na conta de "
-            "solicitações medidas, para não duplicar."
-        )
-        col_gem_1, col_gem_2, col_gem_3 = st.columns(3)
-        with col_gem_1:
-            snap_gem_entrada = st.number_input(
-                "Tokens de entrada", min_value=0, step=1,
-                value=int(snapshot_gemini.get("tokens_entrada") or 0),
-                key="_admin_gemini_snap_entrada",
-            )
-        with col_gem_2:
-            snap_gem_saida = st.number_input(
-                "Tokens de saída", min_value=0, step=1,
-                value=int(snapshot_gemini.get("tokens_saida") or 0),
-                key="_admin_gemini_snap_saida",
-            )
-        with col_gem_3:
-            snap_gem_solicitacoes = st.number_input(
-                "Solicitações", min_value=0, step=1,
-                value=int(snapshot_gemini.get("solicitacoes") or 0),
-                key="_admin_gemini_snap_solicitacoes",
-            )
-        snap_gem_periodo = st.text_input(
-            "Período da foto",
-            value=str(snapshot_gemini.get("periodo") or ""),
-            placeholder="ex.: 90 dias até 17/12/2026",
-            key="_admin_gemini_snap_periodo",
+            "Como as cotas resetam por mês, esta seção acompanha os últimos "
+            "12 meses no mesmo recorte dos filtros acima: custo medido, "
+            "usuários ativos, custo por usuário ativo e quanto das cotas "
+            "mensais foi usado no mês de referência. O histórico detalhado "
+            "só existe a partir da ativação da medição; meses anteriores "
+            "aparecem zerados quando não há evento gravado."
         )
         if st.button(
-            "Salvar foto oficial do Gemini",
-            key="_admin_gemini_snap_salvar",
+            "Atualizar acompanhamento mensal",
+            key="_admin_uso_mensal_atualizar",
         ):
-            salvo_gemini = registrar_evento_uso(
-                fornecedor="gemini",
-                servico="gemini",
-                operacao="snapshot_oficial",
-                quantidade=1,
-                unidade="snapshot",
-                custo_usd=0,
-                custo_fonte="snapshot_oficial_manual",
-                status="sucesso",
-                metadados={
-                    "tokens_entrada": int(snap_gem_entrada),
-                    "tokens_saida": int(snap_gem_saida),
-                    "solicitacoes": int(snap_gem_solicitacoes),
-                    "periodo": str(snap_gem_periodo or "")[:80],
-                    "nivel": "gratuito",
-                },
-            )
-            if salvo_gemini:
-                _eventos_uso_admin_cache.clear()
-                st.success("Foto oficial do Gemini salva.")
-                st.rerun()
-            else:
-                st.error("Não consegui salvar a foto oficial do Gemini.")
+            _eventos_uso_admin_cache.clear()
+            _cotas_mensais_admin_cache.clear()
+            st.rerun()
 
-    st.markdown("### Apify / anúncios")
-    st.caption(
-        "Mesma leitura do console da Apify, dentro do Marketylics: runs "
-        "por ator (Facebook Ad Library Scraper e Google Ads Scraper), "
-        "status, itens/anúncios retornados, duração e custo retornado "
-        "pela própria Apify em cada run. O histórico medido começa na "
-        "ativação desta medição."
-    )
-    janelas_apify = {
-        "7_dias": "Últimos 7 dias",
-        "30_dias": "Últimos 30 dias",
-        "90_dias": "Últimos 90 dias",
-        "mes_atual": "Mês atual",
-    }
-    janela_apify = st.selectbox(
-        "Janela Apify",
-        options=list(janelas_apify),
-        format_func=lambda chave: janelas_apify[chave],
-        key="_admin_apify_janela",
-    )
-    hoje_local_apify = (
-        datetime.datetime.now(datetime.timezone.utc)
-        - datetime.timedelta(hours=3)
-    ).date()
-    if janela_apify == "mes_atual":
-        inicio_apify_local = hoje_local_apify.replace(day=1)
-        fim_apify_local = hoje_local_apify + datetime.timedelta(days=1)
-    else:
-        dias_apify = int(janela_apify.split("_")[0])
-        inicio_apify_local = hoje_local_apify - datetime.timedelta(days=dias_apify - 1)
-        fim_apify_local = hoje_local_apify + datetime.timedelta(days=1)
-    eventos_apify = []
-    erro_apify = None
-    try:
-        eventos_apify_brutos = _eventos_uso_admin_cache(
-            (inicio_apify_local - datetime.timedelta(days=1)).isoformat(),
-            (fim_apify_local + datetime.timedelta(days=1)).isoformat(),
-            "apify",
-            usuario_filtro,
-        )
-        for evento in eventos_apify_brutos:
-            try:
-                instante = datetime.datetime.fromisoformat(
-                    str(evento.get("criado_em") or "").replace("Z", "+00:00")
-                )
-                if instante.tzinfo is None:
-                    instante = instante.replace(tzinfo=datetime.timezone.utc)
-                dia_local = (instante - datetime.timedelta(hours=3)).date()
-            except ValueError:
-                continue
-            if inicio_apify_local <= dia_local < fim_apify_local:
-                eventos_apify.append(evento)
-    except Exception as exc:
-        erro_apify = exc
-    if erro_apify is not None:
-        st.caption(f"Apify indisponível nesta janela: {erro_apify}")
-    resumo_apify = _uso.resumo_apify(eventos_apify)
-    total_apify = resumo_apify["total"]
-    cols = st.columns(4)
-    cols[0].metric(
-        "Runs",
-        _uso.formatar_numero(total_apify["runs"]),
-        janelas_apify[janela_apify],
-    )
-    cols[1].metric(
-        "Itens / anúncios",
-        _uso.formatar_numero(total_apify["itens"]),
-        f"{_uso.formatar_numero(total_apify['sucessos'])} sucesso · "
-        f"{_uso.formatar_numero(total_apify['erros'])} erro",
-    )
-    cols[2].metric(
-        "Custo dos runs",
-        _uso.formatar_usd(total_apify["custo_usd"]),
-        _uso.formatar_brl(total_apify["custo_usd"], precos),
-    )
-    cols[3].metric(
-        "Custo por 1.000 itens",
-        _uso.formatar_usd(total_apify["custo_por_1000_itens_usd"]),
-        f"duração média {total_apify['duracao_media_s']:.0f} s".replace(".", ","),
-    )
-    if not eventos_apify:
-        st.info(
-            "Ainda não há runs Apify medidos nesta janela. Depois de uma "
-            "coleta Meta ou Google Ads, clique em Atualizar "
-            "acompanhamento mensal ou recarregue a página."
-        )
-    else:
-        dias_grafico_apify = []
-        cursor_dia_apify = inicio_apify_local
-        while cursor_dia_apify < fim_apify_local:
-            dias_grafico_apify.append(cursor_dia_apify.isoformat())
-            cursor_dia_apify += datetime.timedelta(days=1)
-        atores_grafico = [item["ator"] for item in resumo_apify["por_ator"]]
-        runs_dia_ator = {
-            (item["dia"], item["ator"]): item["runs"]
-            for item in resumo_apify["por_dia_ator"]
-        }
-        df_apify = pd.DataFrame([
-            {
-                "Dia": dia,
-                **{
-                    ator: runs_dia_ator.get((dia, ator), 0)
-                    for ator in atores_grafico
-                },
-            }
-            for dia in dias_grafico_apify
-        ]).set_index("Dia")
-        st.bar_chart(df_apify)
-        st.dataframe([
-            {
-                "Ator": item["ator"],
-                "Runs": item["runs"],
-                "Sucesso": item["sucessos"],
-                "Erro": item["erros"],
-                "Taxa de erro (%)": round(item["taxa_erro_pct"], 1),
-                "Itens": int(item["itens"]),
-                "Custo (US$)": round(item["custo_usd"], 6),
-                "Custo/run (US$)": round(item["custo_medio_run_usd"], 6),
-                "Custo/1.000 itens (US$)": round(
-                    item["custo_por_1000_itens_usd"], 4
-                ),
-                "Duração média (s)": round(item["duracao_media_s"]),
-                "Duração p95 (s)": round(item["duracao_p95_s"]),
-            }
-            for item in resumo_apify["por_ator"]
-        ], use_container_width=True, hide_index=True)
-        st.markdown("#### Runs recentes")
-        st.dataframe([
-            {
-                "Quando": item["quando"],
-                "Ator": item["ator"],
-                "Status": item["status"],
-                "Empresa": item["empresa"],
-                "Itens": int(item["itens"]),
-                "Limite pedido": item["limite_solicitado"],
-                "Duração (s)": round(item["duracao_s"]),
-                "Custo (US$)": round(item["custo_usd"], 6),
-                "Run ID": item["run_id"],
-                "Erro": item["erro"],
-            }
-            for item in resumo_apify["runs_recentes"][:100]
-        ], use_container_width=True, hide_index=True)
-
-    limite_credito_apify = _uso._numero(
-        _secret_uso("APIFY_LIMITE_CREDITO_USD", 5)
-    )
-    if st.button(
-        "Consultar uso oficial da conta Apify",
-        key="_admin_apify_consultar_oficial",
-    ):
-        with st.spinner("Consultando a Apify..."):
-            st.session_state["_admin_apify_oficial"] = _uso_apify_conta()
-    apify_oficial_tela = st.session_state.get("_admin_apify_oficial") or {}
-    if apify_oficial_tela:
-        if apify_oficial_tela.get("disponivel"):
-            dados_apify_tela = apify_oficial_tela.get("dados") or {}
-            uso_oficial_apify = None
-            for chave in (
-                "totalUsageCreditsUsdAfterVolumeDiscount",
-                "totalUsageCreditsUsd",
-                "monthlyUsageCreditsUsd",
-            ):
-                if dados_apify_tela.get(chave) is not None:
-                    uso_oficial_apify = _uso._numero(dados_apify_tela.get(chave))
-                    break
-            if uso_oficial_apify is not None:
-                percentual_apify = _uso.percentual_uso(
-                    uso_oficial_apify, limite_credito_apify
-                )
-                st.metric(
-                    "Usage oficial da conta no ciclo",
-                    f"{_uso.formatar_usd(uso_oficial_apify)} / "
-                    f"{_uso.formatar_usd(limite_credito_apify)}",
-                    f"{percentual_apify:.1f}% · "
-                    f"{_uso.status_quota(percentual_apify)}".replace(".", ","),
-                )
-            with st.expander("Detalhes retornados pela Apify"):
-                st.json(dados_apify_tela)
-        else:
-            st.warning(
-                apify_oficial_tela.get("erro")
-                or "Consulta oficial da Apify indisponível."
-            )
-    st.caption(
-        "O limite de crédito exibido usa `APIFY_LIMITE_CREDITO_USD` "
-        "(padrão US$ 5, o crédito mostrado na sua conta). Ajuste nos "
-        "secrets se mudar de plano. O preço de referência do Facebook "
-        "Ad Library Scraper na sua foto é a partir de US$ 0,75 por "
-        "1.000 anúncios; o painel compara isso com o custo real por "
-        "1.000 itens dos runs medidos."
-    )
-
-    st.markdown("### RapidAPI / Instagram")
-    st.caption(
-        "Mesma leitura do console da RapidAPI, dentro do Marketylics: "
-        "chamadas, taxa de erro e latência por API (Instagram Looter e "
-        "Instagram Data), por dia e por operação/rota. Cada tentativa "
-        "HTTP conta como uma chamada, igual à RapidAPI. O histórico "
-        "medido começa na ativação desta medição."
-    )
-    janelas_rapidapi = {
-        "7_dias": "Últimos 7 dias",
-        "30_dias": "Últimos 30 dias",
-        "90_dias": "Últimos 90 dias",
-        "mes_atual": "Mês atual",
-    }
-    janela_rapidapi = st.selectbox(
-        "Janela RapidAPI",
-        options=list(janelas_rapidapi),
-        format_func=lambda chave: janelas_rapidapi[chave],
-        key="_admin_rapidapi_janela",
-    )
-    hoje_local = (
-        datetime.datetime.now(datetime.timezone.utc)
-        - datetime.timedelta(hours=3)
-    ).date()
-    if janela_rapidapi == "mes_atual":
-        inicio_rapidapi_local = hoje_local.replace(day=1)
-        fim_rapidapi_local = hoje_local + datetime.timedelta(days=1)
-    else:
-        dias_rapidapi = int(janela_rapidapi.split("_")[0])
-        inicio_rapidapi_local = hoje_local - datetime.timedelta(days=dias_rapidapi - 1)
-        fim_rapidapi_local = hoje_local + datetime.timedelta(days=1)
-    eventos_rapidapi = []
-    erro_rapidapi = None
-    try:
-        eventos_rapidapi_brutos = _eventos_uso_admin_cache(
-            (inicio_rapidapi_local - datetime.timedelta(days=1)).isoformat(),
-            (fim_rapidapi_local + datetime.timedelta(days=1)).isoformat(),
-            "rapidapi",
-            usuario_filtro,
-        )
-        for evento in eventos_rapidapi_brutos:
-            try:
-                instante = datetime.datetime.fromisoformat(
-                    str(evento.get("criado_em") or "").replace("Z", "+00:00")
-                )
-                if instante.tzinfo is None:
-                    instante = instante.replace(tzinfo=datetime.timezone.utc)
-                dia_local = (
-                    instante - datetime.timedelta(hours=3)
-                ).date()
-            except ValueError:
-                continue
-            if inicio_rapidapi_local <= dia_local < fim_rapidapi_local:
-                eventos_rapidapi.append(evento)
-    except Exception as exc:
-        erro_rapidapi = exc
-    if erro_rapidapi is not None:
-        st.caption(f"RapidAPI indisponível nesta janela: {erro_rapidapi}")
-    resumo_rapidapi = _uso.resumo_rapidapi(eventos_rapidapi)
-    total_rapidapi = resumo_rapidapi["total"]
-    cols = st.columns(4)
-    cols[0].metric(
-        "API Calls",
-        _uso.formatar_numero(total_rapidapi["chamadas"]),
-        janelas_rapidapi[janela_rapidapi],
-    )
-    cols[1].metric(
-        "Errors",
-        f"{total_rapidapi['taxa_erro_pct']:.0f}%".replace(".", ","),
-        f"{_uso.formatar_numero(total_rapidapi['erros'])} chamadas com erro",
-    )
-    cols[2].metric(
-        "Latency",
-        f"{total_rapidapi['latencia_media_ms']:,.0f} ms".replace(",", "."),
-        f"p95 {total_rapidapi['latencia_p95_ms']:,.0f} ms".replace(",", "."),
-    )
-    cols[3].metric(
-        "Custo estimado",
-        _uso.formatar_usd(total_rapidapi["custo_usd"]),
-        _uso.formatar_brl(total_rapidapi["custo_usd"], precos),
-    )
-    if not eventos_rapidapi:
-        st.info(
-            "Ainda não há chamadas RapidAPI medidas nesta janela. Depois "
-            "de uma coleta de redes, clique em Atualizar acompanhamento "
-            "mensal ou recarregue a página."
-        )
-    else:
-        dias_grafico = []
-        cursor_dia = inicio_rapidapi_local
-        while cursor_dia < fim_rapidapi_local:
-            dias_grafico.append(cursor_dia.isoformat())
-            cursor_dia += datetime.timedelta(days=1)
-        apis_grafico = [item["api"] for item in resumo_rapidapi["por_api"]]
-        chamadas_dia_api = {
-            (item["dia"], item["api"]): item["chamadas"]
-            for item in resumo_rapidapi["por_dia_api"]
-        }
-        df_rapidapi = pd.DataFrame([
-            {
-                "Dia": dia,
-                **{
-                    api: chamadas_dia_api.get((dia, api), 0)
-                    for api in apis_grafico
-                },
-            }
-            for dia in dias_grafico
-        ]).set_index("Dia")
-        st.line_chart(df_rapidapi)
-        st.dataframe([
-            {
-                "API": item["api"],
-                "Chamadas": item["chamadas"],
-                "Erros": item["erros"],
-                "Taxa de erro (%)": round(item["taxa_erro_pct"], 1),
-                "Latência média (ms)": round(item["latencia_media_ms"]),
-                "Latência p95 (ms)": round(item["latencia_p95_ms"]),
-                "Bytes": item["bytes"],
-                "Custo (US$)": round(item["custo_usd"], 6),
-                "Quota informada pela API": (
-                    str((item.get("quota") or {}).get("quota") or "—")
-                ),
-            }
-            for item in resumo_rapidapi["por_api"]
-        ], use_container_width=True, hide_index=True)
-        st.dataframe([
-            {
-                "Operação / rota": item["operacao"],
-                "Chamadas": item["chamadas"],
-                "Erros": item["erros"],
-                "Taxa de erro (%)": round(item["taxa_erro_pct"], 1),
-                "Latência média (ms)": round(item["latencia_media_ms"]),
-                "Custo (US$)": round(item["custo_usd"], 6),
-            }
-            for item in resumo_rapidapi["por_operacao"][:50]
-        ], use_container_width=True, hide_index=True)
-
-    limite_rapidapi_mes = _uso._numero(
-        _secret_uso("RAPIDAPI_LIMITE_CHAMADAS_MES", 0)
-    )
-    if limite_rapidapi_mes > 0:
+        meses_12 = list(reversed(_uso.meses_recentes(12)))
+        inicio_12 = meses_12[0]["inicio"]
+        fim_12 = meses_12[-1]["fim"]
+        eventos_mensais = []
+        cotas_mensais = []
+        erro_mensal = None
         try:
-            inicio_mes_rapidapi, fim_mes_rapidapi = _uso.periodo_datas("mes_atual")
-            eventos_rapidapi_mes = [
-                evento for evento in _eventos_uso_admin_cache(
-                    inicio_mes_rapidapi, fim_mes_rapidapi,
-                    "rapidapi", usuario_filtro,
-                )
-                if str(evento.get("operacao") or "") != "snapshot_oficial"
-            ]
-            chamadas_mes_rapidapi = len(eventos_rapidapi_mes)
-            percentual_rapidapi = _uso.percentual_uso(
-                chamadas_mes_rapidapi, limite_rapidapi_mes
-            )
-            st.metric(
-                "Chamadas RapidAPI no mês × limite configurado",
-                f"{_uso.formatar_numero(chamadas_mes_rapidapi)} / "
-                f"{_uso.formatar_numero(limite_rapidapi_mes)}",
-                f"{percentual_rapidapi:.1f}% · {_uso.status_quota(percentual_rapidapi)}".replace(".", ","),
+            eventos_mensais = _eventos_uso_admin_cache(
+                inicio_12, fim_12, fornecedor, usuario_filtro
             )
         except Exception as exc:
-            st.caption(f"Limite mensal RapidAPI indisponível: {exc}")
-    else:
-        st.caption(
-            "Para acompanhar o teto do plano contratado, configure "
-            "`RAPIDAPI_LIMITE_CHAMADAS_MES` nos secrets e o custo por "
-            "requisição em `USO_RAPIDAPI_REQUISICAO_USD`."
-        )
-
-    snapshot_rapidapi = {}
-    snapshot_rapidapi_quando = ""
-    try:
-        linhas_snapshot_rapidapi = (
-            supabase.table("uso_eventos")
-            .select("metadados,criado_em")
-            .eq("fornecedor", "rapidapi")
-            .eq("operacao", "snapshot_oficial")
-            .order("criado_em", desc=True)
-            .limit(1)
-            .execute()
-            .data
-            or []
-        )
-        if linhas_snapshot_rapidapi:
-            snapshot_rapidapi = linhas_snapshot_rapidapi[0].get("metadados") or {}
-            snapshot_rapidapi_quando = str(
-                linhas_snapshot_rapidapi[0].get("criado_em") or ""
-            )[:16].replace("T", " ")
-    except Exception:
-        snapshot_rapidapi = {}
-    if snapshot_rapidapi:
-        st.caption(
-            "Última foto oficial registrada do console RapidAPI: "
-            f"{_uso.formatar_numero(snapshot_rapidapi.get('chamadas', 0))} chamadas · "
-            f"{_uso._numero(snapshot_rapidapi.get('taxa_erro_pct')):.0f}% de erro · "
-            f"{_uso._numero(snapshot_rapidapi.get('latencia_media_ms')):,.0f} ms".replace(",", ".")
-            + (
-                f" · {snapshot_rapidapi.get('periodo')}"
-                if snapshot_rapidapi.get("periodo") else ""
-            )
-            + f" · registrada em {snapshot_rapidapi_quando} UTC."
-        )
-    with st.expander("Registrar foto oficial do console RapidAPI"):
-        st.caption(
-            "Use para guardar o histórico anterior à medição ou conferir "
-            "o painel contra o console. A foto não entra na conta de "
-            "chamadas medidas, para não duplicar."
-        )
-        col_rapid_1, col_rapid_2, col_rapid_3 = st.columns(3)
-        with col_rapid_1:
-            snap_rapid_chamadas = st.number_input(
-                "API Calls", min_value=0, step=1,
-                value=int(snapshot_rapidapi.get("chamadas") or 0),
-                key="_admin_rapidapi_snap_chamadas",
-            )
-        with col_rapid_2:
-            snap_rapid_erro = st.number_input(
-                "Errors (%)", min_value=0.0, max_value=100.0, step=1.0,
-                value=float(snapshot_rapidapi.get("taxa_erro_pct") or 0),
-                key="_admin_rapidapi_snap_erro",
-            )
-        with col_rapid_3:
-            snap_rapid_latencia = st.number_input(
-                "Latency média (ms)", min_value=0.0, step=1.0,
-                value=float(snapshot_rapidapi.get("latencia_media_ms") or 0),
-                key="_admin_rapidapi_snap_latencia",
-            )
-        snap_rapid_periodo = st.text_input(
-            "Período da foto",
-            value=str(snapshot_rapidapi.get("periodo") or ""),
-            placeholder="ex.: últimos 7 dias até 17/12/2026",
-            key="_admin_rapidapi_snap_periodo",
-        )
-        if st.button(
-            "Salvar foto oficial da RapidAPI",
-            key="_admin_rapidapi_snap_salvar",
-        ):
-            salvo_rapidapi = registrar_evento_uso(
-                fornecedor="rapidapi",
-                servico="rapidapi",
-                operacao="snapshot_oficial",
-                quantidade=1,
-                unidade="snapshot",
-                custo_usd=0,
-                custo_fonte="snapshot_oficial_manual",
-                status="sucesso",
-                metadados={
-                    "chamadas": int(snap_rapid_chamadas),
-                    "taxa_erro_pct": float(snap_rapid_erro),
-                    "latencia_media_ms": float(snap_rapid_latencia),
-                    "periodo": str(snap_rapid_periodo or "")[:80],
-                    "apis": ["Instagram Looter", "Instagram Data"],
-                },
-            )
-            if salvo_rapidapi:
-                _eventos_uso_admin_cache.clear()
-                st.success("Foto oficial da RapidAPI salva.")
-                st.rerun()
-            else:
-                st.error("Não consegui salvar a foto oficial da RapidAPI.")
-
-    st.markdown("### Supabase")
-    try:
-        dados_supabase = supabase.rpc("admin_resumo_supabase").execute().data
-        if isinstance(dados_supabase, list):
-            dados_supabase = dados_supabase[0] if dados_supabase else {}
-        dados_supabase = dados_supabase or {}
-        cols = st.columns(4)
-        cols[0].metric("Banco de dados", _uso.formatar_bytes(dados_supabase.get("banco_bytes", 0)))
-        cols[1].metric("Usuários Auth", _uso.formatar_numero(dados_supabase.get("usuarios_auth", 0)))
-        cols[2].metric("Atividades", _uso.formatar_numero(dados_supabase.get("atividades", 0)))
-        cols[3].metric(
-            "Mídias registradas",
-            _uso.formatar_numero(dados_supabase.get("midias", 0)),
-            _uso.formatar_bytes(dados_supabase.get("midias_bytes", 0)),
-        )
-        limites_supabase = {
-            chave: _uso._numero(
-                _secret_uso(f"SUPABASE_LIMITE_{chave.upper()}", padrao),
-                padrao,
-            )
-            for chave, padrao in _uso.LIMITES_SUPABASE_FREE.items()
-        }
-        snapshot_supabase = {}
-        snapshot_quando = ""
+            erro_mensal = exc
         try:
-            linhas_snapshot = (
+            cotas_mensais = _cotas_mensais_admin_cache(inicio_12)
+        except Exception as exc:
+            if erro_mensal is None:
+                erro_mensal = exc
+        if erro_mensal is not None:
+            st.caption(f"Acompanhamento mensal indisponível: {erro_mensal}")
+        if len(eventos_mensais) >= 100000:
+            st.warning(
+                "O histórico mensal leu 100.000 eventos; refine fornecedor/"
+                "usuário para uma conta mensal completa."
+            )
+
+        resumo_mensal = _uso.agregar_eventos(eventos_mensais)
+        mensal_por_chave = {
+            item["chave"]: item for item in resumo_mensal["por_mes"]
+        }
+        linhas_mensais = []
+        custo_mes_anterior = None
+        for mes in meses_12:
+            item = mensal_por_chave.get(mes["chave"], {})
+            custo_mes = _uso._numero(item.get("custo_usd"))
+            ativos_mes = int(item.get("usuarios_ativos") or 0)
+            variacao = None
+            if custo_mes_anterior not in (None, 0):
+                variacao = (custo_mes / custo_mes_anterior - 1) * 100
+            linhas_mensais.append({
+                "Mês": mes["rotulo"],
+                "Custo (US$)": round(custo_mes, 6),
+                "Custo (R$ aprox.)": round(custo_mes * precos["usd_brl"], 2),
+                "Variação vs mês anterior (%)": (
+                    round(variacao, 1) if variacao is not None else None
+                ),
+                "Usuários ativos": ativos_mes,
+                "Custo/usuário ativo (US$)": (
+                    round(custo_mes / ativos_mes, 6) if ativos_mes else 0
+                ),
+                "Tokens IA": int(item.get("tokens_total") or 0),
+                "Eventos": int(item.get("eventos") or 0),
+                "Erros": int(item.get("erros") or 0),
+            })
+            custo_mes_anterior = custo_mes
+        df_mensal = pd.DataFrame(linhas_mensais).set_index("Mês")
+        st.bar_chart(df_mensal[["Custo (US$)"]])
+        st.dataframe(df_mensal, use_container_width=True)
+        st.download_button(
+            "Baixar acompanhamento mensal (CSV)",
+            data=pd.DataFrame(linhas_mensais).to_csv(index=False).encode("utf-8"),
+            file_name="uso-custos-mensal-12-meses.csv",
+            mime="text/csv",
+            key="_admin_uso_csv_mensal",
+        )
+
+        if mes_referencia == mes_atual_chave:
+            custo_mes_atual = _uso._numero(
+                (mensal_por_chave.get(mes_atual_chave) or {}).get("custo_usd")
+            )
+            projecao = _uso.projecao_linear_mes(custo_mes_atual)
+            cols = st.columns(3)
+            cols[0].metric(
+                f"Custo em {_uso.rotulo_mes(mes_atual_chave)} até agora",
+                _uso.formatar_usd(custo_mes_atual),
+                _uso.formatar_brl(custo_mes_atual, precos),
+            )
+            cols[1].metric(
+                "Projeção linear do mês",
+                _uso.formatar_usd(projecao["projecao"]),
+                _uso.formatar_brl(projecao["projecao"], precos),
+            )
+            cols[2].metric(
+                "Dias decorridos do mês",
+                f"{projecao['dias_decorridos']}/{projecao['dias_mes']}",
+            )
+            st.caption(
+                "A projeção é só a média diária até hoje multiplicada pelos "
+                "dias do mês. No primeiro mês de medição ela tende a "
+                "subestimar, porque a medição começou no meio do mês."
+            )
+
+        # Cotas do mês de referência cruzadas com o custo medido do mesmo mês.
+        rotulos_acoes_cota = {
+            "coleta_ads": "Coletas Meta/Google",
+            "coleta_redes": "Coletas redes",
+            "analise_ia": "Análises IA",
+        }
+        cota_por_usuario = {}
+        for item in cotas_mensais:
+            if str(item.get("mes") or "")[:7] != mes_referencia:
+                continue
+            uid = str(item.get("user_id") or "")
+            if usuario_filtro != "todos" and uid != usuario_filtro:
+                continue
+            cota_por_usuario.setdefault(uid, {})[str(item.get("tipo_acao") or "")] = int(
+                _uso._numero(item.get("quantidade"))
+            )
+        custo_usuario_mes = {}
+        for evento in eventos_mensais:
+            if str(evento.get("criado_em") or "")[:7] != mes_referencia:
+                continue
+            uid = str(evento.get("user_id") or "sem-usuario")
+            dados = custo_usuario_mes.setdefault(
+                uid, {"custo_usd": 0.0, "tokens_total": 0, "eventos": 0}
+            )
+            dados["custo_usd"] += _uso._numero(evento.get("custo_usd"))
+            dados["tokens_total"] += int(_uso._numero(evento.get("tokens_total")))
+            dados["eventos"] += 1
+
+        perfis_referencia = [
+            perfil for perfil in perfis
+            if usuario_filtro == "todos"
+            or str(perfil.get("user_id")) == usuario_filtro
+        ]
+        linhas_cota_mes = []
+        for perfil in perfis_referencia:
+            uid = str(perfil.get("user_id") or "")
+            plano = _planos.normalizar_plano(perfil.get("plano"))
+            usados = cota_por_usuario.get(uid, {})
+            medido = custo_usuario_mes.get(uid, {})
+            total_acoes_cota = sum(
+                usados.get(acao, 0) for acao in rotulos_acoes_cota
+            )
+            if not total_acoes_cota and not medido.get("eventos"):
+                continue
+            linha = {
+                "E-mail": perfil.get("email") or uid,
+                "Plano": _planos.PLANO_LABELS.get(plano, plano),
+                "Custo no mês (US$)": round(_uso._numero(medido.get("custo_usd")), 6),
+                "Tokens IA": int(medido.get("tokens_total") or 0),
+            }
+            percentuais = []
+            for acao, rotulo in rotulos_acoes_cota.items():
+                limite = _planos.COTA_MENSAL.get(acao, {}).get(plano)
+                usado = usados.get(acao, 0)
+                linha[rotulo] = f"{usado}/{'∞' if limite is None else limite}"
+                if limite:
+                    percentual = usado / limite * 100
+                    percentuais.append(percentual)
+                    linha[f"% {rotulo}"] = round(percentual, 1)
+                else:
+                    linha[f"% {rotulo}"] = None
+            linha["Maior uso de cota (%)"] = (
+                round(max(percentuais), 1) if percentuais else None
+            )
+            linha["Custo/ação de cota (US$)"] = (
+                round(_uso._numero(medido.get("custo_usd")) / total_acoes_cota, 6)
+                if total_acoes_cota else None
+            )
+            linhas_cota_mes.append(linha)
+        linhas_cota_mes.sort(
+            key=lambda linha: linha["Custo no mês (US$)"], reverse=True
+        )
+        st.markdown(
+            f"#### Cotas × custo em {_uso.rotulo_mes(mes_referencia)}"
+        )
+        if linhas_cota_mes:
+            st.dataframe(linhas_cota_mes, use_container_width=True, hide_index=True)
+            st.download_button(
+                "Baixar cotas × custo do mês (CSV)",
+                data=pd.DataFrame(linhas_cota_mes).to_csv(index=False).encode("utf-8"),
+                file_name=f"cotas-custo-{mes_referencia}.csv",
+                mime="text/csv",
+                key="_admin_uso_csv_cotas_mes",
+            )
+        else:
+            st.caption(
+                "Sem uso de cota nem custo medido neste mês de referência."
+            )
+        st.caption(
+            "Custo/ação de cota divide todo o custo medido do usuário no mês "
+            "pelas ações que consomem cota; serve para comparar planos e "
+            "usuários, não como preço exato de uma ação isolada. A cota de "
+            "mídias armazenadas continua contada à parte, na tabela de mídias."
+        )
+
+        linhas_planos_mes = []
+        for plano in _planos.PLANOS:
+            cadastrados = [
+                perfil for perfil in perfis_referencia
+                if _planos.normalizar_plano(perfil.get("plano")) == plano
+            ]
+            linhas_plano = [
+                linha for linha in linhas_cota_mes
+                if linha["Plano"] == _planos.PLANO_LABELS.get(plano, plano)
+            ]
+            custo_plano = sum(linha["Custo no mês (US$)"] for linha in linhas_plano)
+            percentuais_plano = [
+                linha["Maior uso de cota (%)"]
+                for linha in linhas_plano
+                if linha["Maior uso de cota (%)"] is not None
+            ]
+            linhas_planos_mes.append({
+                "Plano": _planos.PLANO_LABELS.get(plano, plano),
+                "Usuários cadastrados": len(cadastrados),
+                "Ativos no mês": len(linhas_plano),
+                "Custo no mês (US$)": round(custo_plano, 6),
+                "Custo médio/ativo (US$)": (
+                    round(custo_plano / len(linhas_plano), 6) if linhas_plano else 0
+                ),
+                "Maior custo de um usuário (US$)": (
+                    max(linha["Custo no mês (US$)"] for linha in linhas_plano)
+                    if linhas_plano else 0
+                ),
+                "Maior uso médio de cota (%)": (
+                    round(sum(percentuais_plano) / len(percentuais_plano), 1)
+                    if percentuais_plano else None
+                ),
+                "Usuários com cota ≥80%": sum(
+                    1 for percentual in percentuais_plano if percentual >= 80
+                ),
+            })
+        st.markdown(f"#### Viabilidade por plano em {_uso.rotulo_mes(mes_referencia)}")
+        st.dataframe(linhas_planos_mes, use_container_width=True, hide_index=True)
+
+    with aba_gemini:
+        st.markdown("### Gemini / IA")
+        st.caption(
+            "Mesma leitura da tela Uso da API Gemini, dentro do Marketylics: "
+            "tokens de entrada e saída, solicitações, taxa de sucesso, "
+            "erros e uso por modelo, em horário local (UTC-3). O custo é "
+            "estimado pelos preços configurados; no nível gratuito, a "
+            "cobrança real pode ser zero. O histórico medido começa na "
+            "ativação desta medição."
+        )
+        janelas_gemini = {
+            "7_dias": "Últimos 7 dias",
+            "30_dias": "Últimos 30 dias",
+            "90_dias": "Últimos 90 dias",
+            "mes_atual": "Mês atual",
+        }
+        janela_gemini = st.selectbox(
+            "Intervalo de tempo Gemini",
+            options=list(janelas_gemini),
+            index=2,
+            format_func=lambda chave: janelas_gemini[chave],
+            key="_admin_gemini_janela",
+        )
+        hoje_local_gemini = (
+            datetime.datetime.now(datetime.timezone.utc)
+            - datetime.timedelta(hours=3)
+        ).date()
+        if janela_gemini == "mes_atual":
+            inicio_gemini_local = hoje_local_gemini.replace(day=1)
+            fim_gemini_local = hoje_local_gemini + datetime.timedelta(days=1)
+        else:
+            dias_gemini = int(janela_gemini.split("_")[0])
+            inicio_gemini_local = hoje_local_gemini - datetime.timedelta(days=dias_gemini - 1)
+            fim_gemini_local = hoje_local_gemini + datetime.timedelta(days=1)
+        eventos_gemini = []
+        erro_gemini = None
+        try:
+            eventos_gemini_brutos = _eventos_uso_admin_cache(
+                (inicio_gemini_local - datetime.timedelta(days=1)).isoformat(),
+                (fim_gemini_local + datetime.timedelta(days=1)).isoformat(),
+                "gemini",
+                usuario_filtro,
+            )
+            for evento in eventos_gemini_brutos:
+                try:
+                    instante = datetime.datetime.fromisoformat(
+                        str(evento.get("criado_em") or "").replace("Z", "+00:00")
+                    )
+                    if instante.tzinfo is None:
+                        instante = instante.replace(tzinfo=datetime.timezone.utc)
+                    dia_local = (instante - datetime.timedelta(hours=3)).date()
+                except ValueError:
+                    continue
+                if inicio_gemini_local <= dia_local < fim_gemini_local:
+                    eventos_gemini.append(evento)
+        except Exception as exc:
+            erro_gemini = exc
+        if erro_gemini is not None:
+            st.caption(f"Gemini indisponível nesta janela: {erro_gemini}")
+        resumo_gemini = _uso.resumo_gemini(eventos_gemini)
+        total_gemini = resumo_gemini["total"]
+        cols = st.columns(4)
+        cols[0].metric(
+            "Total de tokens de entrada",
+            _uso.formatar_numero(total_gemini["tokens_entrada"]),
+            janelas_gemini[janela_gemini],
+        )
+        cols[1].metric(
+            "Total de tokens de saída",
+            _uso.formatar_numero(total_gemini["tokens_saida"]),
+            f"{_uso.formatar_numero(total_gemini['tokens_cache'])} em cache",
+        )
+        cols[2].metric(
+            "Total de solicitações",
+            _uso.formatar_numero(total_gemini["solicitacoes"]),
+            f"{total_gemini['taxa_sucesso_pct']:.0f}% de sucesso · "
+            f"{_uso.formatar_numero(total_gemini['erros'])} erros".replace(".", ","),
+        )
+        cols[3].metric(
+            "Custo estimado",
+            _uso.formatar_usd(total_gemini["custo_usd"]),
+            _uso.formatar_brl(total_gemini["custo_usd"], precos),
+        )
+        if total_gemini["bloqueados"]:
+            st.caption(
+                f"{_uso.formatar_numero(total_gemini['bloqueados'])} chamadas "
+                "bloqueadas por cota/cooldown nesta janela (não contam como "
+                "solicitação nem gastam tokens)."
+            )
+        if not eventos_gemini:
+            st.info(
+                "Ainda não há chamadas Gemini medidas nesta janela. Depois "
+                "de uma análise de IA, clique em Atualizar acompanhamento "
+                "mensal ou recarregue a página."
+            )
+        else:
+            dias_grafico_gemini = []
+            cursor_dia_gemini = inicio_gemini_local
+            while cursor_dia_gemini < fim_gemini_local:
+                dias_grafico_gemini.append(cursor_dia_gemini.isoformat())
+                cursor_dia_gemini += datetime.timedelta(days=1)
+            por_dia_gemini = {
+                item["dia"]: item for item in resumo_gemini["por_dia"]
+            }
+            df_solicitacoes_gemini = pd.DataFrame([
+                {
+                    "Dia": dia,
+                    "Solicitações": por_dia_gemini.get(dia, {}).get("solicitacoes", 0),
+                    "Erros": por_dia_gemini.get(dia, {}).get("erros", 0),
+                }
+                for dia in dias_grafico_gemini
+            ]).set_index("Dia")
+            st.markdown("#### Visão geral")
+            st.bar_chart(df_solicitacoes_gemini)
+            modelos_gemini = [item["modelo"] for item in resumo_gemini["por_modelo"]]
+            tokens_dia_modelo = {
+                (item["dia"], item["modelo"]): item
+                for item in resumo_gemini["por_dia_modelo"]
+            }
+            st.markdown("#### Uso por modelo")
+            col_tokens_entrada, col_tokens_saida = st.columns(2)
+            with col_tokens_entrada:
+                st.caption("Tokens de entrada por modelo")
+                st.line_chart(pd.DataFrame([
+                    {
+                        "Dia": dia,
+                        **{
+                            modelo: tokens_dia_modelo.get(
+                                (dia, modelo), {}
+                            ).get("tokens_entrada", 0)
+                            for modelo in modelos_gemini
+                        },
+                    }
+                    for dia in dias_grafico_gemini
+                ]).set_index("Dia"))
+            with col_tokens_saida:
+                st.caption("Tokens de saída por modelo")
+                st.line_chart(pd.DataFrame([
+                    {
+                        "Dia": dia,
+                        **{
+                            modelo: tokens_dia_modelo.get(
+                                (dia, modelo), {}
+                            ).get("tokens_saida", 0)
+                            for modelo in modelos_gemini
+                        },
+                    }
+                    for dia in dias_grafico_gemini
+                ]).set_index("Dia"))
+            st.dataframe([
+                {
+                    "Modelo": item["modelo"],
+                    "Solicitações": item["solicitacoes"],
+                    "Sucesso (%)": round(item["taxa_sucesso_pct"], 1),
+                    "Erros": item["erros"],
+                    "Tokens entrada": item["tokens_entrada"],
+                    "Tokens saída": item["tokens_saida"],
+                    "Tokens cache": item["tokens_cache"],
+                    "Tokens/solicitação": round(item["tokens_por_solicitacao"]),
+                    "Custo (US$)": round(item["custo_usd"], 6),
+                    "Custo/solicitação (US$)": round(
+                        item["custo_medio_solicitacao_usd"], 6
+                    ),
+                    "Duração média (s)": round(item["duracao_media_s"], 1),
+                }
+                for item in resumo_gemini["por_modelo"]
+            ], use_container_width=True, hide_index=True)
+            if resumo_gemini["erros_por_tipo"]:
+                st.markdown("#### Erros da API")
+                st.dataframe([
+                    {
+                        "Erro": item["erro"],
+                        "Quantidade": item["quantidade"],
+                    }
+                    for item in resumo_gemini["erros_por_tipo"]
+                ], use_container_width=True, hide_index=True)
+            st.markdown("#### Custo por operação/análise")
+            st.dataframe([
+                {
+                    "Operação/análise": item["operacao"],
+                    "Solicitações": item["solicitacoes"],
+                    "Erros": item["erros"],
+                    "Tokens entrada": item["tokens_entrada"],
+                    "Tokens saída": item["tokens_saida"],
+                    "Custo (US$)": round(item["custo_usd"], 6),
+                }
+                for item in resumo_gemini["por_operacao"][:50]
+            ], use_container_width=True, hide_index=True)
+
+        snapshot_gemini = {}
+        snapshot_gemini_quando = ""
+        try:
+            linhas_snapshot_gemini = (
                 supabase.table("uso_eventos")
                 .select("metadados,criado_em")
-                .eq("fornecedor", "supabase")
+                .eq("fornecedor", "gemini")
                 .eq("operacao", "snapshot_oficial")
                 .order("criado_em", desc=True)
                 .limit(1)
@@ -25266,126 +24745,74 @@ def _render_admin_uso_custos():
                 .data
                 or []
             )
-            if linhas_snapshot:
-                snapshot_supabase = linhas_snapshot[0].get("metadados") or {}
-                snapshot_quando = str(linhas_snapshot[0].get("criado_em") or "")[:16].replace("T", " ")
+            if linhas_snapshot_gemini:
+                snapshot_gemini = linhas_snapshot_gemini[0].get("metadados") or {}
+                snapshot_gemini_quando = str(
+                    linhas_snapshot_gemini[0].get("criado_em") or ""
+                )[:16].replace("T", " ")
         except Exception:
-            snapshot_supabase = {}
-        banco_mb = _uso._numero(dados_supabase.get("banco_bytes")) / 1_000_000
-        linhas_quota_supabase = []
-
-        def _linha_quota_supabase(metrica, valor, limite, unidade, fonte):
-            percentual = _uso.percentual_uso(valor, limite) if valor is not None else None
-            linhas_quota_supabase.append({
-                "Métrica": metrica,
-                "Uso": (
-                    f"{_uso._numero(valor):,.2f} {unidade}".replace(",", "X").replace(".", ",").replace("X", ".")
-                    if valor is not None else "—"
-                ),
-                "Limite do plano": f"{_uso._numero(limite):,.0f} {unidade}".replace(",", "."),
-                "% do limite": round(percentual, 1) if percentual is not None else None,
-                "Status": _uso.status_quota(percentual),
-                "Fonte": fonte,
-            })
-
-        _linha_quota_supabase(
-            "Egress", snapshot_supabase.get("egress_gb"),
-            limites_supabase["egress_gb"], "GB",
-            "snapshot oficial" if snapshot_supabase else "registrar snapshot abaixo",
-        )
-        _linha_quota_supabase(
-            "Database size", banco_mb, limites_supabase["banco_mb"], "MB",
-            "plataforma (pg_database_size)",
-        )
-        _linha_quota_supabase(
-            "Monthly active users",
-            snapshot_supabase.get("usuarios_ativos_mes"),
-            limites_supabase["usuarios_ativos_mes"], "usuários",
-            "snapshot oficial" if snapshot_supabase else "registrar snapshot abaixo",
-        )
-        _linha_quota_supabase(
-            "File storage", snapshot_supabase.get("file_storage_gb"),
-            limites_supabase["file_storage_gb"], "GB",
-            "snapshot oficial" if snapshot_supabase else "registrar snapshot abaixo",
-        )
-        _linha_quota_supabase(
-            "Log Ingestion", snapshot_supabase.get("log_ingestion_gb"),
-            limites_supabase["log_ingestion_gb"], "GB",
-            "snapshot oficial" if snapshot_supabase else "registrar snapshot abaixo",
-        )
-        _linha_quota_supabase(
-            "Log Query", snapshot_supabase.get("log_query_gb"),
-            limites_supabase["log_query_gb"], "GB",
-            "snapshot oficial" if snapshot_supabase else "registrar snapshot abaixo",
-        )
-        st.markdown("#### Cotas do plano Supabase")
-        st.dataframe(linhas_quota_supabase, use_container_width=True, hide_index=True)
-        if snapshot_supabase:
+            snapshot_gemini = {}
+        if snapshot_gemini:
+            custo_snapshot_gemini = _uso.custo_gemini_usd(
+                snapshot_gemini.get("tokens_entrada", 0),
+                snapshot_gemini.get("tokens_saida", 0),
+                0,
+                precos,
+            )
             st.caption(
-                f"Snapshot oficial registrado em {snapshot_quando} UTC"
+                "Última foto oficial registrada do console Gemini: "
+                f"{_uso.formatar_numero(snapshot_gemini.get('tokens_entrada', 0))} "
+                "tokens de entrada · "
+                f"{_uso.formatar_numero(snapshot_gemini.get('tokens_saida', 0))} "
+                "de saída · "
+                f"{_uso.formatar_numero(snapshot_gemini.get('solicitacoes', 0))} "
+                "solicitações"
                 + (
-                    f" · ciclo: {snapshot_supabase.get('ciclo')}"
-                    if snapshot_supabase.get("ciclo") else ""
+                    f" · {snapshot_gemini.get('periodo')}"
+                    if snapshot_gemini.get("periodo") else ""
                 )
-                + ". O tamanho do banco acima é atualizado pela própria "
-                "plataforma a cada abertura desta página."
+                + f" · custo estimado se fosse pago: "
+                f"{_uso.formatar_usd(custo_snapshot_gemini)} · registrada em "
+                f"{snapshot_gemini_quando} UTC."
             )
-        else:
+        with st.expander("Registrar foto oficial do console Gemini"):
             st.caption(
-                "Egress, usuários ativos, file storage e logs não são "
-                "expostos pela API pública do Supabase. Registre uma vez "
-                "os valores da tela Free plan usage no formulário abaixo; "
-                "eles ficam salvos e o painel passa a mostrar o percentual "
-                "de cada cota sem você abrir o Supabase."
+                "Use para guardar o histórico anterior à medição ou conferir "
+                "o painel contra o console. A foto não entra na conta de "
+                "solicitações medidas, para não duplicar."
             )
-        with st.expander("Registrar snapshot oficial do Supabase"):
-            st.caption(
-                "Copie os valores de Supabase → organização → Usage / "
-                "Free plan usage. Isso não altera nada no Supabase; só "
-                "salva a foto dos números neste painel, com data."
+            col_gem_1, col_gem_2, col_gem_3 = st.columns(3)
+            with col_gem_1:
+                snap_gem_entrada = st.number_input(
+                    "Tokens de entrada", min_value=0, step=1,
+                    value=int(snapshot_gemini.get("tokens_entrada") or 199338),
+                    key="_admin_gemini_snap_entrada",
+                )
+            with col_gem_2:
+                snap_gem_saida = st.number_input(
+                    "Tokens de saída", min_value=0, step=1,
+                    value=int(snapshot_gemini.get("tokens_saida") or 125353),
+                    key="_admin_gemini_snap_saida",
+                )
+            with col_gem_3:
+                snap_gem_solicitacoes = st.number_input(
+                    "Solicitações", min_value=0, step=1,
+                    value=int(snapshot_gemini.get("solicitacoes") or 45),
+                    key="_admin_gemini_snap_solicitacoes",
+                )
+            snap_gem_periodo = st.text_input(
+                "Período da foto",
+                value=str(snapshot_gemini.get("periodo") or "90 dias até 17/12/2026"),
+                placeholder="ex.: 90 dias até 17/12/2026",
+                key="_admin_gemini_snap_periodo",
             )
-            col_snap_1, col_snap_2, col_snap_3 = st.columns(3)
-            with col_snap_1:
-                snap_egress = st.number_input(
-                    "Egress (GB)", min_value=0.0, step=0.01,
-                    value=float(snapshot_supabase.get("egress_gb") or 0),
-                    key="_admin_supabase_snap_egress",
-                )
-                snap_mau = st.number_input(
-                    "Monthly active users", min_value=0, step=1,
-                    value=int(snapshot_supabase.get("usuarios_ativos_mes") or 0),
-                    key="_admin_supabase_snap_mau",
-                )
-            with col_snap_2:
-                snap_storage = st.number_input(
-                    "File storage (GB)", min_value=0.0, step=0.01,
-                    value=float(snapshot_supabase.get("file_storage_gb") or 0),
-                    key="_admin_supabase_snap_storage",
-                )
-                snap_log_ingestion = st.number_input(
-                    "Log Ingestion (GB)", min_value=0.0, step=0.01,
-                    value=float(snapshot_supabase.get("log_ingestion_gb") or 0),
-                    key="_admin_supabase_snap_log_ingestion",
-                )
-            with col_snap_3:
-                snap_log_query = st.number_input(
-                    "Log Query (GB)", min_value=0.0, step=0.01,
-                    value=float(snapshot_supabase.get("log_query_gb") or 0),
-                    key="_admin_supabase_snap_log_query",
-                )
-                snap_ciclo = st.text_input(
-                    "Ciclo (opcional)",
-                    value=str(snapshot_supabase.get("ciclo") or ""),
-                    placeholder="ex.: dez/2026",
-                    key="_admin_supabase_snap_ciclo",
-                )
             if st.button(
-                "Salvar snapshot do Supabase",
-                key="_admin_supabase_snap_salvar",
+                "Salvar foto oficial do Gemini",
+                key="_admin_gemini_snap_salvar",
             ):
-                salvo = registrar_evento_uso(
-                    fornecedor="supabase",
-                    servico="supabase",
+                salvo_gemini = registrar_evento_uso(
+                    fornecedor="gemini",
+                    servico="gemini",
                     operacao="snapshot_oficial",
                     quantidade=1,
                     unidade="snapshot",
@@ -25393,393 +24820,1028 @@ def _render_admin_uso_custos():
                     custo_fonte="snapshot_oficial_manual",
                     status="sucesso",
                     metadados={
-                        "egress_gb": float(snap_egress),
-                        "usuarios_ativos_mes": int(snap_mau),
-                        "file_storage_gb": float(snap_storage),
-                        "log_ingestion_gb": float(snap_log_ingestion),
-                        "log_query_gb": float(snap_log_query),
-                        "banco_mb_plataforma": round(banco_mb, 2),
-                        "ciclo": str(snap_ciclo or "")[:60],
+                        "tokens_entrada": int(snap_gem_entrada),
+                        "tokens_saida": int(snap_gem_saida),
+                        "solicitacoes": int(snap_gem_solicitacoes),
+                        "periodo": str(snap_gem_periodo or "")[:80],
+                        "nivel": "gratuito",
                     },
                 )
-                if salvo:
+                if salvo_gemini:
                     _eventos_uso_admin_cache.clear()
-                    st.success("Snapshot do Supabase salvo.")
+                    st.success("Foto oficial do Gemini salva.")
                     st.rerun()
                 else:
-                    st.error(
-                        "Não consegui salvar o snapshot. Confira se a "
-                        "migração de Uso e custos rodou e tente de novo."
+                    st.error("Não consegui salvar a foto oficial do Gemini.")
+
+    with aba_apify:
+        st.markdown("### Apify / anúncios")
+        st.caption(
+            "Mesma leitura do console da Apify, dentro do Marketylics: runs "
+            "por ator (Facebook Ad Library Scraper e Google Ads Scraper), "
+            "status, itens/anúncios retornados, duração e custo retornado "
+            "pela própria Apify em cada run. O histórico medido começa na "
+            "ativação desta medição."
+        )
+        janelas_apify = {
+            "7_dias": "Últimos 7 dias",
+            "30_dias": "Últimos 30 dias",
+            "90_dias": "Últimos 90 dias",
+            "mes_atual": "Mês atual",
+        }
+        janela_apify = st.selectbox(
+            "Janela Apify",
+            options=list(janelas_apify),
+            format_func=lambda chave: janelas_apify[chave],
+            key="_admin_apify_janela",
+        )
+        hoje_local_apify = (
+            datetime.datetime.now(datetime.timezone.utc)
+            - datetime.timedelta(hours=3)
+        ).date()
+        if janela_apify == "mes_atual":
+            inicio_apify_local = hoje_local_apify.replace(day=1)
+            fim_apify_local = hoje_local_apify + datetime.timedelta(days=1)
+        else:
+            dias_apify = int(janela_apify.split("_")[0])
+            inicio_apify_local = hoje_local_apify - datetime.timedelta(days=dias_apify - 1)
+            fim_apify_local = hoje_local_apify + datetime.timedelta(days=1)
+        eventos_apify = []
+        erro_apify = None
+        try:
+            eventos_apify_brutos = _eventos_uso_admin_cache(
+                (inicio_apify_local - datetime.timedelta(days=1)).isoformat(),
+                (fim_apify_local + datetime.timedelta(days=1)).isoformat(),
+                "apify",
+                usuario_filtro,
+            )
+            for evento in eventos_apify_brutos:
+                try:
+                    instante = datetime.datetime.fromisoformat(
+                        str(evento.get("criado_em") or "").replace("Z", "+00:00")
                     )
-        tabelas = dados_supabase.get("tabelas") or []
-        if tabelas:
-            st.dataframe([{
-                "Tabela": tabela.get("tabela"),
-                "Tamanho total": _uso.formatar_bytes(tabela.get("tabela_bytes", 0)),
-                "Dados": _uso.formatar_bytes(tabela.get("dados_bytes", 0)),
-                "Índices": _uso.formatar_bytes(tabela.get("indices_bytes", 0)),
-                "Linhas estimadas": tabela.get("linhas_estimadas"),
-            } for tabela in tabelas], use_container_width=True, hide_index=True)
-        st.caption(
-            "Egress e fatura oficial do Supabase não são expostos pela "
-            "API pública de uso; contagens de API e add-ons aparecem na "
-            "consulta oficial abaixo quando o token de leitura é configurado."
+                    if instante.tzinfo is None:
+                        instante = instante.replace(tzinfo=datetime.timezone.utc)
+                    dia_local = (instante - datetime.timedelta(hours=3)).date()
+                except ValueError:
+                    continue
+                if inicio_apify_local <= dia_local < fim_apify_local:
+                    eventos_apify.append(evento)
+        except Exception as exc:
+            erro_apify = exc
+        if erro_apify is not None:
+            st.caption(f"Apify indisponível nesta janela: {erro_apify}")
+        resumo_apify = _uso.resumo_apify(eventos_apify)
+        total_apify = resumo_apify["total"]
+        cols = st.columns(4)
+        cols[0].metric(
+            "Runs",
+            _uso.formatar_numero(total_apify["runs"]),
+            janelas_apify[janela_apify],
         )
-    except Exception as exc:
-        st.warning(
-            "Resumo interno do Supabase indisponível. Rode a migração "
-            f"20261217_uso_custos.sql e recarregue. Detalhe: {exc}"
+        cols[1].metric(
+            "Itens / anúncios",
+            _uso.formatar_numero(total_apify["itens"]),
+            f"{_uso.formatar_numero(total_apify['sucessos'])} sucesso · "
+            f"{_uso.formatar_numero(total_apify['erros'])} erro",
         )
-
-    st.markdown("### Cloudflare R2 / mídias")
-    nome_bucket_r2 = str(_secret_uso("R2_BUCKET_NAME", "") or "bucket R2")
-    st.caption(
-        f"Bucket `{nome_bucket_r2}` (Standard): tamanho atual, objetos "
-        "por usuário/prefixo, uploads medidos e uso contra as franquias "
-        "mensais do R2 — 10 GB de storage, 1 milhão de operações "
-        "Classe A e 10 milhões de Classe B. Egress é grátis no R2."
-    )
-    snapshot_r2 = {}
-    snapshot_r2_quando = ""
-    try:
-        linhas_snapshot_r2 = (
-            supabase.table("uso_eventos")
-            .select("metadados,criado_em")
-            .eq("fornecedor", "cloudflare_r2")
-            .eq("operacao", "snapshot_oficial")
-            .order("criado_em", desc=True)
-            .limit(1)
-            .execute()
-            .data
-            or []
+        cols[2].metric(
+            "Custo dos runs",
+            _uso.formatar_usd(total_apify["custo_usd"]),
+            _uso.formatar_brl(total_apify["custo_usd"], precos),
         )
-        if linhas_snapshot_r2:
-            snapshot_r2 = linhas_snapshot_r2[0].get("metadados") or {}
-            snapshot_r2_quando = str(
-                linhas_snapshot_r2[0].get("criado_em") or ""
-            )[:16].replace("T", " ")
-    except Exception:
-        snapshot_r2 = {}
-
-    bucket_bytes_r2 = 0
-    fonte_bucket_r2 = "sem inventário nem snapshot"
-    if inventario_r2 and inventario_r2.get("disponivel"):
-        bucket_bytes_r2 = _uso._numero(inventario_r2.get("bytes"))
-        fonte_bucket_r2 = "inventário atual do bucket"
-    elif snapshot_r2.get("bucket_gb") is not None:
-        bucket_bytes_r2 = _uso._numero(snapshot_r2.get("bucket_gb")) * 1024 ** 3
-        fonte_bucket_r2 = "snapshot oficial registrado"
-    classe_a_r2 = _uso._numero(snapshot_r2.get("classe_a"))
-    classe_b_r2 = _uso._numero(snapshot_r2.get("classe_b"))
-    cotas_r2 = _uso.cotas_r2(
-        bucket_bytes=bucket_bytes_r2,
-        classe_a=classe_a_r2,
-        classe_b=classe_b_r2,
-        precos=precos,
-    )
-    cols = st.columns(4)
-    cols[0].metric(
-        "Bucket Size",
-        _uso.formatar_bytes(bucket_bytes_r2),
-        fonte_bucket_r2,
-    )
-    cols[1].metric(
-        "Class A Operations",
-        _uso.formatar_numero(classe_a_r2),
-        "snapshot oficial" if snapshot_r2 else "registre o snapshot abaixo",
-    )
-    cols[2].metric(
-        "Class B Operations",
-        _uso.formatar_numero(classe_b_r2),
-        "snapshot oficial" if snapshot_r2 else "registre o snapshot abaixo",
-    )
-    cols[3].metric(
-        "Custo estimado do ciclo",
-        _uso.formatar_usd(cotas_r2["custo_total_usd"]),
-        _uso.formatar_brl(cotas_r2["custo_total_usd"], precos),
-    )
-    st.dataframe([
-        {
-            "Métrica": linha["metrica"],
-            "Uso": (
-                _uso.formatar_bytes(linha["uso"])
-                if linha["metrica"] == "Bucket Size"
-                else _uso.formatar_numero(linha["uso"])
-            ),
-            "Franquia mensal": (
-                _uso.formatar_bytes(linha["limite"])
-                if linha["metrica"] == "Bucket Size"
-                else _uso.formatar_numero(linha["limite"])
-            ),
-            "Uso da franquia (%)": round(linha["percentual"], 2),
-            "Status": linha["status"],
-            "Fonte": (
-                fonte_bucket_r2
-                if linha["metrica"] == "Bucket Size"
-                else "snapshot oficial registrado"
-                if snapshot_r2 else "aguardando snapshot"
-            ),
-        }
-        for linha in cotas_r2["linhas"]
-    ], use_container_width=True, hide_index=True)
-    if snapshot_r2:
-        st.caption(
-            "Último snapshot oficial do R2"
-            + (
-                f" ({snapshot_r2.get('periodo')})"
-                if snapshot_r2.get("periodo") else ""
+        cols[3].metric(
+            "Custo por 1.000 itens",
+            _uso.formatar_usd(total_apify["custo_por_1000_itens_usd"]),
+            f"duração média {total_apify['duracao_media_s']:.0f} s".replace(".", ","),
+        )
+        if not eventos_apify:
+            st.info(
+                "Ainda não há runs Apify medidos nesta janela. Depois de uma "
+                "coleta Meta ou Google Ads, clique em Atualizar "
+                "acompanhamento mensal ou recarregue a página."
             )
-            + f", registrado em {snapshot_r2_quando} UTC. "
-            "Com `CLOUDFLARE_API_TOKEN` de leitura configurado, a "
-            "consulta oficial abaixo traz operações e banda sem snapshot "
-            "manual."
-        )
-    with st.expander("Registrar snapshot oficial do R2"):
-        st.caption(
-            "Copie os valores da tela Usage do bucket na Cloudflare. "
-            "O snapshot guarda o histórico do ciclo e alimenta as "
-            "franquias acima sem duplicar uploads medidos."
-        )
-        col_r2_1, col_r2_2, col_r2_3 = st.columns(3)
-        with col_r2_1:
-            snap_r2_bucket = st.number_input(
-                "Bucket Size (GB)", min_value=0.0, step=0.01,
-                value=float(snapshot_r2.get("bucket_gb") or 0),
-                key="_admin_r2_snap_bucket",
-            )
-        with col_r2_2:
-            snap_r2_classe_a = st.number_input(
-                "Class A Operations", min_value=0, step=1,
-                value=int(snapshot_r2.get("classe_a") or 0),
-                key="_admin_r2_snap_classe_a",
-            )
-        with col_r2_3:
-            snap_r2_classe_b = st.number_input(
-                "Class B Operations", min_value=0, step=1,
-                value=int(snapshot_r2.get("classe_b") or 0),
-                key="_admin_r2_snap_classe_b",
-            )
-        snap_r2_periodo = st.text_input(
-            "Período do snapshot",
-            value=str(snapshot_r2.get("periodo") or ""),
-            placeholder="ex.: 1 a 17 dez/2026",
-            key="_admin_r2_snap_periodo",
-        )
-        if st.button("Salvar snapshot do R2", key="_admin_r2_snap_salvar"):
-            salvo_r2 = registrar_evento_uso(
-                fornecedor="cloudflare_r2",
-                servico=nome_bucket_r2,
-                operacao="snapshot_oficial",
-                quantidade=1,
-                unidade="snapshot",
-                custo_usd=0,
-                custo_fonte="snapshot_oficial_manual",
-                status="sucesso",
-                metadados={
-                    "bucket_gb": float(snap_r2_bucket),
-                    "classe_a": int(snap_r2_classe_a),
-                    "classe_b": int(snap_r2_classe_b),
-                    "periodo": str(snap_r2_periodo or "")[:80],
-                    "storage_class": "Standard",
-                },
-            )
-            if salvo_r2:
-                _eventos_uso_admin_cache.clear()
-                st.success("Snapshot oficial do R2 salvo.")
-                st.rerun()
-            else:
-                st.error("Não consegui salvar o snapshot oficial do R2.")
-
-    try:
-        inicio_mes_r2, fim_mes_r2 = _uso.periodo_datas("mes_atual")
-        uploads_r2 = _uso.resumo_r2_uploads(
-            _eventos_uso_admin_cache(
-                inicio_mes_r2, fim_mes_r2, "cloudflare_r2", usuario_filtro
-            )
-        )
-        st.caption(
-            "Uploads de mídia medidos pela plataforma no mês atual: "
-            f"{_uso.formatar_numero(uploads_r2['objetos'])} objetos · "
-            f"{_uso.formatar_bytes(uploads_r2['bytes'])} enviados · "
-            f"{_uso.formatar_usd(uploads_r2['custo_usd'])} estimado sem "
-            "franquia. O histórico medido começa na ativação."
-        )
-    except Exception as exc:
-        st.caption(f"Uploads medidos do R2 indisponíveis: {exc}")
-
-    if not inventario_r2:
-        st.caption(
-            "Clique em “Atualizar inventário atual do R2” acima para listar "
-            "objetos e bytes atuais do bucket, no total e por usuário."
-        )
-    elif not inventario_r2.get("disponivel"):
-        st.warning(inventario_r2.get("erro") or "Inventário do R2 indisponível.")
-    else:
-        cols = st.columns(3)
-        cols[0].metric("Objetos atuais", _uso.formatar_numero(inventario_r2["objetos"]))
-        cols[1].metric("Armazenado atual", _uso.formatar_bytes(inventario_r2["bytes"]))
-        cols[2].metric("Egress", "Grátis no R2")
-        if inventario_r2.get("truncado"):
-            st.warning("Inventário truncado no limite de segurança de objetos.")
-        rotulos_prefixo_r2 = {
-            "checkpoints": "checkpoints/ (coleta Google Ads)",
-            "manifests": "manifests/ (coleta Google Ads)",
-        }
-        linhas_r2 = []
-        for dono, dados in sorted(
-            (inventario_r2.get("por_usuario") or {}).items(),
-            key=lambda par: par[1].get("bytes", 0),
-            reverse=True,
-        )[:100]:
-            perfil = perfil_por_id.get(dono, {})
-            linhas_r2.append({
-                "Usuário/prefixo": (
-                    perfil.get("email")
-                    or rotulos_prefixo_r2.get(dono)
-                    or dono
-                ),
-                "Objetos": dados.get("objetos", 0),
-                "Armazenado": _uso.formatar_bytes(dados.get("bytes", 0)),
-                "Bytes": dados.get("bytes", 0),
-                "% do bucket": round(
-                    _uso.percentual_uso(
-                        dados.get("bytes", 0), inventario_r2.get("bytes", 0)
+        else:
+            dias_grafico_apify = []
+            cursor_dia_apify = inicio_apify_local
+            while cursor_dia_apify < fim_apify_local:
+                dias_grafico_apify.append(cursor_dia_apify.isoformat())
+                cursor_dia_apify += datetime.timedelta(days=1)
+            atores_grafico = [item["ator"] for item in resumo_apify["por_ator"]]
+            runs_dia_ator = {
+                (item["dia"], item["ator"]): item["runs"]
+                for item in resumo_apify["por_dia_ator"]
+            }
+            df_apify = pd.DataFrame([
+                {
+                    "Dia": dia,
+                    **{
+                        ator: runs_dia_ator.get((dia, ator), 0)
+                        for ator in atores_grafico
+                    },
+                }
+                for dia in dias_grafico_apify
+            ]).set_index("Dia")
+            st.bar_chart(df_apify)
+            st.dataframe([
+                {
+                    "Ator": item["ator"],
+                    "Runs": item["runs"],
+                    "Sucesso": item["sucessos"],
+                    "Erro": item["erros"],
+                    "Taxa de erro (%)": round(item["taxa_erro_pct"], 1),
+                    "Itens": int(item["itens"]),
+                    "Custo (US$)": round(item["custo_usd"], 6),
+                    "Custo/run (US$)": round(item["custo_medio_run_usd"], 6),
+                    "Custo/1.000 itens (US$)": round(
+                        item["custo_por_1000_itens_usd"], 4
                     ),
-                    2,
-                ),
-            })
-        if linhas_r2:
-            st.dataframe(linhas_r2, use_container_width=True, hide_index=True)
-        st.caption(
-            "Estimativa de storage usa o tamanho atual e a franquia de "
-            "10 GB; a fatura real usa média do pico diário em GB-month "
-            "e operações Classe A/B do período."
-        )
+                    "Duração média (s)": round(item["duracao_media_s"]),
+                    "Duração p95 (s)": round(item["duracao_p95_s"]),
+                }
+                for item in resumo_apify["por_ator"]
+            ], use_container_width=True, hide_index=True)
+            st.markdown("#### Runs recentes")
+            st.dataframe([
+                {
+                    "Quando": item["quando"],
+                    "Ator": item["ator"],
+                    "Status": item["status"],
+                    "Empresa": item["empresa"],
+                    "Itens": int(item["itens"]),
+                    "Limite pedido": item["limite_solicitado"],
+                    "Duração (s)": round(item["duracao_s"]),
+                    "Custo (US$)": round(item["custo_usd"], 6),
+                    "Run ID": item["run_id"],
+                    "Erro": item["erro"],
+                }
+                for item in resumo_apify["runs_recentes"][:100]
+            ], use_container_width=True, hide_index=True)
 
-    st.markdown("### Consulta oficial aos fornecedores")
-    st.caption(
-        "Apify usa o token já configurado no app. Supabase e Cloudflare "
-        "precisam de tokens de leitura próprios nos secrets; sem eles, a "
-        "tela mostra exatamente o que falta, sem inventar fatura."
-    )
-    if st.button("Consultar fornecedores agora", key="_admin_uso_consultar_fornecedores"):
-        with st.spinner("Consultando Apify, Supabase e Cloudflare..."):
-            st.session_state["_admin_uso_oficial"] = {
-                "apify": _uso_apify_conta(),
-                "supabase": _uso_supabase_management(),
-                "cloudflare": _uso_cloudflare_r2(
-                    f"{inicio}T00:00:00Z", f"{fim}T00:00:00Z"
-                ),
-            }
-    oficial = st.session_state.get("_admin_uso_oficial") or {}
-    if oficial:
-        apify_oficial = oficial.get("apify") or {}
-        st.markdown("#### Apify — uso mensal da conta")
-        if apify_oficial.get("disponivel"):
-            dados_apify = apify_oficial.get("dados") or {}
-            total_apify = None
-            for chave in (
-                "totalUsageCreditsUsdAfterVolumeDiscount",
-                "totalUsageCreditsUsd",
-                "monthlyUsageCreditsUsd",
-            ):
-                if dados_apify.get(chave) is not None:
-                    total_apify = dados_apify.get(chave)
-                    break
-            if total_apify is not None:
-                st.metric(
-                    "Uso Apify no ciclo atual",
-                    _uso.formatar_usd(total_apify),
-                    _uso.formatar_brl(total_apify, precos),
+        limite_credito_apify = _uso._numero(
+            _secret_uso("APIFY_LIMITE_CREDITO_USD", 5)
+        )
+        if st.button(
+            "Consultar uso oficial da conta Apify",
+            key="_admin_apify_consultar_oficial",
+        ):
+            with st.spinner("Consultando a Apify..."):
+                st.session_state["_admin_apify_oficial"] = _uso_apify_conta()
+        apify_oficial_tela = st.session_state.get("_admin_apify_oficial") or {}
+        if apify_oficial_tela:
+            if apify_oficial_tela.get("disponivel"):
+                dados_apify_tela = apify_oficial_tela.get("dados") or {}
+                uso_oficial_apify = None
+                for chave in (
+                    "totalUsageCreditsUsdAfterVolumeDiscount",
+                    "totalUsageCreditsUsd",
+                    "monthlyUsageCreditsUsd",
+                ):
+                    if dados_apify_tela.get(chave) is not None:
+                        uso_oficial_apify = _uso._numero(dados_apify_tela.get(chave))
+                        break
+                if uso_oficial_apify is not None:
+                    percentual_apify = _uso.percentual_uso(
+                        uso_oficial_apify, limite_credito_apify
+                    )
+                    st.metric(
+                        "Usage oficial da conta no ciclo",
+                        f"{_uso.formatar_usd(uso_oficial_apify)} / "
+                        f"{_uso.formatar_usd(limite_credito_apify)}",
+                        f"{percentual_apify:.1f}% · "
+                        f"{_uso.status_quota(percentual_apify)}".replace(".", ","),
+                    )
+                with st.expander("Detalhes retornados pela Apify"):
+                    st.json(dados_apify_tela)
+            else:
+                st.warning(
+                    apify_oficial_tela.get("erro")
+                    or "Consulta oficial da Apify indisponível."
                 )
-            with st.expander("Detalhes retornados pela Apify"):
-                st.json(dados_apify)
-        else:
-            st.warning(apify_oficial.get("erro") or "Consulta Apify indisponível.")
-            if apify_oficial.get("dados"):
-                with st.expander("Resposta da Apify"):
-                    st.json(apify_oficial["dados"])
-
-        supabase_oficial = oficial.get("supabase") or {}
-        st.markdown("#### Supabase — Management API")
-        if supabase_oficial.get("disponivel"):
-            st.caption(f"Projeto: {supabase_oficial.get('projeto')}")
-            with st.expander("Contagens de API e add-ons retornados"):
-                st.json({
-                    chave: supabase_oficial.get(chave)
-                    for chave in ("api_counts", "api_requests_count", "addons", "metricas_host")
-                })
-        else:
-            st.info(supabase_oficial.get("erro") or "Consulta Supabase indisponível.")
-
-        cloudflare_oficial = oficial.get("cloudflare") or {}
-        st.markdown("#### Cloudflare R2 — analytics oficial")
-        if cloudflare_oficial.get("disponivel"):
-            dados_cf = cloudflare_oficial.get("dados") or {}
-            operacoes = dados_cf.get("r2OperationsAdaptiveGroups") or []
-            classe_a = {
-                "ListBuckets", "PutBucket", "ListObjects", "PutObject",
-                "CopyObject", "CompleteMultipartUpload",
-                "CreateMultipartUpload", "UploadPart", "UploadPartCopy",
-            }
-            total_a = 0
-            total_b = 0
-            linhas_ops = []
-            for grupo in operacoes:
-                dimensoes = grupo.get("dimensions") or {}
-                pedidos = int(((grupo.get("sum") or {}).get("requests") or 0))
-                acao = dimensoes.get("actionType") or ""
-                if acao in classe_a:
-                    total_a += pedidos
-                else:
-                    total_b += pedidos
-                linhas_ops.append({
-                    "Operação": acao,
-                    "Status": dimensoes.get("actionStatus"),
-                    "Requisições": pedidos,
-                })
-            banda = dados_cf.get("r2BandwidthUsageAdaptiveGroups") or []
-            bytes_upload = sum(
-                int(((grupo.get("sum") or {}).get("bytesUpload") or 0))
-                for grupo in banda
-            )
-            bytes_download = sum(
-                int(((grupo.get("sum") or {}).get("bytesDownload") or 0))
-                for grupo in banda
-            )
-            custo_ops = _uso.custo_r2_operacoes_usd(total_a, total_b, precos)
-            cols = st.columns(4)
-            cols[0].metric("Operações Classe A", _uso.formatar_numero(total_a))
-            cols[1].metric("Operações Classe B", _uso.formatar_numero(total_b))
-            cols[2].metric("Upload / download", f"{_uso.formatar_bytes(bytes_upload)} / {_uso.formatar_bytes(bytes_download)}")
-            cols[3].metric("Operações estimadas", _uso.formatar_usd(custo_ops))
-            if linhas_ops:
-                st.dataframe(linhas_ops, use_container_width=True, hide_index=True)
-            with st.expander("Detalhes retornados pela Cloudflare"):
-                st.json(dados_cf)
-        else:
-            st.info(cloudflare_oficial.get("erro") or "Consulta Cloudflare indisponível.")
-            if cloudflare_oficial.get("dados"):
-                with st.expander("Resposta da Cloudflare"):
-                    st.json(cloudflare_oficial["dados"])
-
-    with st.expander("Preços usados nas estimativas e secrets opcionais"):
-        st.dataframe([
-            {"Item": chave, "Valor": valor}
-            for chave, valor in precos.items()
-        ], use_container_width=True, hide_index=True)
-        st.markdown(
-            "Secrets opcionais de preço: `USO_GEMINI_ENTRADA_1M_USD`, "
-            "`USO_GEMINI_CACHE_1M_USD`, `USO_GEMINI_SAIDA_1M_USD`, "
-            "`USO_RAPIDAPI_REQUISICAO_USD`, `USO_R2_GB_MES_USD`, "
-            "`USO_R2_CLASSE_A_1M_USD`, `USO_R2_CLASSE_B_1M_USD`, "
-            "`USO_CPU_LOCAL_HORA_USD`, `USO_USD_BRL` e "
-            "`USO_ALERTA_CUSTO_USD`.\n\n"
-            "Secrets opcionais de leitura oficial: "
-            "`SUPABASE_MANAGEMENT_TOKEN` e `CLOUDFLARE_API_TOKEN`. "
-            "Nunca cole esses valores no chat; configure direto nos "
-            "secrets do app."
+        st.caption(
+            "O limite de crédito exibido usa `APIFY_LIMITE_CREDITO_USD` "
+            "(padrão US$ 5, o crédito mostrado na sua conta). Ajuste nos "
+            "secrets se mudar de plano. O preço de referência do Facebook "
+            "Ad Library Scraper na sua foto é a partir de US$ 0,75 por "
+            "1.000 anúncios; o painel compara isso com o custo real por "
+            "1.000 itens dos runs medidos."
         )
+
+    with aba_rapidapi:
+        st.markdown("### RapidAPI / Instagram")
+        st.caption(
+            "Mesma leitura do console da RapidAPI, dentro do Marketylics: "
+            "chamadas, taxa de erro e latência por API (Instagram Looter e "
+            "Instagram Data), por dia e por operação/rota. Cada tentativa "
+            "HTTP conta como uma chamada, igual à RapidAPI. O histórico "
+            "medido começa na ativação desta medição."
+        )
+        janelas_rapidapi = {
+            "7_dias": "Últimos 7 dias",
+            "30_dias": "Últimos 30 dias",
+            "90_dias": "Últimos 90 dias",
+            "mes_atual": "Mês atual",
+        }
+        janela_rapidapi = st.selectbox(
+            "Janela RapidAPI",
+            options=list(janelas_rapidapi),
+            format_func=lambda chave: janelas_rapidapi[chave],
+            key="_admin_rapidapi_janela",
+        )
+        hoje_local = (
+            datetime.datetime.now(datetime.timezone.utc)
+            - datetime.timedelta(hours=3)
+        ).date()
+        if janela_rapidapi == "mes_atual":
+            inicio_rapidapi_local = hoje_local.replace(day=1)
+            fim_rapidapi_local = hoje_local + datetime.timedelta(days=1)
+        else:
+            dias_rapidapi = int(janela_rapidapi.split("_")[0])
+            inicio_rapidapi_local = hoje_local - datetime.timedelta(days=dias_rapidapi - 1)
+            fim_rapidapi_local = hoje_local + datetime.timedelta(days=1)
+        eventos_rapidapi = []
+        erro_rapidapi = None
+        try:
+            eventos_rapidapi_brutos = _eventos_uso_admin_cache(
+                (inicio_rapidapi_local - datetime.timedelta(days=1)).isoformat(),
+                (fim_rapidapi_local + datetime.timedelta(days=1)).isoformat(),
+                "rapidapi",
+                usuario_filtro,
+            )
+            for evento in eventos_rapidapi_brutos:
+                try:
+                    instante = datetime.datetime.fromisoformat(
+                        str(evento.get("criado_em") or "").replace("Z", "+00:00")
+                    )
+                    if instante.tzinfo is None:
+                        instante = instante.replace(tzinfo=datetime.timezone.utc)
+                    dia_local = (
+                        instante - datetime.timedelta(hours=3)
+                    ).date()
+                except ValueError:
+                    continue
+                if inicio_rapidapi_local <= dia_local < fim_rapidapi_local:
+                    eventos_rapidapi.append(evento)
+        except Exception as exc:
+            erro_rapidapi = exc
+        if erro_rapidapi is not None:
+            st.caption(f"RapidAPI indisponível nesta janela: {erro_rapidapi}")
+        resumo_rapidapi = _uso.resumo_rapidapi(eventos_rapidapi)
+        total_rapidapi = resumo_rapidapi["total"]
+        cols = st.columns(4)
+        cols[0].metric(
+            "API Calls",
+            _uso.formatar_numero(total_rapidapi["chamadas"]),
+            janelas_rapidapi[janela_rapidapi],
+        )
+        cols[1].metric(
+            "Errors",
+            f"{total_rapidapi['taxa_erro_pct']:.0f}%".replace(".", ","),
+            f"{_uso.formatar_numero(total_rapidapi['erros'])} chamadas com erro",
+        )
+        cols[2].metric(
+            "Latency",
+            f"{total_rapidapi['latencia_media_ms']:,.0f} ms".replace(",", "."),
+            f"p95 {total_rapidapi['latencia_p95_ms']:,.0f} ms".replace(",", "."),
+        )
+        cols[3].metric(
+            "Custo estimado",
+            _uso.formatar_usd(total_rapidapi["custo_usd"]),
+            _uso.formatar_brl(total_rapidapi["custo_usd"], precos),
+        )
+        if not eventos_rapidapi:
+            st.info(
+                "Ainda não há chamadas RapidAPI medidas nesta janela. Depois "
+                "de uma coleta de redes, clique em Atualizar acompanhamento "
+                "mensal ou recarregue a página."
+            )
+        else:
+            dias_grafico = []
+            cursor_dia = inicio_rapidapi_local
+            while cursor_dia < fim_rapidapi_local:
+                dias_grafico.append(cursor_dia.isoformat())
+                cursor_dia += datetime.timedelta(days=1)
+            apis_grafico = [item["api"] for item in resumo_rapidapi["por_api"]]
+            chamadas_dia_api = {
+                (item["dia"], item["api"]): item["chamadas"]
+                for item in resumo_rapidapi["por_dia_api"]
+            }
+            df_rapidapi = pd.DataFrame([
+                {
+                    "Dia": dia,
+                    **{
+                        api: chamadas_dia_api.get((dia, api), 0)
+                        for api in apis_grafico
+                    },
+                }
+                for dia in dias_grafico
+            ]).set_index("Dia")
+            st.line_chart(df_rapidapi)
+            st.dataframe([
+                {
+                    "API": item["api"],
+                    "Chamadas": item["chamadas"],
+                    "Erros": item["erros"],
+                    "Taxa de erro (%)": round(item["taxa_erro_pct"], 1),
+                    "Latência média (ms)": round(item["latencia_media_ms"]),
+                    "Latência p95 (ms)": round(item["latencia_p95_ms"]),
+                    "Bytes": item["bytes"],
+                    "Custo (US$)": round(item["custo_usd"], 6),
+                    "Quota informada pela API": (
+                        str((item.get("quota") or {}).get("quota") or "—")
+                    ),
+                }
+                for item in resumo_rapidapi["por_api"]
+            ], use_container_width=True, hide_index=True)
+            st.dataframe([
+                {
+                    "Operação / rota": item["operacao"],
+                    "Chamadas": item["chamadas"],
+                    "Erros": item["erros"],
+                    "Taxa de erro (%)": round(item["taxa_erro_pct"], 1),
+                    "Latência média (ms)": round(item["latencia_media_ms"]),
+                    "Custo (US$)": round(item["custo_usd"], 6),
+                }
+                for item in resumo_rapidapi["por_operacao"][:50]
+            ], use_container_width=True, hide_index=True)
+
+        limite_rapidapi_mes = _uso._numero(
+            _secret_uso("RAPIDAPI_LIMITE_CHAMADAS_MES", 0)
+        )
+        if limite_rapidapi_mes > 0:
+            try:
+                inicio_mes_rapidapi, fim_mes_rapidapi = _uso.periodo_datas("mes_atual")
+                eventos_rapidapi_mes = [
+                    evento for evento in _eventos_uso_admin_cache(
+                        inicio_mes_rapidapi, fim_mes_rapidapi,
+                        "rapidapi", usuario_filtro,
+                    )
+                    if str(evento.get("operacao") or "") != "snapshot_oficial"
+                ]
+                chamadas_mes_rapidapi = len(eventos_rapidapi_mes)
+                percentual_rapidapi = _uso.percentual_uso(
+                    chamadas_mes_rapidapi, limite_rapidapi_mes
+                )
+                st.metric(
+                    "Chamadas RapidAPI no mês × limite configurado",
+                    f"{_uso.formatar_numero(chamadas_mes_rapidapi)} / "
+                    f"{_uso.formatar_numero(limite_rapidapi_mes)}",
+                    f"{percentual_rapidapi:.1f}% · {_uso.status_quota(percentual_rapidapi)}".replace(".", ","),
+                )
+            except Exception as exc:
+                st.caption(f"Limite mensal RapidAPI indisponível: {exc}")
+        else:
+            st.caption(
+                "Para acompanhar o teto do plano contratado, configure "
+                "`RAPIDAPI_LIMITE_CHAMADAS_MES` nos secrets e o custo por "
+                "requisição em `USO_RAPIDAPI_REQUISICAO_USD`."
+            )
+
+        snapshot_rapidapi = {}
+        snapshot_rapidapi_quando = ""
+        try:
+            linhas_snapshot_rapidapi = (
+                supabase.table("uso_eventos")
+                .select("metadados,criado_em")
+                .eq("fornecedor", "rapidapi")
+                .eq("operacao", "snapshot_oficial")
+                .order("criado_em", desc=True)
+                .limit(1)
+                .execute()
+                .data
+                or []
+            )
+            if linhas_snapshot_rapidapi:
+                snapshot_rapidapi = linhas_snapshot_rapidapi[0].get("metadados") or {}
+                snapshot_rapidapi_quando = str(
+                    linhas_snapshot_rapidapi[0].get("criado_em") or ""
+                )[:16].replace("T", " ")
+        except Exception:
+            snapshot_rapidapi = {}
+        if snapshot_rapidapi:
+            st.caption(
+                "Última foto oficial registrada do console RapidAPI: "
+                f"{_uso.formatar_numero(snapshot_rapidapi.get('chamadas', 0))} chamadas · "
+                f"{_uso._numero(snapshot_rapidapi.get('taxa_erro_pct')):.0f}% de erro · "
+                f"{_uso._numero(snapshot_rapidapi.get('latencia_media_ms')):,.0f} ms".replace(",", ".")
+                + (
+                    f" · {snapshot_rapidapi.get('periodo')}"
+                    if snapshot_rapidapi.get("periodo") else ""
+                )
+                + f" · registrada em {snapshot_rapidapi_quando} UTC."
+            )
+        with st.expander("Registrar foto oficial do console RapidAPI"):
+            st.caption(
+                "Use para guardar o histórico anterior à medição ou conferir "
+                "o painel contra o console. A foto não entra na conta de "
+                "chamadas medidas, para não duplicar."
+            )
+            col_rapid_1, col_rapid_2, col_rapid_3 = st.columns(3)
+            with col_rapid_1:
+                snap_rapid_chamadas = st.number_input(
+                    "API Calls", min_value=0, step=1,
+                    value=int(snapshot_rapidapi.get("chamadas") or 95),
+                    key="_admin_rapidapi_snap_chamadas",
+                )
+            with col_rapid_2:
+                snap_rapid_erro = st.number_input(
+                    "Errors (%)", min_value=0.0, max_value=100.0, step=1.0,
+                    value=float(snapshot_rapidapi.get("taxa_erro_pct") or 37),
+                    key="_admin_rapidapi_snap_erro",
+                )
+            with col_rapid_3:
+                snap_rapid_latencia = st.number_input(
+                    "Latency média (ms)", min_value=0.0, step=1.0,
+                    value=float(snapshot_rapidapi.get("latencia_media_ms") or 7920.63),
+                    key="_admin_rapidapi_snap_latencia",
+                )
+            snap_rapid_periodo = st.text_input(
+                "Período da foto",
+                value=str(snapshot_rapidapi.get("periodo") or "últimos 7 dias até 17/12/2026"),
+                placeholder="ex.: últimos 7 dias até 17/12/2026",
+                key="_admin_rapidapi_snap_periodo",
+            )
+            if st.button(
+                "Salvar foto oficial da RapidAPI",
+                key="_admin_rapidapi_snap_salvar",
+            ):
+                salvo_rapidapi = registrar_evento_uso(
+                    fornecedor="rapidapi",
+                    servico="rapidapi",
+                    operacao="snapshot_oficial",
+                    quantidade=1,
+                    unidade="snapshot",
+                    custo_usd=0,
+                    custo_fonte="snapshot_oficial_manual",
+                    status="sucesso",
+                    metadados={
+                        "chamadas": int(snap_rapid_chamadas),
+                        "taxa_erro_pct": float(snap_rapid_erro),
+                        "latencia_media_ms": float(snap_rapid_latencia),
+                        "periodo": str(snap_rapid_periodo or "")[:80],
+                        "apis": ["Instagram Looter", "Instagram Data"],
+                    },
+                )
+                if salvo_rapidapi:
+                    _eventos_uso_admin_cache.clear()
+                    st.success("Foto oficial da RapidAPI salva.")
+                    st.rerun()
+                else:
+                    st.error("Não consegui salvar a foto oficial da RapidAPI.")
+
+    with aba_supabase:
+        st.markdown("### Supabase")
+        try:
+            dados_supabase = supabase.rpc("admin_resumo_supabase").execute().data
+            if isinstance(dados_supabase, list):
+                dados_supabase = dados_supabase[0] if dados_supabase else {}
+            dados_supabase = dados_supabase or {}
+            cols = st.columns(4)
+            cols[0].metric("Banco de dados", _uso.formatar_bytes(dados_supabase.get("banco_bytes", 0)))
+            cols[1].metric("Usuários Auth", _uso.formatar_numero(dados_supabase.get("usuarios_auth", 0)))
+            cols[2].metric("Atividades", _uso.formatar_numero(dados_supabase.get("atividades", 0)))
+            cols[3].metric(
+                "Mídias registradas",
+                _uso.formatar_numero(dados_supabase.get("midias", 0)),
+                _uso.formatar_bytes(dados_supabase.get("midias_bytes", 0)),
+            )
+            limites_supabase = {
+                chave: _uso._numero(
+                    _secret_uso(f"SUPABASE_LIMITE_{chave.upper()}", padrao),
+                    padrao,
+                )
+                for chave, padrao in _uso.LIMITES_SUPABASE_FREE.items()
+            }
+            snapshot_supabase = {}
+            snapshot_quando = ""
+            try:
+                linhas_snapshot = (
+                    supabase.table("uso_eventos")
+                    .select("metadados,criado_em")
+                    .eq("fornecedor", "supabase")
+                    .eq("operacao", "snapshot_oficial")
+                    .order("criado_em", desc=True)
+                    .limit(1)
+                    .execute()
+                    .data
+                    or []
+                )
+                if linhas_snapshot:
+                    snapshot_supabase = linhas_snapshot[0].get("metadados") or {}
+                    snapshot_quando = str(linhas_snapshot[0].get("criado_em") or "")[:16].replace("T", " ")
+            except Exception:
+                snapshot_supabase = {}
+            banco_mb = _uso._numero(dados_supabase.get("banco_bytes")) / 1_000_000
+            linhas_quota_supabase = []
+
+            def _linha_quota_supabase(metrica, valor, limite, unidade, fonte):
+                percentual = _uso.percentual_uso(valor, limite) if valor is not None else None
+                linhas_quota_supabase.append({
+                    "Métrica": metrica,
+                    "Uso": (
+                        f"{_uso._numero(valor):,.2f} {unidade}".replace(",", "X").replace(".", ",").replace("X", ".")
+                        if valor is not None else "—"
+                    ),
+                    "Limite do plano": f"{_uso._numero(limite):,.0f} {unidade}".replace(",", "."),
+                    "% do limite": round(percentual, 1) if percentual is not None else None,
+                    "Status": _uso.status_quota(percentual),
+                    "Fonte": fonte,
+                })
+
+            _linha_quota_supabase(
+                "Egress", snapshot_supabase.get("egress_gb"),
+                limites_supabase["egress_gb"], "GB",
+                "snapshot oficial" if snapshot_supabase else "registrar snapshot abaixo",
+            )
+            _linha_quota_supabase(
+                "Database size", banco_mb, limites_supabase["banco_mb"], "MB",
+                "plataforma (pg_database_size)",
+            )
+            _linha_quota_supabase(
+                "Monthly active users",
+                snapshot_supabase.get("usuarios_ativos_mes"),
+                limites_supabase["usuarios_ativos_mes"], "usuários",
+                "snapshot oficial" if snapshot_supabase else "registrar snapshot abaixo",
+            )
+            _linha_quota_supabase(
+                "File storage", snapshot_supabase.get("file_storage_gb"),
+                limites_supabase["file_storage_gb"], "GB",
+                "snapshot oficial" if snapshot_supabase else "registrar snapshot abaixo",
+            )
+            _linha_quota_supabase(
+                "Log Ingestion", snapshot_supabase.get("log_ingestion_gb"),
+                limites_supabase["log_ingestion_gb"], "GB",
+                "snapshot oficial" if snapshot_supabase else "registrar snapshot abaixo",
+            )
+            _linha_quota_supabase(
+                "Log Query", snapshot_supabase.get("log_query_gb"),
+                limites_supabase["log_query_gb"], "GB",
+                "snapshot oficial" if snapshot_supabase else "registrar snapshot abaixo",
+            )
+            st.markdown("#### Cotas do plano Supabase")
+            st.dataframe(linhas_quota_supabase, use_container_width=True, hide_index=True)
+            if snapshot_supabase:
+                st.caption(
+                    f"Snapshot oficial registrado em {snapshot_quando} UTC"
+                    + (
+                        f" · ciclo: {snapshot_supabase.get('ciclo')}"
+                        if snapshot_supabase.get("ciclo") else ""
+                    )
+                    + ". O tamanho do banco acima é atualizado pela própria "
+                    "plataforma a cada abertura desta página."
+                )
+            else:
+                st.caption(
+                    "Egress, usuários ativos, file storage e logs não são "
+                    "expostos pela API pública do Supabase. Registre uma vez "
+                    "os valores da tela Free plan usage no formulário abaixo; "
+                    "eles ficam salvos e o painel passa a mostrar o percentual "
+                    "de cada cota sem você abrir o Supabase."
+                )
+            with st.expander("Registrar snapshot oficial do Supabase"):
+                st.caption(
+                    "Copie os valores de Supabase → organização → Usage / "
+                    "Free plan usage. Isso não altera nada no Supabase; só "
+                    "salva a foto dos números neste painel, com data."
+                )
+                col_snap_1, col_snap_2, col_snap_3 = st.columns(3)
+                with col_snap_1:
+                    snap_egress = st.number_input(
+                        "Egress (GB)", min_value=0.0, step=0.01,
+                        value=float(snapshot_supabase.get("egress_gb") or 0.71),
+                        key="_admin_supabase_snap_egress",
+                    )
+                    snap_mau = st.number_input(
+                        "Monthly active users", min_value=0, step=1,
+                        value=int(snapshot_supabase.get("usuarios_ativos_mes") or 1),
+                        key="_admin_supabase_snap_mau",
+                    )
+                with col_snap_2:
+                    snap_storage = st.number_input(
+                        "File storage (GB)", min_value=0.0, step=0.01,
+                        value=float(snapshot_supabase.get("file_storage_gb") or 0),
+                        key="_admin_supabase_snap_storage",
+                    )
+                    snap_log_ingestion = st.number_input(
+                        "Log Ingestion (GB)", min_value=0.0, step=0.01,
+                        value=float(snapshot_supabase.get("log_ingestion_gb") or 0.08),
+                        key="_admin_supabase_snap_log_ingestion",
+                    )
+                with col_snap_3:
+                    snap_log_query = st.number_input(
+                        "Log Query (GB)", min_value=0.0, step=0.01,
+                        value=float(snapshot_supabase.get("log_query_gb") or 3.53),
+                        key="_admin_supabase_snap_log_query",
+                    )
+                    snap_ciclo = st.text_input(
+                        "Ciclo (opcional)",
+                        value=str(snapshot_supabase.get("ciclo") or "dez/2026"),
+                        placeholder="ex.: dez/2026",
+                        key="_admin_supabase_snap_ciclo",
+                    )
+                if st.button(
+                    "Salvar snapshot do Supabase",
+                    key="_admin_supabase_snap_salvar",
+                ):
+                    salvo = registrar_evento_uso(
+                        fornecedor="supabase",
+                        servico="supabase",
+                        operacao="snapshot_oficial",
+                        quantidade=1,
+                        unidade="snapshot",
+                        custo_usd=0,
+                        custo_fonte="snapshot_oficial_manual",
+                        status="sucesso",
+                        metadados={
+                            "egress_gb": float(snap_egress),
+                            "usuarios_ativos_mes": int(snap_mau),
+                            "file_storage_gb": float(snap_storage),
+                            "log_ingestion_gb": float(snap_log_ingestion),
+                            "log_query_gb": float(snap_log_query),
+                            "banco_mb_plataforma": round(banco_mb, 2),
+                            "ciclo": str(snap_ciclo or "")[:60],
+                        },
+                    )
+                    if salvo:
+                        _eventos_uso_admin_cache.clear()
+                        st.success("Snapshot do Supabase salvo.")
+                        st.rerun()
+                    else:
+                        st.error(
+                            "Não consegui salvar o snapshot. Confira se a "
+                            "migração de Uso e custos rodou e tente de novo."
+                        )
+            tabelas = dados_supabase.get("tabelas") or []
+            if tabelas:
+                st.dataframe([{
+                    "Tabela": tabela.get("tabela"),
+                    "Tamanho total": _uso.formatar_bytes(tabela.get("tabela_bytes", 0)),
+                    "Dados": _uso.formatar_bytes(tabela.get("dados_bytes", 0)),
+                    "Índices": _uso.formatar_bytes(tabela.get("indices_bytes", 0)),
+                    "Linhas estimadas": tabela.get("linhas_estimadas"),
+                } for tabela in tabelas], use_container_width=True, hide_index=True)
+            st.caption(
+                "Egress e fatura oficial do Supabase não são expostos pela "
+                "API pública de uso; contagens de API e add-ons aparecem na "
+                "consulta oficial abaixo quando o token de leitura é configurado."
+            )
+        except Exception as exc:
+            st.warning(
+                "Resumo interno do Supabase indisponível. Rode a migração "
+                f"20261217_uso_custos.sql e recarregue. Detalhe: {exc}"
+            )
+
+    with aba_r2:
+        st.markdown("### Cloudflare R2 / mídias")
+        nome_bucket_r2 = str(_secret_uso("R2_BUCKET_NAME", "") or "bucket R2")
+        st.caption(
+            f"Bucket `{nome_bucket_r2}` (Standard): tamanho atual, objetos "
+            "por usuário/prefixo, uploads medidos e uso contra as franquias "
+            "mensais do R2 — 10 GB de storage, 1 milhão de operações "
+            "Classe A e 10 milhões de Classe B. Egress é grátis no R2."
+        )
+        snapshot_r2 = {}
+        snapshot_r2_quando = ""
+        try:
+            linhas_snapshot_r2 = (
+                supabase.table("uso_eventos")
+                .select("metadados,criado_em")
+                .eq("fornecedor", "cloudflare_r2")
+                .eq("operacao", "snapshot_oficial")
+                .order("criado_em", desc=True)
+                .limit(1)
+                .execute()
+                .data
+                or []
+            )
+            if linhas_snapshot_r2:
+                snapshot_r2 = linhas_snapshot_r2[0].get("metadados") or {}
+                snapshot_r2_quando = str(
+                    linhas_snapshot_r2[0].get("criado_em") or ""
+                )[:16].replace("T", " ")
+        except Exception:
+            snapshot_r2 = {}
+
+        bucket_bytes_r2 = 0
+        fonte_bucket_r2 = "sem inventário nem snapshot"
+        if inventario_r2 and inventario_r2.get("disponivel"):
+            bucket_bytes_r2 = _uso._numero(inventario_r2.get("bytes"))
+            fonte_bucket_r2 = "inventário atual do bucket"
+        elif snapshot_r2.get("bucket_gb") is not None:
+            bucket_bytes_r2 = _uso._numero(snapshot_r2.get("bucket_gb")) * 1024 ** 3
+            fonte_bucket_r2 = "snapshot oficial registrado"
+        classe_a_r2 = _uso._numero(snapshot_r2.get("classe_a"))
+        classe_b_r2 = _uso._numero(snapshot_r2.get("classe_b"))
+        cotas_r2 = _uso.cotas_r2(
+            bucket_bytes=bucket_bytes_r2,
+            classe_a=classe_a_r2,
+            classe_b=classe_b_r2,
+            precos=precos,
+        )
+        cols = st.columns(4)
+        cols[0].metric(
+            "Bucket Size",
+            _uso.formatar_bytes(bucket_bytes_r2),
+            fonte_bucket_r2,
+        )
+        cols[1].metric(
+            "Class A Operations",
+            _uso.formatar_numero(classe_a_r2),
+            "snapshot oficial" if snapshot_r2 else "registre o snapshot abaixo",
+        )
+        cols[2].metric(
+            "Class B Operations",
+            _uso.formatar_numero(classe_b_r2),
+            "snapshot oficial" if snapshot_r2 else "registre o snapshot abaixo",
+        )
+        cols[3].metric(
+            "Custo estimado do ciclo",
+            _uso.formatar_usd(cotas_r2["custo_total_usd"]),
+            _uso.formatar_brl(cotas_r2["custo_total_usd"], precos),
+        )
+        st.dataframe([
+            {
+                "Métrica": linha["metrica"],
+                "Uso": (
+                    _uso.formatar_bytes(linha["uso"])
+                    if linha["metrica"] == "Bucket Size"
+                    else _uso.formatar_numero(linha["uso"])
+                ),
+                "Franquia mensal": (
+                    _uso.formatar_bytes(linha["limite"])
+                    if linha["metrica"] == "Bucket Size"
+                    else _uso.formatar_numero(linha["limite"])
+                ),
+                "Uso da franquia (%)": round(linha["percentual"], 2),
+                "Status": linha["status"],
+                "Fonte": (
+                    fonte_bucket_r2
+                    if linha["metrica"] == "Bucket Size"
+                    else "snapshot oficial registrado"
+                    if snapshot_r2 else "aguardando snapshot"
+                ),
+            }
+            for linha in cotas_r2["linhas"]
+        ], use_container_width=True, hide_index=True)
+        if snapshot_r2:
+            st.caption(
+                "Último snapshot oficial do R2"
+                + (
+                    f" ({snapshot_r2.get('periodo')})"
+                    if snapshot_r2.get("periodo") else ""
+                )
+                + f", registrado em {snapshot_r2_quando} UTC. "
+                "Com `CLOUDFLARE_API_TOKEN` de leitura configurado, a "
+                "consulta oficial abaixo traz operações e banda sem snapshot "
+                "manual."
+            )
+        with st.expander("Registrar snapshot oficial do R2"):
+            st.caption(
+                "Copie os valores da tela Usage do bucket na Cloudflare. "
+                "O snapshot guarda o histórico do ciclo e alimenta as "
+                "franquias acima sem duplicar uploads medidos."
+            )
+            col_r2_1, col_r2_2, col_r2_3 = st.columns(3)
+            with col_r2_1:
+                snap_r2_bucket = st.number_input(
+                    "Bucket Size (GB)", min_value=0.0, step=0.01,
+                    value=float(snapshot_r2.get("bucket_gb") or 1.01),
+                    key="_admin_r2_snap_bucket",
+                )
+            with col_r2_2:
+                snap_r2_classe_a = st.number_input(
+                    "Class A Operations", min_value=0, step=1,
+                    value=int(snapshot_r2.get("classe_a") or 959),
+                    key="_admin_r2_snap_classe_a",
+                )
+            with col_r2_3:
+                snap_r2_classe_b = st.number_input(
+                    "Class B Operations", min_value=0, step=1,
+                    value=int(snapshot_r2.get("classe_b") or 39210),
+                    key="_admin_r2_snap_classe_b",
+                )
+            snap_r2_periodo = st.text_input(
+                "Período do snapshot",
+                value=str(snapshot_r2.get("periodo") or "1 a 17 dez/2026"),
+                placeholder="ex.: 1 a 17 dez/2026",
+                key="_admin_r2_snap_periodo",
+            )
+            if st.button("Salvar snapshot do R2", key="_admin_r2_snap_salvar"):
+                salvo_r2 = registrar_evento_uso(
+                    fornecedor="cloudflare_r2",
+                    servico=nome_bucket_r2,
+                    operacao="snapshot_oficial",
+                    quantidade=1,
+                    unidade="snapshot",
+                    custo_usd=0,
+                    custo_fonte="snapshot_oficial_manual",
+                    status="sucesso",
+                    metadados={
+                        "bucket_gb": float(snap_r2_bucket),
+                        "classe_a": int(snap_r2_classe_a),
+                        "classe_b": int(snap_r2_classe_b),
+                        "periodo": str(snap_r2_periodo or "")[:80],
+                        "storage_class": "Standard",
+                    },
+                )
+                if salvo_r2:
+                    _eventos_uso_admin_cache.clear()
+                    st.success("Snapshot oficial do R2 salvo.")
+                    st.rerun()
+                else:
+                    st.error("Não consegui salvar o snapshot oficial do R2.")
+
+        try:
+            inicio_mes_r2, fim_mes_r2 = _uso.periodo_datas("mes_atual")
+            uploads_r2 = _uso.resumo_r2_uploads(
+                _eventos_uso_admin_cache(
+                    inicio_mes_r2, fim_mes_r2, "cloudflare_r2", usuario_filtro
+                )
+            )
+            st.caption(
+                "Uploads de mídia medidos pela plataforma no mês atual: "
+                f"{_uso.formatar_numero(uploads_r2['objetos'])} objetos · "
+                f"{_uso.formatar_bytes(uploads_r2['bytes'])} enviados · "
+                f"{_uso.formatar_usd(uploads_r2['custo_usd'])} estimado sem "
+                "franquia. O histórico medido começa na ativação."
+            )
+        except Exception as exc:
+            st.caption(f"Uploads medidos do R2 indisponíveis: {exc}")
+
+        if not inventario_r2:
+            st.caption(
+                "Clique em “Atualizar inventário atual do R2” acima para listar "
+                "objetos e bytes atuais do bucket, no total e por usuário."
+            )
+        elif not inventario_r2.get("disponivel"):
+            st.warning(inventario_r2.get("erro") or "Inventário do R2 indisponível.")
+        else:
+            cols = st.columns(3)
+            cols[0].metric("Objetos atuais", _uso.formatar_numero(inventario_r2["objetos"]))
+            cols[1].metric("Armazenado atual", _uso.formatar_bytes(inventario_r2["bytes"]))
+            cols[2].metric("Egress", "Grátis no R2")
+            if inventario_r2.get("truncado"):
+                st.warning("Inventário truncado no limite de segurança de objetos.")
+            rotulos_prefixo_r2 = {
+                "checkpoints": "checkpoints/ (coleta Google Ads)",
+                "manifests": "manifests/ (coleta Google Ads)",
+            }
+            linhas_r2 = []
+            for dono, dados in sorted(
+                (inventario_r2.get("por_usuario") or {}).items(),
+                key=lambda par: par[1].get("bytes", 0),
+                reverse=True,
+            )[:100]:
+                perfil = perfil_por_id.get(dono, {})
+                linhas_r2.append({
+                    "Usuário/prefixo": (
+                        perfil.get("email")
+                        or rotulos_prefixo_r2.get(dono)
+                        or dono
+                    ),
+                    "Objetos": dados.get("objetos", 0),
+                    "Armazenado": _uso.formatar_bytes(dados.get("bytes", 0)),
+                    "Bytes": dados.get("bytes", 0),
+                    "% do bucket": round(
+                        _uso.percentual_uso(
+                            dados.get("bytes", 0), inventario_r2.get("bytes", 0)
+                        ),
+                        2,
+                    ),
+                })
+            if linhas_r2:
+                st.dataframe(linhas_r2, use_container_width=True, hide_index=True)
+            st.caption(
+                "Estimativa de storage usa o tamanho atual e a franquia de "
+                "10 GB; a fatura real usa média do pico diário em GB-month "
+                "e operações Classe A/B do período."
+            )
+
+    with aba_oficial:
+        st.markdown("### Consulta oficial aos fornecedores")
+        st.caption(
+            "Apify usa o token já configurado no app. Supabase e Cloudflare "
+            "precisam de tokens de leitura próprios nos secrets; sem eles, a "
+            "tela mostra exatamente o que falta, sem inventar fatura."
+        )
+        if st.button("Consultar fornecedores agora", key="_admin_uso_consultar_fornecedores"):
+            with st.spinner("Consultando Apify, Supabase e Cloudflare..."):
+                st.session_state["_admin_uso_oficial"] = {
+                    "apify": _uso_apify_conta(),
+                    "supabase": _uso_supabase_management(),
+                    "cloudflare": _uso_cloudflare_r2(
+                        f"{inicio}T00:00:00Z", f"{fim}T00:00:00Z"
+                    ),
+                }
+        oficial = st.session_state.get("_admin_uso_oficial") or {}
+        if oficial:
+            apify_oficial = oficial.get("apify") or {}
+            st.markdown("#### Apify — uso mensal da conta")
+            if apify_oficial.get("disponivel"):
+                dados_apify = apify_oficial.get("dados") or {}
+                total_apify = None
+                for chave in (
+                    "totalUsageCreditsUsdAfterVolumeDiscount",
+                    "totalUsageCreditsUsd",
+                    "monthlyUsageCreditsUsd",
+                ):
+                    if dados_apify.get(chave) is not None:
+                        total_apify = dados_apify.get(chave)
+                        break
+                if total_apify is not None:
+                    st.metric(
+                        "Uso Apify no ciclo atual",
+                        _uso.formatar_usd(total_apify),
+                        _uso.formatar_brl(total_apify, precos),
+                    )
+                with st.expander("Detalhes retornados pela Apify"):
+                    st.json(dados_apify)
+            else:
+                st.warning(apify_oficial.get("erro") or "Consulta Apify indisponível.")
+                if apify_oficial.get("dados"):
+                    with st.expander("Resposta da Apify"):
+                        st.json(apify_oficial["dados"])
+
+            supabase_oficial = oficial.get("supabase") or {}
+            st.markdown("#### Supabase — Management API")
+            if supabase_oficial.get("disponivel"):
+                st.caption(f"Projeto: {supabase_oficial.get('projeto')}")
+                with st.expander("Contagens de API e add-ons retornados"):
+                    st.json({
+                        chave: supabase_oficial.get(chave)
+                        for chave in ("api_counts", "api_requests_count", "addons", "metricas_host")
+                    })
+            else:
+                st.info(supabase_oficial.get("erro") or "Consulta Supabase indisponível.")
+
+            cloudflare_oficial = oficial.get("cloudflare") or {}
+            st.markdown("#### Cloudflare R2 — analytics oficial")
+            if cloudflare_oficial.get("disponivel"):
+                dados_cf = cloudflare_oficial.get("dados") or {}
+                operacoes = dados_cf.get("r2OperationsAdaptiveGroups") or []
+                classe_a = {
+                    "ListBuckets", "PutBucket", "ListObjects", "PutObject",
+                    "CopyObject", "CompleteMultipartUpload",
+                    "CreateMultipartUpload", "UploadPart", "UploadPartCopy",
+                }
+                total_a = 0
+                total_b = 0
+                linhas_ops = []
+                for grupo in operacoes:
+                    dimensoes = grupo.get("dimensions") or {}
+                    pedidos = int(((grupo.get("sum") or {}).get("requests") or 0))
+                    acao = dimensoes.get("actionType") or ""
+                    if acao in classe_a:
+                        total_a += pedidos
+                    else:
+                        total_b += pedidos
+                    linhas_ops.append({
+                        "Operação": acao,
+                        "Status": dimensoes.get("actionStatus"),
+                        "Requisições": pedidos,
+                    })
+                banda = dados_cf.get("r2BandwidthUsageAdaptiveGroups") or []
+                bytes_upload = sum(
+                    int(((grupo.get("sum") or {}).get("bytesUpload") or 0))
+                    for grupo in banda
+                )
+                bytes_download = sum(
+                    int(((grupo.get("sum") or {}).get("bytesDownload") or 0))
+                    for grupo in banda
+                )
+                custo_ops = _uso.custo_r2_operacoes_usd(total_a, total_b, precos)
+                cols = st.columns(4)
+                cols[0].metric("Operações Classe A", _uso.formatar_numero(total_a))
+                cols[1].metric("Operações Classe B", _uso.formatar_numero(total_b))
+                cols[2].metric("Upload / download", f"{_uso.formatar_bytes(bytes_upload)} / {_uso.formatar_bytes(bytes_download)}")
+                cols[3].metric("Operações estimadas", _uso.formatar_usd(custo_ops))
+                if linhas_ops:
+                    st.dataframe(linhas_ops, use_container_width=True, hide_index=True)
+                with st.expander("Detalhes retornados pela Cloudflare"):
+                    st.json(dados_cf)
+            else:
+                st.info(cloudflare_oficial.get("erro") or "Consulta Cloudflare indisponível.")
+                if cloudflare_oficial.get("dados"):
+                    with st.expander("Resposta da Cloudflare"):
+                        st.json(cloudflare_oficial["dados"])
+
+        with st.expander("Preços usados nas estimativas e secrets opcionais"):
+            st.dataframe([
+                {"Item": chave, "Valor": valor}
+                for chave, valor in precos.items()
+            ], use_container_width=True, hide_index=True)
+            st.markdown(
+                "Secrets opcionais de preço: `USO_GEMINI_ENTRADA_1M_USD`, "
+                "`USO_GEMINI_CACHE_1M_USD`, `USO_GEMINI_SAIDA_1M_USD`, "
+                "`USO_RAPIDAPI_REQUISICAO_USD`, `USO_R2_GB_MES_USD`, "
+                "`USO_R2_CLASSE_A_1M_USD`, `USO_R2_CLASSE_B_1M_USD`, "
+                "`USO_CPU_LOCAL_HORA_USD`, `USO_USD_BRL` e "
+                "`USO_ALERTA_CUSTO_USD`.\n\n"
+                "Secrets opcionais de leitura oficial: "
+                "`SUPABASE_MANAGEMENT_TOKEN` e `CLOUDFLARE_API_TOKEN`. "
+                "Nunca cole esses valores no chat; configure direto nos "
+                "secrets do app."
+            )
 
 
 if st.session_state.pagina == "home":

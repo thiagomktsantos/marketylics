@@ -1402,8 +1402,8 @@ def _uso_supabase_management():
             "disponivel": False,
             "erro": (
                 "Configure SUPABASE_MANAGEMENT_TOKEN (somente leitura: "
-                "Usage analytics + Add-ons) para ver contagens oficiais "
-                "de API e o compute/add-ons do projeto."
+                "Usage analytics + Logs + Add-ons) para ver contagens "
+                "oficiais de API, métricas do host e compute/add-ons."
             ),
         }
     try:
@@ -1433,6 +1433,31 @@ def _uso_supabase_management():
                 }
             except Exception as exc:
                 resultado[nome] = {"erro": f"{type(exc).__name__}: {exc}"}
+        try:
+            resposta_metricas = requests.get(
+                f"https://api.supabase.com/v1/projects/{projeto}/analytics/endpoints/metrics",
+                headers=cabecalhos,
+                timeout=20,
+            )
+            metricas = _uso.extrair_metricas_prometheus(
+                resposta_metricas.text if resposta_metricas.ok else "",
+                [
+                    "node_network_transmit_bytes_total",
+                    "node_network_receive_bytes_total",
+                    "pg_database_size_mb",
+                ],
+            )
+            resultado["metricas_host"] = {
+                "status_http": resposta_metricas.status_code,
+                "dados": metricas,
+                "observacao": (
+                    "Contadores cumulativos do host desde a subida da "
+                    "instância; servem como sinal de tráfego, não como "
+                    "egress oficial do ciclo de faturamento."
+                ),
+            }
+        except Exception as exc:
+            resultado["metricas_host"] = {"erro": f"{type(exc).__name__}: {exc}"}
         return resultado
     except Exception as exc:
         return {"disponivel": False, "erro": f"{type(exc).__name__}: {exc}"}
@@ -24475,6 +24500,172 @@ def _render_admin_uso_custos():
             _uso.formatar_numero(dados_supabase.get("midias", 0)),
             _uso.formatar_bytes(dados_supabase.get("midias_bytes", 0)),
         )
+        limites_supabase = {
+            chave: _uso._numero(
+                _secret_uso(f"SUPABASE_LIMITE_{chave.upper()}", padrao),
+                padrao,
+            )
+            for chave, padrao in _uso.LIMITES_SUPABASE_FREE.items()
+        }
+        snapshot_supabase = {}
+        snapshot_quando = ""
+        try:
+            linhas_snapshot = (
+                supabase.table("uso_eventos")
+                .select("metadados,criado_em")
+                .eq("fornecedor", "supabase")
+                .eq("operacao", "snapshot_oficial")
+                .order("criado_em", desc=True)
+                .limit(1)
+                .execute()
+                .data
+                or []
+            )
+            if linhas_snapshot:
+                snapshot_supabase = linhas_snapshot[0].get("metadados") or {}
+                snapshot_quando = str(linhas_snapshot[0].get("criado_em") or "")[:16].replace("T", " ")
+        except Exception:
+            snapshot_supabase = {}
+        banco_mb = _uso._numero(dados_supabase.get("banco_bytes")) / 1_000_000
+        linhas_quota_supabase = []
+
+        def _linha_quota_supabase(metrica, valor, limite, unidade, fonte):
+            percentual = _uso.percentual_uso(valor, limite) if valor is not None else None
+            linhas_quota_supabase.append({
+                "Métrica": metrica,
+                "Uso": (
+                    f"{_uso._numero(valor):,.2f} {unidade}".replace(",", "X").replace(".", ",").replace("X", ".")
+                    if valor is not None else "—"
+                ),
+                "Limite do plano": f"{_uso._numero(limite):,.0f} {unidade}".replace(",", "."),
+                "% do limite": round(percentual, 1) if percentual is not None else None,
+                "Status": _uso.status_quota(percentual),
+                "Fonte": fonte,
+            })
+
+        _linha_quota_supabase(
+            "Egress", snapshot_supabase.get("egress_gb"),
+            limites_supabase["egress_gb"], "GB",
+            "snapshot oficial" if snapshot_supabase else "registrar snapshot abaixo",
+        )
+        _linha_quota_supabase(
+            "Database size", banco_mb, limites_supabase["banco_mb"], "MB",
+            "plataforma (pg_database_size)",
+        )
+        _linha_quota_supabase(
+            "Monthly active users",
+            snapshot_supabase.get("usuarios_ativos_mes"),
+            limites_supabase["usuarios_ativos_mes"], "usuários",
+            "snapshot oficial" if snapshot_supabase else "registrar snapshot abaixo",
+        )
+        _linha_quota_supabase(
+            "File storage", snapshot_supabase.get("file_storage_gb"),
+            limites_supabase["file_storage_gb"], "GB",
+            "snapshot oficial" if snapshot_supabase else "registrar snapshot abaixo",
+        )
+        _linha_quota_supabase(
+            "Log Ingestion", snapshot_supabase.get("log_ingestion_gb"),
+            limites_supabase["log_ingestion_gb"], "GB",
+            "snapshot oficial" if snapshot_supabase else "registrar snapshot abaixo",
+        )
+        _linha_quota_supabase(
+            "Log Query", snapshot_supabase.get("log_query_gb"),
+            limites_supabase["log_query_gb"], "GB",
+            "snapshot oficial" if snapshot_supabase else "registrar snapshot abaixo",
+        )
+        st.markdown("#### Cotas do plano Supabase")
+        st.dataframe(linhas_quota_supabase, use_container_width=True, hide_index=True)
+        if snapshot_supabase:
+            st.caption(
+                f"Snapshot oficial registrado em {snapshot_quando} UTC"
+                + (
+                    f" · ciclo: {snapshot_supabase.get('ciclo')}"
+                    if snapshot_supabase.get("ciclo") else ""
+                )
+                + ". O tamanho do banco acima é atualizado pela própria "
+                "plataforma a cada abertura desta página."
+            )
+        else:
+            st.caption(
+                "Egress, usuários ativos, file storage e logs não são "
+                "expostos pela API pública do Supabase. Registre uma vez "
+                "os valores da tela Free plan usage no formulário abaixo; "
+                "eles ficam salvos e o painel passa a mostrar o percentual "
+                "de cada cota sem você abrir o Supabase."
+            )
+        with st.expander("Registrar snapshot oficial do Supabase"):
+            st.caption(
+                "Copie os valores de Supabase → organização → Usage / "
+                "Free plan usage. Isso não altera nada no Supabase; só "
+                "salva a foto dos números neste painel, com data."
+            )
+            col_snap_1, col_snap_2, col_snap_3 = st.columns(3)
+            with col_snap_1:
+                snap_egress = st.number_input(
+                    "Egress (GB)", min_value=0.0, step=0.01,
+                    value=float(snapshot_supabase.get("egress_gb") or 0),
+                    key="_admin_supabase_snap_egress",
+                )
+                snap_mau = st.number_input(
+                    "Monthly active users", min_value=0, step=1,
+                    value=int(snapshot_supabase.get("usuarios_ativos_mes") or 0),
+                    key="_admin_supabase_snap_mau",
+                )
+            with col_snap_2:
+                snap_storage = st.number_input(
+                    "File storage (GB)", min_value=0.0, step=0.01,
+                    value=float(snapshot_supabase.get("file_storage_gb") or 0),
+                    key="_admin_supabase_snap_storage",
+                )
+                snap_log_ingestion = st.number_input(
+                    "Log Ingestion (GB)", min_value=0.0, step=0.01,
+                    value=float(snapshot_supabase.get("log_ingestion_gb") or 0),
+                    key="_admin_supabase_snap_log_ingestion",
+                )
+            with col_snap_3:
+                snap_log_query = st.number_input(
+                    "Log Query (GB)", min_value=0.0, step=0.01,
+                    value=float(snapshot_supabase.get("log_query_gb") or 0),
+                    key="_admin_supabase_snap_log_query",
+                )
+                snap_ciclo = st.text_input(
+                    "Ciclo (opcional)",
+                    value=str(snapshot_supabase.get("ciclo") or ""),
+                    placeholder="ex.: dez/2026",
+                    key="_admin_supabase_snap_ciclo",
+                )
+            if st.button(
+                "Salvar snapshot do Supabase",
+                key="_admin_supabase_snap_salvar",
+            ):
+                salvo = registrar_evento_uso(
+                    fornecedor="supabase",
+                    servico="supabase",
+                    operacao="snapshot_oficial",
+                    quantidade=1,
+                    unidade="snapshot",
+                    custo_usd=0,
+                    custo_fonte="snapshot_oficial_manual",
+                    status="sucesso",
+                    metadados={
+                        "egress_gb": float(snap_egress),
+                        "usuarios_ativos_mes": int(snap_mau),
+                        "file_storage_gb": float(snap_storage),
+                        "log_ingestion_gb": float(snap_log_ingestion),
+                        "log_query_gb": float(snap_log_query),
+                        "banco_mb_plataforma": round(banco_mb, 2),
+                        "ciclo": str(snap_ciclo or "")[:60],
+                    },
+                )
+                if salvo:
+                    _eventos_uso_admin_cache.clear()
+                    st.success("Snapshot do Supabase salvo.")
+                    st.rerun()
+                else:
+                    st.error(
+                        "Não consegui salvar o snapshot. Confira se a "
+                        "migração de Uso e custos rodou e tente de novo."
+                    )
         tabelas = dados_supabase.get("tabelas") or []
         if tabelas:
             st.dataframe([{
@@ -24588,7 +24779,7 @@ def _render_admin_uso_custos():
             with st.expander("Contagens de API e add-ons retornados"):
                 st.json({
                     chave: supabase_oficial.get(chave)
-                    for chave in ("api_counts", "api_requests_count", "addons")
+                    for chave in ("api_counts", "api_requests_count", "addons", "metricas_host")
                 })
         else:
             st.info(supabase_oficial.get("erro") or "Consulta Supabase indisponível.")

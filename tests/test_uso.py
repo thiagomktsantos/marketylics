@@ -123,6 +123,26 @@ class TestUsoCustos(unittest.TestCase):
         self.assertEqual(projecao["dias_mes"], 31)
         self.assertAlmostEqual(projecao["projecao"], 31)
 
+    def test_quota_supabase_e_metricas_prometheus(self):
+        self.assertAlmostEqual(uso.percentual_uso(0.71, 5), 14.2)
+        self.assertEqual(uso.status_quota(14.2), "ok")
+        self.assertEqual(uso.status_quota(75), "atenção")
+        self.assertEqual(uso.status_quota(95), "crítico")
+        texto = """
+# HELP node_network_transmit_bytes_total x
+node_network_transmit_bytes_total{device="lo"} 100
+node_network_transmit_bytes_total{device="eth0"} 1000
+node_network_transmit_bytes_total{device="eth1"} 500
+pg_database_size_mb{datname="postgres"} 80
+outra_metrica 9
+"""
+        metricas = uso.extrair_metricas_prometheus(
+            texto,
+            ["node_network_transmit_bytes_total", "pg_database_size_mb"],
+        )
+        self.assertEqual(metricas["node_network_transmit_bytes_total"], 1500)
+        self.assertEqual(metricas["pg_database_size_mb"], 80)
+
     def test_formatacao(self):
         self.assertEqual(uso.formatar_bytes(1_500_000), "1,50 MB")
         self.assertEqual(uso.formatar_numero(1234567), "1.234.567")

@@ -26,6 +26,7 @@ import httpx
 
 # Regras puras dos planos (limites/cotas) — módulo testável isolado.
 import planos as _planos
+import uso as _uso
 
 # ---- Relatório em PDF: a mesma análise da plataforma, formatada ----
 # O PDF reproduz integralmente o texto exibido/exportado em cada tela
@@ -1245,6 +1246,263 @@ def get_supabase() -> Client:
 
 
 supabase = get_supabase()
+
+
+# ---------------------------------------------------------------------
+# Administração → Uso e custos: medição central de eventos.
+# Cada chamada relevante (Gemini, Apify, RapidAPI, R2/mídia, OCR,
+# Whisper) grava um evento em public.uso_eventos. A gravação é sempre
+# "best effort": se a migração 20261217_uso_custos.sql ainda não rodou
+# ou o banco falhar, a operação do usuário continua normalmente.
+# Nunca gravar segredo, prompt, resposta completa ou URL assinada.
+# ---------------------------------------------------------------------
+_USO_EVENTOS_LOG_UMA_VEZ = {"registrado": False}
+
+
+def _secret_uso(nome, padrao=None):
+    try:
+        valor = st.secrets.get(nome, padrao)
+    except Exception:
+        return padrao
+    return padrao if valor is None else valor
+
+
+def _precos_uso():
+    return _uso.precos_com_sobreposicao({
+        "gemini_entrada_1m_usd": _secret_uso("USO_GEMINI_ENTRADA_1M_USD"),
+        "gemini_cache_1m_usd": _secret_uso("USO_GEMINI_CACHE_1M_USD"),
+        "gemini_saida_1m_usd": _secret_uso("USO_GEMINI_SAIDA_1M_USD"),
+        "rapidapi_requisicao_usd": _secret_uso("USO_RAPIDAPI_REQUISICAO_USD"),
+        "r2_gb_mes_usd": _secret_uso("USO_R2_GB_MES_USD"),
+        "r2_classe_a_1m_usd": _secret_uso("USO_R2_CLASSE_A_1M_USD"),
+        "r2_classe_b_1m_usd": _secret_uso("USO_R2_CLASSE_B_1M_USD"),
+        "cpu_local_hora_usd": _secret_uso("USO_CPU_LOCAL_HORA_USD"),
+        "usd_brl": _secret_uso("USO_USD_BRL"),
+    })
+
+
+def _usuario_id_uso(user_id=None):
+    if user_id:
+        return str(user_id)
+    try:
+        usuario = st.session_state.get("user")
+        return str(usuario.id) if usuario and getattr(usuario, "id", None) else None
+    except Exception:
+        return None
+
+
+def registrar_evento_uso(**kwargs):
+    """Grava um evento de uso sem nunca quebrar o fluxo principal."""
+    try:
+        kwargs["user_id"] = _usuario_id_uso(kwargs.get("user_id"))
+        if not kwargs["user_id"]:
+            return False
+        evento = _uso.montar_evento(**kwargs)
+        try:
+            cliente_uso = get_supabase()
+        except Exception:
+            cliente_uso = supabase
+        cliente_uso.table("uso_eventos").insert(evento).execute()
+        return True
+    except Exception as exc:
+        if not _USO_EVENTOS_LOG_UMA_VEZ["registrado"]:
+            _USO_EVENTOS_LOG_UMA_VEZ["registrado"] = True
+            print(
+                "[USO] evento não gravado (a migração "
+                "20261217_uso_custos.sql já rodou?): "
+                f"{type(exc).__name__}: {exc}",
+                flush=True,
+            )
+        return False
+
+
+def _custo_cpu_local_usd(duracao_ms):
+    precos = _precos_uso()
+    return max(0.0, float(duracao_ms or 0)) / 3_600_000 * precos["cpu_local_hora_usd"]
+
+
+def _inventario_r2_admin(limite_objetos=250000):
+    """Inventário atual do bucket R2: total e por prefixo de usuário."""
+    resultado = {
+        "disponivel": False,
+        "objetos": 0,
+        "bytes": 0,
+        "por_usuario": {},
+        "truncado": False,
+        "erro": "",
+    }
+    try:
+        cliente = globals().get("r2_client")
+        bucket = globals().get("R2_BUCKET") or ""
+        if cliente is None or not bucket:
+            resultado["erro"] = "R2 não configurado nos secrets do app."
+            return resultado
+        token = None
+        while resultado["objetos"] < limite_objetos:
+            kwargs = {"Bucket": bucket, "MaxKeys": 1000}
+            if token:
+                kwargs["ContinuationToken"] = token
+            pagina = cliente.list_objects_v2(**kwargs)
+            for objeto in pagina.get("Contents") or []:
+                tamanho = int(objeto.get("Size") or 0)
+                chave = str(objeto.get("Key") or "")
+                dono = chave.split("/", 1)[0] if "/" in chave else "(sem prefixo)"
+                resultado["objetos"] += 1
+                resultado["bytes"] += tamanho
+                atual = resultado["por_usuario"].setdefault(
+                    dono, {"objetos": 0, "bytes": 0}
+                )
+                atual["objetos"] += 1
+                atual["bytes"] += tamanho
+            if not pagina.get("IsTruncated"):
+                break
+            token = pagina.get("NextContinuationToken")
+            if not token:
+                break
+        resultado["truncado"] = resultado["objetos"] >= limite_objetos
+        resultado["disponivel"] = True
+        return resultado
+    except Exception as exc:
+        resultado["erro"] = f"{type(exc).__name__}: {exc}"
+        return resultado
+
+
+def _uso_apify_conta():
+    """Uso mensal oficial da conta Apify, com o token já usado pelo app."""
+    token = str(_secret_uso("APIFY_TOKEN", "") or "")
+    if not token:
+        return {"disponivel": False, "erro": "APIFY_TOKEN não configurado."}
+    try:
+        resposta = requests.get(
+            "https://api.apify.com/v2/users/me/usage/monthly",
+            headers={"Authorization": f"Bearer {token}"},
+            timeout=20,
+        )
+        dados = resposta.json() if resposta.content else {}
+        if not resposta.ok:
+            return {
+                "disponivel": False,
+                "erro": f"Apify respondeu HTTP {resposta.status_code}.",
+                "dados": dados,
+            }
+        return {"disponivel": True, "dados": dados.get("data") or dados}
+    except Exception as exc:
+        return {"disponivel": False, "erro": f"{type(exc).__name__}: {exc}"}
+
+
+def _uso_supabase_management():
+    """Contagens de API e add-ons via Management API (token opcional)."""
+    token = str(
+        _secret_uso("SUPABASE_MANAGEMENT_TOKEN", "")
+        or _secret_uso("SUPABASE_ACCESS_TOKEN", "")
+        or ""
+    )
+    if not token:
+        return {
+            "disponivel": False,
+            "erro": (
+                "Configure SUPABASE_MANAGEMENT_TOKEN (somente leitura: "
+                "Usage analytics + Add-ons) para ver contagens oficiais "
+                "de API e o compute/add-ons do projeto."
+            ),
+        }
+    try:
+        from urllib.parse import urlsplit
+
+        host = urlsplit(str(_secret_uso("SUPABASE_URL", "") or "")).hostname or ""
+        projeto = host.split(".")[0] if host else ""
+        if not projeto:
+            return {"disponivel": False, "erro": "SUPABASE_URL inválida para identificar o projeto."}
+        cabecalhos = {"Authorization": f"Bearer {token}"}
+        resultado = {"disponivel": True, "projeto": projeto}
+        for nome, caminho, params in (
+            ("api_counts", f"/v1/projects/{projeto}/analytics/endpoints/usage.api-counts", {"interval": "1day"}),
+            ("api_requests_count", f"/v1/projects/{projeto}/analytics/endpoints/usage.api-requests-count", {"interval": "1day"}),
+            ("addons", f"/v1/projects/{projeto}/billing/addons", None),
+        ):
+            try:
+                resposta = requests.get(
+                    f"https://api.supabase.com{caminho}",
+                    headers=cabecalhos,
+                    params=params,
+                    timeout=20,
+                )
+                resultado[nome] = {
+                    "status_http": resposta.status_code,
+                    "dados": resposta.json() if resposta.content else None,
+                }
+            except Exception as exc:
+                resultado[nome] = {"erro": f"{type(exc).__name__}: {exc}"}
+        return resultado
+    except Exception as exc:
+        return {"disponivel": False, "erro": f"{type(exc).__name__}: {exc}"}
+
+
+def _uso_cloudflare_r2(inicio_iso, fim_iso):
+    """Operações/storage/banda oficiais do R2 via GraphQL (token opcional)."""
+    token = str(
+        _secret_uso("CLOUDFLARE_API_TOKEN", "")
+        or _secret_uso("CLOUDFLARE_ANALYTICS_TOKEN", "")
+        or ""
+    )
+    conta = str(_secret_uso("R2_ACCOUNT_ID", "") or "")
+    bucket = str(_secret_uso("R2_BUCKET_NAME", "") or "")
+    if not token or not conta or not bucket:
+        return {
+            "disponivel": False,
+            "erro": (
+                "Configure CLOUDFLARE_API_TOKEN com permissão "
+                "Account Analytics Read para ver operações e banda "
+                "oficiais do R2. O inventário atual do bucket já é "
+                "mostrado sem esse token."
+            ),
+        }
+    consulta = """
+    query UsoR2($accountTag: string!, $startDate: Time!, $endDate: Time!, $bucketName: string!) {
+      viewer {
+        accounts(filter: {accountTag: $accountTag}) {
+          r2OperationsAdaptiveGroups(limit: 10000, filter: {datetime_geq: $startDate, datetime_lt: $endDate, bucketName: $bucketName}) {
+            sum { requests }
+            dimensions { actionType actionStatus }
+          }
+          r2StorageAdaptiveGroups(limit: 10000, filter: {datetime_geq: $startDate, datetime_lt: $endDate, bucketName: $bucketName}, orderBy: [datetime_DESC]) {
+            max { objectCount uploadCount payloadSize metadataSize }
+            dimensions { datetime }
+          }
+          r2BandwidthUsageAdaptiveGroups(limit: 10000, filter: {datetime_geq: $startDate, datetime_lt: $endDate, bucketName: $bucketName}) {
+            sum { bytesUpload bytesDownload }
+          }
+        }
+      }
+    }
+    """
+    try:
+        resposta = requests.post(
+            "https://api.cloudflare.com/client/v4/graphql",
+            headers={"Authorization": f"Bearer {token}"},
+            json={
+                "query": consulta,
+                "variables": {
+                    "accountTag": conta,
+                    "startDate": inicio_iso,
+                    "endDate": fim_iso,
+                    "bucketName": bucket,
+                },
+            },
+            timeout=30,
+        )
+        dados = resposta.json() if resposta.content else {}
+        if not resposta.ok or dados.get("errors"):
+            return {
+                "disponivel": False,
+                "erro": f"Cloudflare respondeu HTTP {resposta.status_code}.",
+                "dados": dados,
+            }
+        contas = (((dados.get("data") or {}).get("viewer") or {}).get("accounts") or [])
+        return {"disponivel": True, "dados": contas[0] if contas else {}}
+    except Exception as exc:
+        return {"disponivel": False, "erro": f"{type(exc).__name__}: {exc}"}
+
 
 _SUPABASE_ERROS_TRANSITORIOS = (
     "timeout", "timed out", "read operation", "connection reset",
@@ -2986,7 +3244,7 @@ def _texto_transcricao_util(valor):
     return "" if texto in _TRANSCRICAO_DESCARTADA.values() else texto
 
 
-def _transcrever_video_whisper(conteudo: bytes, *, diagnosticar: bool = False) -> str:
+def _transcrever_video_whisper_sem_medicao(conteudo: bytes, *, diagnosticar: bool = False) -> str:
     """Extrai o áudio do vídeo (via ffmpeg) e transcreve localmente com o
     Whisper open-source (faster-whisper) — roda na CPU do próprio
     servidor, sem custo de API. Devolve string vazia se o modelo não
@@ -3082,6 +3340,37 @@ def _transcrever_video_whisper(conteudo: bytes, *, diagnosticar: bool = False) -
     except Exception as erro:
         return falha(f"Preparação do áudio: falha ({type(erro).__name__}).")
 
+
+def _transcrever_video_whisper(conteudo: bytes, *, diagnosticar: bool = False, user_id: str = None) -> str:
+    """Wrapper medido do Whisper local (uso/custos)."""
+    _inicio_uso = time.monotonic()
+    try:
+        _texto_uso = _transcrever_video_whisper_sem_medicao(
+            conteudo, diagnosticar=diagnosticar
+        )
+    except Exception as _exc_uso:
+        _duracao_uso = int((time.monotonic() - _inicio_uso) * 1000)
+        registrar_evento_uso(
+            user_id=user_id, fornecedor="local", servico="whisper",
+            operacao="transcricao_video", quantidade=1, unidade="video",
+            bytes_quantidade=len(conteudo or b""), duracao_ms=_duracao_uso,
+            custo_usd=_custo_cpu_local_usd(_duracao_uso),
+            custo_fonte="estimado_cpu_local", status="erro",
+            metadados={"erro_tipo": type(_exc_uso).__name__},
+        )
+        raise
+    _duracao_uso = int((time.monotonic() - _inicio_uso) * 1000)
+    registrar_evento_uso(
+        user_id=user_id, fornecedor="local", servico="whisper",
+        operacao="transcricao_video", quantidade=1, unidade="video",
+        bytes_quantidade=len(conteudo or b""), duracao_ms=_duracao_uso,
+        custo_usd=_custo_cpu_local_usd(_duracao_uso),
+        custo_fonte="estimado_cpu_local",
+        status="sucesso" if _texto_uso else "vazio",
+        metadados={"caracteres_transcritos": len(_texto_uso or "")},
+    )
+    return _texto_uso
+
 def _consultar_transcricoes_por_hash(user_id, hashes):
     textos = {}
     hashes = list(dict.fromkeys(h for h in hashes if h))
@@ -3175,7 +3464,7 @@ def _pedir_transcricao_anuncio_meta(user_id, empresa, anuncio):
                 falhas.append("Download do vídeo: o arquivo recebido estava vazio.")
                 continue
             try:
-                texto = _transcrever_video_whisper(resposta.content, diagnosticar=True)
+                texto = _transcrever_video_whisper(resposta.content, diagnosticar=True, user_id=user_id)
             except _VideoSemTranscricaoUtil as erro:
                 descartes[midia_id] = _TRANSCRICAO_DESCARTADA[_MOTIVOS_DESCARTE_TRANSCRICAO[str(erro)]]
                 continue
@@ -3242,7 +3531,7 @@ def obter_transcricao_video(url_video: str, user_id: str = None) -> str:
         try:
             resp = _http_get(url_video, timeout=30)
             resp.raise_for_status()
-            texto = _transcrever_video_whisper(resp.content)
+            texto = _transcrever_video_whisper(resp.content, user_id=user_id)
         except Exception:
             texto = ""
 
@@ -4662,6 +4951,20 @@ def baixar_e_persistir_midia(url_origem: str, user_id: str, empresa: str,
             "thumbnail_url": thumbnail_url or None,
         }).execute()
 
+        _objetos_r2_uso = 1 + (1 if thumbnail_url else 0)
+        _bytes_r2_uso = len(conteudo_upload) + (len(frame_capa) if thumbnail_url else 0)
+        registrar_evento_uso(
+            user_id=user_id, fornecedor="cloudflare_r2", servico="r2",
+            operacao="upload_midia", quantidade=_objetos_r2_uso,
+            unidade="objeto", bytes_quantidade=_bytes_r2_uso,
+            custo_usd=_objetos_r2_uso * _precos_uso()["r2_classe_a_1m_usd"] / 1_000_000,
+            custo_fonte="estimado_operacao_sem_franquia", status="sucesso",
+            metadados={
+                "empresa": str(empresa or "")[:160], "tipo": str(tipo or ""),
+                "ad_id": str(ad_id or "")[:120],
+                "bytes_download": len(conteudo),
+            },
+        )
         _limpar_falha_midia(user_id, url_origem)
         return url_cdn
     except Exception as e:
@@ -5334,7 +5637,7 @@ def _transcrever_pendentes_background(user_id: str, empresa: str, atividade_id: 
                             motivo_video = "Download do vídeo: arquivo vazio."
                         else:
                             try:
-                                texto = _transcrever_video_whisper(resp.content, diagnosticar=True)
+                                texto = _transcrever_video_whisper(resp.content, diagnosticar=True, user_id=user_id)
                             except _VideoSemTranscricaoUtil as erro:
                                 descarte_video = _TRANSCRICAO_DESCARTADA[_MOTIVOS_DESCARTE_TRANSCRICAO[str(erro)]]
                             except RuntimeError as erro:
@@ -11090,7 +11393,7 @@ _OCR_GADS_CAMPOS_VAZIO = {
     "cta": "", "cta_subtitulo": "", "sitelinks": [],
 }
 
-def _extrair_ocr_estruturado_imagem(url_imagem: str, empresa: str = None, retornar_diagnostico: bool = False):
+def _extrair_ocr_estruturado_imagem_sem_medicao(url_imagem: str, empresa: str = None, retornar_diagnostico: bool = False):
     """Baixa a imagem (já no nosso R2) e separa, de forma ESTRUTURADA,
     os campos título/descrição/url_exibida/cta/sitelinks de um anúncio
     de TEXTO do Google Ads — sem nenhuma IA generativa, só EasyOCR +
@@ -11229,6 +11532,25 @@ def _extrair_ocr_estruturado_imagem(url_imagem: str, empresa: str = None, retorn
         }
         print(f"[OCR-DEBUG] _extrair_ocr_estruturado_imagem FALHA (exceção): {e!r}", flush=True)
         return (None, _diag) if retornar_diagnostico else None
+
+
+def _extrair_ocr_estruturado_imagem(url_imagem: str, empresa: str = None, retornar_diagnostico: bool = False, user_id: str = None):
+    """Wrapper medido do OCR local (uso/custos)."""
+    _inicio_uso = time.monotonic()
+    _resultado_uso = _extrair_ocr_estruturado_imagem_sem_medicao(
+        url_imagem, empresa=empresa, retornar_diagnostico=retornar_diagnostico
+    )
+    _estruturado_uso = _resultado_uso[0] if retornar_diagnostico else _resultado_uso
+    _duracao_uso = int((time.monotonic() - _inicio_uso) * 1000)
+    registrar_evento_uso(
+        user_id=user_id, fornecedor="local", servico="easyocr",
+        operacao="ocr_imagem", quantidade=1, unidade="imagem",
+        duracao_ms=_duracao_uso, custo_usd=_custo_cpu_local_usd(_duracao_uso),
+        custo_fonte="estimado_cpu_local",
+        status="sucesso" if _estruturado_uso is not None else "erro",
+        metadados={"empresa": str(empresa or "")[:160]},
+    )
+    return _resultado_uso
 
 def _ocr_estruturado_tem_conteudo(d: dict) -> bool:
     """True se algum campo veio preenchido — usado pra decidir se o
@@ -11393,7 +11715,7 @@ def _executar_regressao_ocr_background(user_id: str, empresa: str, atividade_id:
         baseline = row.get("_baseline") or {}
         try:
             atual, diag = _extrair_ocr_estruturado_imagem(
-                url, empresa=empresa, retornar_diagnostico=True
+                url, empresa=empresa, retornar_diagnostico=True, user_id=user_id
             )
             if atual is None:
                 falhas += 1
@@ -12452,6 +12774,12 @@ def _ocr_pendentes_background(user_id: str, empresa: str, atividade_id: str = No
                         "url_cdn": str(midia.get("url_cdn") or ""), "url_origem": str(midia.get("url_origem") or ""),
                         "tentativa_em": _agora_iso(),
                     })
+                    registrar_evento_uso(
+                        user_id=user_id, fornecedor="local", servico="easyocr",
+                        operacao="ocr_imagem_lote", quantidade=1, unidade="imagem",
+                        status="erro",
+                        metadados={"empresa": str(empresa or "")[:160], "midia_id": _mid},
+                    )
                     print(f"[OCR] V142 ITEM ENTREGUE COM FALHA id={_mid}", flush=True)
                     return
 
@@ -12463,6 +12791,12 @@ def _ocr_pendentes_background(user_id: str, empresa: str, atividade_id: str = No
                             if _ocr_estruturado_tem_conteudo(_estruturado) else None),
                     }).eq("id", _mid).execute()
                     processadas += 1
+                    registrar_evento_uso(
+                        user_id=user_id, fornecedor="local", servico="easyocr",
+                        operacao="ocr_imagem_lote", quantidade=1, unidade="imagem",
+                        status="sucesso",
+                        metadados={"empresa": str(empresa or "")[:160], "midia_id": _mid},
+                    )
                     if _mid not in _ids_ocr_concluidos:
                         _titulo_extraido = str(
                             (_estruturado or {}).get("titulo")
@@ -13067,7 +13401,7 @@ def _transcrever_reels_pendentes_background(user_id: str, atividade_id: str):
             try:
                 resp = _http_get(video_url, timeout=30)
                 resp.raise_for_status()
-                texto = _transcrever_video_whisper(resp.content)
+                texto = _transcrever_video_whisper(resp.content, user_id=user_id)
             except Exception:
                 pass
             dados[pi]["posts"][pj]["transcricao"] = texto or ""
@@ -14395,6 +14729,12 @@ def gerar_com_ia(
     if user_id:
         permitido, motivo = verificar_pode_executar_acao(user_id, tipo_acao)
         if not permitido:
+            registrar_evento_uso(
+                user_id=user_id, fornecedor="gemini", servico="gemini-2.5-flash",
+                operacao=titulo_atividade or tipo_acao, quantidade=0,
+                unidade="chamada", status="bloqueado",
+                metadados={"tipo_acao": tipo_acao, "motivo": str(motivo)[:240]},
+            )
             st.toast(f"{motivo}", icon="⏳")
             return _RespostaBloqueada(f"⏳ {motivo}")
         registrar_execucao_acao(
@@ -14421,16 +14761,57 @@ def gerar_com_ia(
             prompt_ou_parts = contexto + "\n\n" + prompt_ou_parts
         elif isinstance(prompt_ou_parts, list):
             prompt_ou_parts = [contexto, *prompt_ou_parts]
+    def _chamar_gemini_medido(prompt_chamada, tentativa="principal"):
+        _inicio_uso = time.monotonic()
+        try:
+            _resposta_uso = gemini_model.generate_content(prompt_chamada)
+        except Exception as _exc_uso:
+            registrar_evento_uso(
+                user_id=user_id, fornecedor="gemini", servico="gemini-2.5-flash",
+                operacao=titulo_atividade or tipo_acao, quantidade=1,
+                unidade="chamada",
+                duracao_ms=int((time.monotonic() - _inicio_uso) * 1000),
+                status="erro",
+                metadados={
+                    "tipo_acao": tipo_acao, "tentativa": tentativa,
+                    "erro_tipo": type(_exc_uso).__name__,
+                    "empresa_referencia": str(empresa_referencia or "")[:160],
+                },
+            )
+            raise
+        _tokens_uso = _uso.extrair_tokens_gemini(_resposta_uso)
+        registrar_evento_uso(
+            user_id=user_id, fornecedor="gemini", servico="gemini-2.5-flash",
+            operacao=titulo_atividade or tipo_acao, quantidade=1,
+            unidade="chamada",
+            tokens_entrada=_tokens_uso["entrada"],
+            tokens_saida=_tokens_uso["saida"],
+            tokens_cache=_tokens_uso["cache"],
+            tokens_total=_tokens_uso["total"],
+            duracao_ms=int((time.monotonic() - _inicio_uso) * 1000),
+            custo_usd=_uso.custo_gemini_usd(
+                _tokens_uso["entrada"], _tokens_uso["saida"],
+                _tokens_uso["cache"], _precos_uso(),
+            ),
+            custo_fonte="estimado_tokens", status="sucesso",
+            metadados={
+                "tipo_acao": tipo_acao, "tentativa": tentativa,
+                "tokens_pensamento": _tokens_uso["pensamento"],
+                "empresa_referencia": str(empresa_referencia or "")[:160],
+            },
+        )
+        return _resposta_uso
+
     if alternativa_sem_video is None:
-        return gemini_model.generate_content(prompt_ou_parts)
+        return _chamar_gemini_medido(prompt_ou_parts)
     from google.api_core.exceptions import InvalidArgument, NotFound, PermissionDenied
     from types import SimpleNamespace
 
     try:
-        return gemini_model.generate_content(prompt_ou_parts)
+        return _chamar_gemini_medido(prompt_ou_parts)
     except (InvalidArgument, NotFound, PermissionDenied):
         prompt_alternativo = [*prompt_ou_parts[:-1], alternativa_sem_video]
-        resposta = gemini_model.generate_content(prompt_alternativo)
+        resposta = _chamar_gemini_medido(prompt_alternativo, tentativa="sem_video")
         return SimpleNamespace(text=resposta.text, video_indisponivel=True)
 
 
@@ -21025,10 +21406,10 @@ def refazer_ocr_gads(user_id: str, empresa: str, atividade_id: str) -> bool:
     return True
 
 
-def _coletar_perfil_redes(alvo, anterior, periodo_dias, *, ate=None):
+def _coletar_perfil_redes(alvo, anterior, periodo_dias, *, ate=None, user_id=None):
     import datetime as dt
 
-    coletado = _coletar_rapidapi_sem_cache(alvo["instagram"]) or {"erro": "Sem resposta"}
+    coletado = _coletar_rapidapi_sem_cache(alvo["instagram"], user_id=user_id) or {"erro": "Sem resposta"}
     resultado = {**alvo, **coletado, "periodo_dias": periodo_dias}
     resultado.pop("erro_coleta_posts", None)
     if coletado.get("erro") or not coletado.get("posts"):
@@ -21082,6 +21463,7 @@ def _refazer_coleta_redes_background(user_id: str, dados_atuais: list, alvos: li
             fim = datetime.date.fromisoformat(alvo["periodo_fim"]) if alvo.get("periodo_fim") else None
             by_key[chave] = _coletar_perfil_redes(
                 alvo, by_key.get(chave, {}), int(alvo.get("periodo_dias") or 30), ate=fim,
+                user_id=user_id,
             )
 
         resultados_lista = list(by_key.values())
@@ -21358,7 +21740,7 @@ with st.sidebar:
     logo_white_b64 = get_logo_white_base64()
     logo_white_src = f"data:image/png;base64,{logo_white_b64}" if logo_white_b64 else ""
 
-    paginas = ["home", "cad", "geral", "redes", "sites", "ads", "google_ads", "insights", "sair", "notificacoes", "perfil_menu", "perfil", "admin_planos"]
+    paginas = ["home", "cad", "geral", "redes", "sites", "ads", "google_ads", "insights", "sair", "notificacoes", "perfil_menu", "perfil", "admin_planos", "admin_uso"]
     for p in paginas:
         if st.button(p, key=f"_hidden_{p}"):
             if p == "sair":
@@ -21433,6 +21815,7 @@ with st.sidebar:
     _menu_admin_html = ""
     if usuario_eh_admin():
         _classe_admin = "active" if pagina_atual == "admin_planos" else ""
+        _classe_admin_uso = "active" if pagina_atual == "admin_uso" else ""
         _menu_admin_html = (
             '<div class="sec"><span class="sec-dot"></span>'
             '<span class="sec-label">Administração</span>'
@@ -21441,6 +21824,11 @@ with st.sidebar:
             f'<a class="nav-item {_classe_admin}" onclick="nav(\'admin_planos\')">'
             '<span class="nav-icon"><i class="fa-solid fa-user-shield"></i></span>'
             '<span class="nav-label">Planos dos usuários</span>'
+            '<span class="nav-arrow"><i class="fa-solid fa-chevron-right"></i></span>'
+            "</a>"
+            f'<a class="nav-item {_classe_admin_uso}" onclick="nav(\'admin_uso\')">'
+            '<span class="nav-icon"><i class="fa-solid fa-chart-line"></i></span>'
+            '<span class="nav-label">Uso e custos</span>'
             '<span class="nav-arrow"><i class="fa-solid fa-chevron-right"></i></span>'
             "</a></div>"
         )
@@ -22406,7 +22794,7 @@ def _reprocessar_midias_background(user_id: str, atividade_id: str):
                     m.get("tipo") == "video" and _url_video_meta(m.get("url_origem"))
                     and not (m.get("transcricao") or "").strip()
                 ):
-                    transcricao_nova = _transcrever_video_whisper(conteudo_original)
+                    transcricao_nova = _transcrever_video_whisper(conteudo_original, user_id=user_id)
                     if transcricao_nova:
                         supabase.table("midias").update(
                             {"transcricao": transcricao_nova}
@@ -23077,19 +23465,53 @@ def _suporte_refazer_midia_especifica(user_id: str, item: dict):
         return False, f"Não foi possível refazer esta mídia: {_e}"
 
 
-def _rapidapi_get_com_retry(url: str, headers: dict, tentativas: int = 3, timeout: int = 20):
+def _rapidapi_get_com_retry(url: str, headers: dict, tentativas: int = 3, timeout: int = 20, user_id: str = None, operacao: str = "instagram"):
     """GET com retry + backoff pra aguentar instabilidade da API do
     RapidAPI (timeouts pontuais são comuns em horários de pico).
-    Levanta a última exceção se todas as tentativas falharem."""
+    Levanta a última exceção se todas as tentativas falharem.
+    Cada tentativa HTTP é um evento de uso (é assim que a RapidAPI
+    conta requisições), sem gravar chave nem URL com parâmetros."""
     import time
+    from urllib.parse import urlsplit as _urlsplit_uso
     ultimo_erro = None
+    _host_uso = _urlsplit_uso(url).hostname or ""
+    _rota_uso = _urlsplit_uso(url).path or ""
     for i in range(tentativas):
+        _inicio_uso = time.monotonic()
         try:
-            return _http_get(url, headers=headers, timeout=timeout)
+            _resposta_uso = _http_get(url, headers=headers, timeout=timeout)
         except requests.exceptions.RequestException as e:
+            registrar_evento_uso(
+                user_id=user_id, fornecedor="rapidapi", servico=_host_uso,
+                operacao=operacao, quantidade=1, unidade="requisicao",
+                duracao_ms=int((time.monotonic() - _inicio_uso) * 1000),
+                custo_usd=_precos_uso()["rapidapi_requisicao_usd"],
+                custo_fonte="estimado_requisicao", status="erro",
+                metadados={"rota": _rota_uso, "tentativa": i + 1, "erro_tipo": type(e).__name__},
+            )
             ultimo_erro = e
             if i < tentativas - 1:
                 time.sleep(1.5 * (i + 1))  # backoff: 1.5s, 3s
+            continue
+        _quota_uso = {
+            str(k).lower(): str(v)[:80]
+            for k, v in (_resposta_uso.headers or {}).items()
+            if "ratelimit" in str(k).lower() or "quota" in str(k).lower()
+        }
+        registrar_evento_uso(
+            user_id=user_id, fornecedor="rapidapi", servico=_host_uso,
+            operacao=operacao, quantidade=1, unidade="requisicao",
+            bytes_quantidade=len(_resposta_uso.content or b""),
+            duracao_ms=int((time.monotonic() - _inicio_uso) * 1000),
+            custo_usd=_precos_uso()["rapidapi_requisicao_usd"],
+            custo_fonte="estimado_requisicao",
+            status="sucesso" if _resposta_uso.ok else "erro",
+            metadados={
+                "rota": _rota_uso, "tentativa": i + 1,
+                "status_http": _resposta_uso.status_code, "quota": _quota_uso,
+            },
+        )
+        return _resposta_uso
     raise ultimo_erro
 
 def _extrair_itens_feed_instagram(payload):
@@ -23152,7 +23574,7 @@ def _normalizar_posts_instagram_data(payload):
     return posts
 
 
-def _coletar_rapidapi_sem_cache(handle: str) -> dict:
+def _coletar_rapidapi_sem_cache(handle: str, user_id: str = None) -> dict:
     handle_limpo = handle.lstrip("@").strip()
     if not handle_limpo:
         return {"erro": "Handle vazio"}
@@ -23169,7 +23591,7 @@ def _coletar_rapidapi_sem_cache(handle: str) -> dict:
         try:
             r = _rapidapi_get_com_retry(
                 f"https://instagram-looter2.p.rapidapi.com/profile2?username={handle_limpo}",
-                headers=headers,
+                headers=headers, user_id=user_id, operacao="instagram_perfil",
             )
         except requests.exceptions.Timeout:
             return {"erro": "A API do Instagram demorou demais pra responder (timeout). Tenta de novo em instantes."}
@@ -23215,6 +23637,7 @@ def _coletar_rapidapi_sem_cache(handle: str) -> dict:
                     resposta_data = _rapidapi_get_com_retry(
                         url_data,
                         headers={**headers, "x-rapidapi-host": rota_data.netloc},
+                        user_id=user_id, operacao="instagram_posts_data",
                     )
                     dados_data = resposta_data.json() if resposta_data.ok else None
                     if isinstance(dados_data, dict):
@@ -23239,6 +23662,7 @@ def _coletar_rapidapi_sem_cache(handle: str) -> dict:
                 else:
                     rp = _rapidapi_get_com_retry(
                         f"https://instagram-looter2.p.rapidapi.com{rota}?{consulta}", headers=headers,
+                        user_id=user_id, operacao="instagram_feed",
                     )
                     resultado_feed = f"HTTP {rp.status_code}"
                     items = _extrair_itens_feed_instagram(rp.json()) if rp.ok else []
@@ -23468,6 +23892,497 @@ def _coletar_rapidapi_sem_cache(handle: str) -> dict:
         }
     except Exception as e:
         return {"erro": str(e)}
+
+
+def _render_admin_uso_custos():
+    """Página Administração → Uso e custos.
+
+    Junta, numa tela só: eventos medidos pela plataforma (tokens,
+    chamadas, itens, bytes, duração e custo), contadores de cota já
+    existentes, tamanho interno do Supabase, inventário atual do R2 e
+    consultas oficiais opcionais aos fornecedores.
+    """
+    st.markdown("## Administração — uso e custos")
+    st.caption(
+        "Controle central de IA/tokens, Apify, RapidAPI, Supabase, "
+        "Cloudflare R2, mídias, OCR e transcrições — sem abrir o painel "
+        "de cada fornecedor. Custos marcados como estimados são "
+        "calculados pela plataforma; valores oficiais aparecem separados "
+        "quando o fornecedor expõe essa consulta."
+    )
+    if not usuario_eh_admin():
+        st.error("Você não tem acesso a esta página.")
+        return
+
+    precos = _precos_uso()
+    periodos = {
+        "mes_atual": "Mês atual",
+        "hoje": "Hoje",
+        "7_dias": "Últimos 7 dias",
+        "30_dias": "Últimos 30 dias",
+        "mes_anterior": "Mês anterior",
+    }
+    col_periodo, col_fornecedor, col_usuario = st.columns([1.2, 1.4, 2.0])
+    with col_periodo:
+        periodo = st.selectbox(
+            "Período",
+            options=list(periodos),
+            format_func=lambda chave: periodos[chave],
+            key="_admin_uso_periodo",
+        )
+    inicio, fim = _uso.periodo_datas(periodo)
+    st.caption(f"Período consultado: {inicio} até {fim} (fim exclusivo, UTC).")
+
+    perfis = []
+    try:
+        perfis = (
+            supabase.table("perfis_usuario")
+            .select("user_id,email,plano,is_admin")
+            .order("email", desc=False)
+            .limit(1000)
+            .execute()
+            .data
+            or []
+        )
+    except Exception as exc:
+        st.warning(f"Não consegui listar os usuários para o filtro: {exc}")
+    perfil_por_id = {str(p.get("user_id")): p for p in perfis if p.get("user_id")}
+
+    with col_fornecedor:
+        fornecedor = st.selectbox(
+            "Fornecedor / serviço",
+            options=["todos", *_uso.FORNECEDORES],
+            format_func=lambda chave: (
+                "Todos" if chave == "todos" else _uso.FORNECEDORES[chave]
+            ),
+            key="_admin_uso_fornecedor",
+        )
+    with col_usuario:
+        usuario_filtro = st.selectbox(
+            "Usuário",
+            options=["todos", *perfil_por_id],
+            format_func=lambda chave: (
+                "Todos os usuários"
+                if chave == "todos"
+                else (
+                    f"{perfil_por_id[chave].get('email') or chave} "
+                    f"({_planos.PLANO_LABELS.get(_planos.normalizar_plano(perfil_por_id[chave].get('plano')), '')})"
+                )
+            ),
+            key="_admin_uso_usuario",
+        )
+
+    eventos = []
+    erro_eventos = None
+    try:
+        consulta = (
+            supabase.table("uso_eventos")
+            .select(
+                "id,user_id,fornecedor,servico,operacao,quantidade,unidade,"
+                "tokens_entrada,tokens_saida,tokens_cache,tokens_total,"
+                "bytes_quantidade,duracao_ms,custo_usd,custo_fonte,status,"
+                "metadados,criado_em"
+            )
+            .gte("criado_em", f"{inicio}T00:00:00Z")
+            .lt("criado_em", f"{fim}T00:00:00Z")
+            .order("criado_em", desc=True)
+            .limit(50000)
+        )
+        if fornecedor != "todos":
+            consulta = consulta.eq("fornecedor", fornecedor)
+        if usuario_filtro != "todos":
+            consulta = consulta.eq("user_id", usuario_filtro)
+        eventos = consulta.execute().data or []
+    except Exception as exc:
+        erro_eventos = exc
+
+    if erro_eventos is not None:
+        st.warning(
+            "A medição detalhada ainda não está ativa neste banco. Rode "
+            "supabase/migrations/20261217_uso_custos.sql no SQL Editor do "
+            "Supabase e recarregue esta página. Até lá, os contadores de "
+            "cota, o resumo do Supabase e o inventário do R2 abaixo "
+            "continuam disponíveis quando acessíveis."
+        )
+        st.caption(f"Detalhe técnico: {erro_eventos}")
+
+    resumo = _uso.agregar_eventos(eventos)
+    total = resumo["total"]
+    por_fornecedor = {item["chave"]: item for item in resumo["por_fornecedor"]}
+
+    def _fornecedor(chave):
+        return por_fornecedor.get(chave, _uso.agregar_eventos([])["total"])
+
+    gemini = _fornecedor("gemini")
+    apify = _fornecedor("apify")
+    rapidapi = _fornecedor("rapidapi")
+    local = _fornecedor("local")
+    r2_eventos = _fornecedor("cloudflare_r2")
+
+    limite_alerta = _uso._numero(_secret_uso("USO_ALERTA_CUSTO_USD", 0))
+    if limite_alerta > 0 and total["custo_usd"] >= limite_alerta:
+        st.warning(
+            f"Alerta de custo: {_uso.formatar_usd(total['custo_usd'])} no "
+            f"período, acima do limite configurado de "
+            f"{_uso.formatar_usd(limite_alerta)}."
+        )
+    if len(eventos) >= 50000:
+        st.warning(
+            "Foram lidos os 50.000 eventos mais recentes do período; "
+            "refine o filtro para uma conta completa."
+        )
+    if not eventos and erro_eventos is None:
+        st.info(
+            "Ainda não há eventos medidos neste período. A medição começa "
+            "depois do deploy desta versão e da migração no Supabase; o "
+            "histórico anterior de tokens/custo por chamada não existe "
+            "para reconstruir com precisão."
+        )
+
+    cols = st.columns(4)
+    cols[0].metric(
+        "Custo medido/estimado",
+        _uso.formatar_usd(total["custo_usd"]),
+        _uso.formatar_brl(total["custo_usd"], precos),
+    )
+    cols[1].metric("Tokens de IA", _uso.formatar_numero(total["tokens_total"]))
+    cols[2].metric("Eventos medidos", _uso.formatar_numero(total["eventos"]))
+    cols[3].metric(
+        "Erros / bloqueios",
+        f"{_uso.formatar_numero(total['erros'])} / {_uso.formatar_numero(total['bloqueados'])}",
+    )
+
+    cols = st.columns(4)
+    cols[0].metric(
+        "Gemini: chamadas",
+        _uso.formatar_numero(gemini["eventos"]),
+        f"{_uso.formatar_numero(gemini['tokens_entrada'])} entrada · "
+        f"{_uso.formatar_numero(gemini['tokens_saida'])} saída",
+    )
+    cols[1].metric(
+        "Apify: itens / custo",
+        _uso.formatar_numero(apify["quantidade"]),
+        _uso.formatar_usd(apify["custo_usd"]),
+    )
+    cols[2].metric(
+        "RapidAPI: requisições",
+        _uso.formatar_numero(rapidapi["eventos"]),
+        _uso.formatar_usd(rapidapi["custo_usd"]),
+    )
+    cols[3].metric(
+        "OCR/Whisper: itens",
+        _uso.formatar_numero(local["eventos"]),
+        f"{local['duracao_ms'] / 60000:.1f} min de processamento".replace(".", ","),
+    )
+
+    st.caption(
+        f"R2 medido no período: {_uso.formatar_numero(r2_eventos['quantidade'])} "
+        f"objetos enviados, {_uso.formatar_bytes(r2_eventos['bytes'])}. "
+        "O armazenamento atual do bucket aparece na seção Cloudflare R2."
+    )
+
+    # Inventário R2 é sob demanda: listar o bucket também é operação.
+    inventario_r2 = st.session_state.get("_admin_uso_inventario_r2")
+    if st.button("Atualizar inventário atual do R2", key="_admin_uso_r2_atualizar"):
+        with st.spinner("Listando objetos do bucket R2..."):
+            inventario_r2 = _inventario_r2_admin()
+            st.session_state["_admin_uso_inventario_r2"] = inventario_r2
+
+    st.markdown("### Por usuário")
+    linhas_usuarios = []
+    for item in resumo["por_usuario"]:
+        perfil = perfil_por_id.get(item["chave"], {})
+        r2_usuario = {}
+        if inventario_r2 and inventario_r2.get("disponivel"):
+            r2_usuario = (inventario_r2.get("por_usuario") or {}).get(item["chave"], {})
+        linhas_usuarios.append({
+            "E-mail": perfil.get("email") or item["chave"],
+            "Plano": _planos.PLANO_LABELS.get(
+                _planos.normalizar_plano(perfil.get("plano")), "—"
+            ) if perfil else "—",
+            "Custo (US$)": round(item["custo_usd"], 6),
+            "Tokens IA": item["tokens_total"],
+            "Eventos": item["eventos"],
+            "Quantidade": item["quantidade"],
+            "Bytes": item["bytes"],
+            "R2 atual": _uso.formatar_bytes(r2_usuario.get("bytes", 0)) if r2_usuario else "—",
+            "Erros": item["erros"],
+        })
+    if linhas_usuarios:
+        st.dataframe(linhas_usuarios, use_container_width=True, hide_index=True)
+        st.download_button(
+            "Baixar resumo por usuário (CSV)",
+            data=pd.DataFrame(linhas_usuarios).to_csv(index=False).encode("utf-8"),
+            file_name=f"uso-custos-usuarios-{inicio}.csv",
+            mime="text/csv",
+            key="_admin_uso_csv_usuarios",
+        )
+    else:
+        st.caption("Sem eventos por usuário neste filtro.")
+
+    st.markdown("### Por fornecedor e operação")
+    linhas_fornecedores = [{
+        "Fornecedor": _uso.FORNECEDORES.get(item["chave"], item["chave"]),
+        "Custo (US$)": round(item["custo_usd"], 6),
+        "Eventos": item["eventos"],
+        "Quantidade": item["quantidade"],
+        "Tokens": item["tokens_total"],
+        "Bytes": item["bytes"],
+        "Erros": item["erros"],
+    } for item in resumo["por_fornecedor"]]
+    if linhas_fornecedores:
+        st.dataframe(linhas_fornecedores, use_container_width=True, hide_index=True)
+    linhas_operacoes = [{
+        "Operação": item["chave"],
+        "Custo (US$)": round(item["custo_usd"], 6),
+        "Eventos": item["eventos"],
+        "Quantidade": item["quantidade"],
+        "Tokens": item["tokens_total"],
+        "Duração (min)": round(item["duracao_ms"] / 60000, 2),
+        "Erros": item["erros"],
+    } for item in resumo["por_operacao"][:50]]
+    if linhas_operacoes:
+        st.dataframe(linhas_operacoes, use_container_width=True, hide_index=True)
+
+    if resumo["por_dia"]:
+        st.markdown("### Evolução diária")
+        df_dia = pd.DataFrame([{
+            "Dia": item["chave"],
+            "Custo (US$)": item["custo_usd"],
+            "Tokens": item["tokens_total"],
+            "Eventos": item["eventos"],
+        } for item in resumo["por_dia"]]).set_index("Dia")
+        st.line_chart(df_dia[["Custo (US$)", "Eventos"]])
+        st.dataframe(df_dia, use_container_width=True)
+
+    st.markdown("### Cotas e ações já contadas pela plataforma")
+    try:
+        mes_atual = datetime.datetime.now().replace(day=1).date().isoformat()
+        usos_cota = (
+            supabase.table("uso_organizacao")
+            .select("user_id,tipo_acao,mes,quantidade")
+            .eq("mes", mes_atual)
+            .limit(5000)
+            .execute()
+            .data
+            or []
+        )
+        linhas_cota = [{
+            "E-mail": (perfil_por_id.get(str(item.get("user_id")), {}) or {}).get("email")
+                      or str(item.get("user_id") or ""),
+            "Ação": item.get("tipo_acao"),
+            "Mês": item.get("mes"),
+            "Quantidade": item.get("quantidade"),
+        } for item in usos_cota]
+        if linhas_cota:
+            st.dataframe(linhas_cota, use_container_width=True, hide_index=True)
+        else:
+            st.caption("Sem contadores de cota neste mês.")
+    except Exception as exc:
+        st.caption(f"Contadores de cota indisponíveis: {exc}")
+
+    st.markdown("### Supabase")
+    try:
+        dados_supabase = supabase.rpc("admin_resumo_supabase").execute().data
+        if isinstance(dados_supabase, list):
+            dados_supabase = dados_supabase[0] if dados_supabase else {}
+        dados_supabase = dados_supabase or {}
+        cols = st.columns(4)
+        cols[0].metric("Banco de dados", _uso.formatar_bytes(dados_supabase.get("banco_bytes", 0)))
+        cols[1].metric("Usuários Auth", _uso.formatar_numero(dados_supabase.get("usuarios_auth", 0)))
+        cols[2].metric("Atividades", _uso.formatar_numero(dados_supabase.get("atividades", 0)))
+        cols[3].metric(
+            "Mídias registradas",
+            _uso.formatar_numero(dados_supabase.get("midias", 0)),
+            _uso.formatar_bytes(dados_supabase.get("midias_bytes", 0)),
+        )
+        tabelas = dados_supabase.get("tabelas") or []
+        if tabelas:
+            st.dataframe([{
+                "Tabela": tabela.get("tabela"),
+                "Tamanho total": _uso.formatar_bytes(tabela.get("tabela_bytes", 0)),
+                "Dados": _uso.formatar_bytes(tabela.get("dados_bytes", 0)),
+                "Índices": _uso.formatar_bytes(tabela.get("indices_bytes", 0)),
+                "Linhas estimadas": tabela.get("linhas_estimadas"),
+            } for tabela in tabelas], use_container_width=True, hide_index=True)
+        st.caption(
+            "Egress e fatura oficial do Supabase não são expostos pela "
+            "API pública de uso; contagens de API e add-ons aparecem na "
+            "consulta oficial abaixo quando o token de leitura é configurado."
+        )
+    except Exception as exc:
+        st.warning(
+            "Resumo interno do Supabase indisponível. Rode a migração "
+            f"20261217_uso_custos.sql e recarregue. Detalhe: {exc}"
+        )
+
+    st.markdown("### Cloudflare R2")
+    if not inventario_r2:
+        st.caption(
+            "Clique em “Atualizar inventário atual do R2” acima para listar "
+            "objetos e bytes atuais do bucket, no total e por usuário."
+        )
+    elif not inventario_r2.get("disponivel"):
+        st.warning(inventario_r2.get("erro") or "Inventário do R2 indisponível.")
+    else:
+        custo_storage = _uso.custo_r2_armazenamento_usd(inventario_r2["bytes"], precos)
+        cols = st.columns(4)
+        cols[0].metric("Objetos atuais", _uso.formatar_numero(inventario_r2["objetos"]))
+        cols[1].metric("Armazenado atual", _uso.formatar_bytes(inventario_r2["bytes"]))
+        cols[2].metric(
+            "Storage estimado/mês",
+            _uso.formatar_usd(custo_storage),
+            _uso.formatar_brl(custo_storage, precos),
+        )
+        cols[3].metric("Egress", "Grátis no R2")
+        if inventario_r2.get("truncado"):
+            st.warning("Inventário truncado no limite de segurança de objetos.")
+        linhas_r2 = []
+        for dono, dados in sorted(
+            (inventario_r2.get("por_usuario") or {}).items(),
+            key=lambda par: par[1].get("bytes", 0),
+            reverse=True,
+        )[:100]:
+            perfil = perfil_por_id.get(dono, {})
+            linhas_r2.append({
+                "Usuário/prefixo": perfil.get("email") or dono,
+                "Objetos": dados.get("objetos", 0),
+                "Armazenado": _uso.formatar_bytes(dados.get("bytes", 0)),
+                "Bytes": dados.get("bytes", 0),
+            })
+        if linhas_r2:
+            st.dataframe(linhas_r2, use_container_width=True, hide_index=True)
+        st.caption(
+            "Estimativa de storage usa o tamanho atual e a franquia de "
+            "10 GB; a fatura real usa média do pico diário em GB-month "
+            "e operações Classe A/B do período."
+        )
+
+    st.markdown("### Consulta oficial aos fornecedores")
+    st.caption(
+        "Apify usa o token já configurado no app. Supabase e Cloudflare "
+        "precisam de tokens de leitura próprios nos secrets; sem eles, a "
+        "tela mostra exatamente o que falta, sem inventar fatura."
+    )
+    if st.button("Consultar fornecedores agora", key="_admin_uso_consultar_fornecedores"):
+        with st.spinner("Consultando Apify, Supabase e Cloudflare..."):
+            st.session_state["_admin_uso_oficial"] = {
+                "apify": _uso_apify_conta(),
+                "supabase": _uso_supabase_management(),
+                "cloudflare": _uso_cloudflare_r2(
+                    f"{inicio}T00:00:00Z", f"{fim}T00:00:00Z"
+                ),
+            }
+    oficial = st.session_state.get("_admin_uso_oficial") or {}
+    if oficial:
+        apify_oficial = oficial.get("apify") or {}
+        st.markdown("#### Apify — uso mensal da conta")
+        if apify_oficial.get("disponivel"):
+            dados_apify = apify_oficial.get("dados") or {}
+            total_apify = None
+            for chave in (
+                "totalUsageCreditsUsdAfterVolumeDiscount",
+                "totalUsageCreditsUsd",
+                "monthlyUsageCreditsUsd",
+            ):
+                if dados_apify.get(chave) is not None:
+                    total_apify = dados_apify.get(chave)
+                    break
+            if total_apify is not None:
+                st.metric(
+                    "Uso Apify no ciclo atual",
+                    _uso.formatar_usd(total_apify),
+                    _uso.formatar_brl(total_apify, precos),
+                )
+            with st.expander("Detalhes retornados pela Apify"):
+                st.json(dados_apify)
+        else:
+            st.warning(apify_oficial.get("erro") or "Consulta Apify indisponível.")
+            if apify_oficial.get("dados"):
+                with st.expander("Resposta da Apify"):
+                    st.json(apify_oficial["dados"])
+
+        supabase_oficial = oficial.get("supabase") or {}
+        st.markdown("#### Supabase — Management API")
+        if supabase_oficial.get("disponivel"):
+            st.caption(f"Projeto: {supabase_oficial.get('projeto')}")
+            with st.expander("Contagens de API e add-ons retornados"):
+                st.json({
+                    chave: supabase_oficial.get(chave)
+                    for chave in ("api_counts", "api_requests_count", "addons")
+                })
+        else:
+            st.info(supabase_oficial.get("erro") or "Consulta Supabase indisponível.")
+
+        cloudflare_oficial = oficial.get("cloudflare") or {}
+        st.markdown("#### Cloudflare R2 — analytics oficial")
+        if cloudflare_oficial.get("disponivel"):
+            dados_cf = cloudflare_oficial.get("dados") or {}
+            operacoes = dados_cf.get("r2OperationsAdaptiveGroups") or []
+            classe_a = {
+                "ListBuckets", "PutBucket", "ListObjects", "PutObject",
+                "CopyObject", "CompleteMultipartUpload",
+                "CreateMultipartUpload", "UploadPart", "UploadPartCopy",
+            }
+            total_a = 0
+            total_b = 0
+            linhas_ops = []
+            for grupo in operacoes:
+                dimensoes = grupo.get("dimensions") or {}
+                pedidos = int(((grupo.get("sum") or {}).get("requests") or 0))
+                acao = dimensoes.get("actionType") or ""
+                if acao in classe_a:
+                    total_a += pedidos
+                else:
+                    total_b += pedidos
+                linhas_ops.append({
+                    "Operação": acao,
+                    "Status": dimensoes.get("actionStatus"),
+                    "Requisições": pedidos,
+                })
+            banda = dados_cf.get("r2BandwidthUsageAdaptiveGroups") or []
+            bytes_upload = sum(
+                int(((grupo.get("sum") or {}).get("bytesUpload") or 0))
+                for grupo in banda
+            )
+            bytes_download = sum(
+                int(((grupo.get("sum") or {}).get("bytesDownload") or 0))
+                for grupo in banda
+            )
+            custo_ops = _uso.custo_r2_operacoes_usd(total_a, total_b, precos)
+            cols = st.columns(4)
+            cols[0].metric("Operações Classe A", _uso.formatar_numero(total_a))
+            cols[1].metric("Operações Classe B", _uso.formatar_numero(total_b))
+            cols[2].metric("Upload / download", f"{_uso.formatar_bytes(bytes_upload)} / {_uso.formatar_bytes(bytes_download)}")
+            cols[3].metric("Operações estimadas", _uso.formatar_usd(custo_ops))
+            if linhas_ops:
+                st.dataframe(linhas_ops, use_container_width=True, hide_index=True)
+            with st.expander("Detalhes retornados pela Cloudflare"):
+                st.json(dados_cf)
+        else:
+            st.info(cloudflare_oficial.get("erro") or "Consulta Cloudflare indisponível.")
+            if cloudflare_oficial.get("dados"):
+                with st.expander("Resposta da Cloudflare"):
+                    st.json(cloudflare_oficial["dados"])
+
+    with st.expander("Preços usados nas estimativas e secrets opcionais"):
+        st.dataframe([
+            {"Item": chave, "Valor": valor}
+            for chave, valor in precos.items()
+        ], use_container_width=True, hide_index=True)
+        st.markdown(
+            "Secrets opcionais de preço: `USO_GEMINI_ENTRADA_1M_USD`, "
+            "`USO_GEMINI_CACHE_1M_USD`, `USO_GEMINI_SAIDA_1M_USD`, "
+            "`USO_RAPIDAPI_REQUISICAO_USD`, `USO_R2_GB_MES_USD`, "
+            "`USO_R2_CLASSE_A_1M_USD`, `USO_R2_CLASSE_B_1M_USD`, "
+            "`USO_CPU_LOCAL_HORA_USD`, `USO_USD_BRL` e "
+            "`USO_ALERTA_CUSTO_USD`.\n\n"
+            "Secrets opcionais de leitura oficial: "
+            "`SUPABASE_MANAGEMENT_TOKEN` e `CLOUDFLARE_API_TOKEN`. "
+            "Nunca cole esses valores no chat; configure direto nos "
+            "secrets do app."
+        )
+
 
 if st.session_state.pagina == "home":
  
@@ -30570,9 +31485,33 @@ elif st.session_state.pagina == "ads":
             "regiao":               _regiao_por_dominio(copy["caption"]),
         }
 
-    def _apify_run_sync(search_term: str, limit: int = 100, deadline_seconds: int = 180, country: str = "ALL", exact_phrase: bool = False) -> tuple:
+    def _apify_run_sync(search_term: str, limit: int = 100, deadline_seconds: int = 180, country: str = "ALL", exact_phrase: bool = False, user_id: str = None, empresa: str = None) -> tuple:
+        _inicio_uso_apify = time.monotonic()
+        _estado_uso_apify = {"run_id": None, "dataset_id": None, "usage_total_usd": 0, "usage": {}, "stats": {}, "registrado": False}
+        def _registrar_apify_uso(status_uso, itens_uso=0, erro_uso=""):
+            if _estado_uso_apify["registrado"]:
+                return
+            _estado_uso_apify["registrado"] = True
+            registrar_evento_uso(
+                user_id=user_id, fornecedor="apify",
+                servico="meta_ads", operacao="coleta_meta_ads",
+                quantidade=itens_uso, unidade="item",
+                duracao_ms=int((time.monotonic() - _inicio_uso_apify) * 1000),
+                custo_usd=_estado_uso_apify.get("usage_total_usd") or 0,
+                custo_fonte="apify_usage_total_usd", status=status_uso,
+                metadados={
+                    "ator": APIFY_ACTOR_ID, "empresa": str(empresa or "")[:160],
+                    "run_id": _estado_uso_apify.get("run_id"),
+                    "dataset_id": _estado_uso_apify.get("dataset_id"),
+                    "limite_solicitado": limit,
+                    "usage": _estado_uso_apify.get("usage") or {},
+                    "stats": _estado_uso_apify.get("stats") or {},
+                    "erro": str(erro_uso or "")[:240],
+                },
+            )
         api_token = st.secrets.get("APIFY_TOKEN", "")
         if not api_token:
+            _registrar_apify_uso("erro", 0, "APIFY_TOKEN não configurada nos secrets.")
             return [], [], "APIFY_TOKEN não configurada nos secrets."
 
         run_url = (
@@ -30636,12 +31575,16 @@ elif st.session_state.pagina == "ads":
             r_start.raise_for_status()
             run_data = r_start.json()
         except Exception as e:
+            _registrar_apify_uso("erro", 0, f"Erro ao iniciar run Apify: {e}")
             return [], [], f"Erro ao iniciar run Apify: {e}"
 
         run_id     = run_data.get("data", {}).get("id") or run_data.get("id")
         dataset_id = run_data.get("data", {}).get("defaultDatasetId") or run_data.get("defaultDatasetId")
+        _dados_run_uso = run_data.get("data", {}) if isinstance(run_data, dict) else {}
+        _estado_uso_apify.update({"run_id": run_id, "dataset_id": dataset_id, "usage_total_usd": _dados_run_uso.get("usageTotalUsd") or 0, "usage": _dados_run_uso.get("usage") or {}, "stats": _dados_run_uso.get("stats") or {}})
 
         if not run_id:
+            _registrar_apify_uso("erro", 0, f"Apify não retornou run ID. Resposta: {run_data}")
             return [], [], f"Apify não retornou run ID. Resposta: {run_data}"
 
         status_url = f"https://api.apify.com/v2/actor-runs/{run_id}?token={api_token}"
@@ -30652,6 +31595,7 @@ elif st.session_state.pagina == "ads":
                 r_st   = _http_get(status_url, timeout=15)
                 jdata  = r_st.json().get("data", {})
                 status = jdata.get("status", "RUNNING")
+                _estado_uso_apify.update({"usage_total_usd": jdata.get("usageTotalUsd") or _estado_uso_apify.get("usage_total_usd") or 0, "usage": jdata.get("usage") or _estado_uso_apify.get("usage") or {}, "stats": jdata.get("stats") or _estado_uso_apify.get("stats") or {}})
                 if not dataset_id:
                     dataset_id = jdata.get("defaultDatasetId") or dataset_id
             except Exception:
@@ -30661,8 +31605,10 @@ elif st.session_state.pagina == "ads":
             _time.sleep(5)
 
         if status != "SUCCEEDED":
+            _registrar_apify_uso("erro", 0, f"Run Apify terminou com status: {status}")
             return [], [], f"Run Apify terminou com status: {status}"
         if not dataset_id:
+            _registrar_apify_uso("erro", 0, "Apify não retornou dataset ID.")
             return [], [], "Apify não retornou dataset ID."
 
         items_url = (
@@ -30674,18 +31620,21 @@ elif st.session_state.pagina == "ads":
             r_items.raise_for_status()
             raw_items = r_items.json()
         except Exception as e:
+            _registrar_apify_uso("erro", 0, f"Erro ao ler dataset Apify: {e}")
             return [], [], f"Erro ao ler dataset Apify: {e}"
 
         if not isinstance(raw_items, list):
             raw_items = raw_items.get("items", []) if isinstance(raw_items, dict) else []
         if not raw_items:
+            _registrar_apify_uso("sucesso", 0)
             return [], [], None
 
         ads_normalizados = [_normalizar_item_apify(item) for item in raw_items]
+        _registrar_apify_uso("sucesso", len(raw_items))
         return ads_normalizados, raw_items[:100], None
 
-    def buscar_ads_apify(query: str, limit: int = 100) -> tuple:
-        return _apify_run_sync(query.strip(), limit=limit)
+    def buscar_ads_apify(query: str, limit: int = 100, user_id: str = None, empresa: str = None) -> tuple:
+        return _apify_run_sync(query.strip(), limit=limit, user_id=user_id, empresa=empresa)
 
     def _render_loader(placeholder, progresso: list, total: int, atual: int, finalizado: bool = False):
         progresso_pct = int((atual / total) * 100) if total else 100
@@ -30821,7 +31770,7 @@ elif st.session_state.pagina == "ads":
                 if _pula:
                     _status_por_empresa[ck] = {"status": "cache"}
                 else:
-                    ads, raw, erro = buscar_ads_apify(query)
+                    ads, raw, erro = buscar_ads_apify(query, user_id=user_id, empresa=ck)
                     if erro:
                         erros[ck] = erro
                         _status_por_empresa[ck] = {"status": "erro", "msg": erro}
@@ -38195,9 +39144,33 @@ elif st.session_state.pagina == "google_ads":
             "origem_texto":         "html_google" if _texto_estruturado else "",
         }
 
-    def _apify_run_sync(search_term: str, limit: int = 1000, deadline_seconds: int = 600, region: str = "BR", on_chunk=None, chunk_size: int = 50, ids_alvo=None) -> tuple:
+    def _apify_run_sync(search_term: str, limit: int = 1000, deadline_seconds: int = 600, region: str = "BR", on_chunk=None, chunk_size: int = 50, ids_alvo=None, user_id: str = None, empresa: str = None) -> tuple:
+        _inicio_uso_apify = time.monotonic()
+        _estado_uso_apify = {"run_id": None, "dataset_id": None, "usage_total_usd": 0, "usage": {}, "stats": {}, "registrado": False}
+        def _registrar_apify_uso(status_uso, itens_uso=0, erro_uso=""):
+            if _estado_uso_apify["registrado"]:
+                return
+            _estado_uso_apify["registrado"] = True
+            registrar_evento_uso(
+                user_id=user_id, fornecedor="apify",
+                servico="google_ads", operacao="coleta_google_ads",
+                quantidade=itens_uso, unidade="item",
+                duracao_ms=int((time.monotonic() - _inicio_uso_apify) * 1000),
+                custo_usd=_estado_uso_apify.get("usage_total_usd") or 0,
+                custo_fonte="apify_usage_total_usd", status=status_uso,
+                metadados={
+                    "ator": APIFY_ACTOR_ID, "empresa": str(empresa or "")[:160],
+                    "run_id": _estado_uso_apify.get("run_id"),
+                    "dataset_id": _estado_uso_apify.get("dataset_id"),
+                    "limite_solicitado": limit,
+                    "usage": _estado_uso_apify.get("usage") or {},
+                    "stats": _estado_uso_apify.get("stats") or {},
+                    "erro": str(erro_uso or "")[:240],
+                },
+            )
         api_token = st.secrets.get("APIFY_TOKEN", "")
         if not api_token:
+            _registrar_apify_uso("erro", 0, "APIFY_TOKEN não configurada nos secrets.")
             return [], [], "APIFY_TOKEN não configurada nos secrets."
 
         run_url = (
@@ -38225,13 +39198,17 @@ elif st.session_state.pagina == "google_ads":
             run_data = r_start.json()
         except Exception as e:
             print(f"[APIFY-DEBUG] termo={termo!r} ERRO ao iniciar run: {e!r}", flush=True)
+            _registrar_apify_uso("erro", 0, f"Erro ao iniciar run Apify: {e}")
             return [], [], f"Erro ao iniciar run Apify: {e}"
 
         run_id     = run_data.get("data", {}).get("id") or run_data.get("id")
         dataset_id = run_data.get("data", {}).get("defaultDatasetId") or run_data.get("defaultDatasetId")
+        _dados_run_uso = run_data.get("data", {}) if isinstance(run_data, dict) else {}
+        _estado_uso_apify.update({"run_id": run_id, "dataset_id": dataset_id, "usage_total_usd": _dados_run_uso.get("usageTotalUsd") or 0, "usage": _dados_run_uso.get("usage") or {}, "stats": _dados_run_uso.get("stats") or {}})
 
         if not run_id:
             print(f"[APIFY-DEBUG] termo={termo!r} sem run_id na resposta: {run_data}", flush=True)
+            _registrar_apify_uso("erro", 0, f"Apify não retornou run ID. Resposta: {run_data}")
             return [], [], f"Apify não retornou run ID. Resposta: {run_data}"
 
         status_url = f"https://api.apify.com/v2/actor-runs/{run_id}?token={api_token}"
@@ -38242,6 +39219,7 @@ elif st.session_state.pagina == "google_ads":
                 r_st   = _http_get(status_url, timeout=15)
                 jdata  = r_st.json().get("data", {})
                 status = jdata.get("status", "RUNNING")
+                _estado_uso_apify.update({"usage_total_usd": jdata.get("usageTotalUsd") or _estado_uso_apify.get("usage_total_usd") or 0, "usage": jdata.get("usage") or _estado_uso_apify.get("usage") or {}, "stats": jdata.get("stats") or _estado_uso_apify.get("stats") or {}})
                 if not dataset_id:
                     dataset_id = jdata.get("defaultDatasetId") or dataset_id
             except Exception:
@@ -38253,8 +39231,10 @@ elif st.session_state.pagina == "google_ads":
         print(f"[APIFY-DEBUG] termo={termo!r} run_id={run_id} status_final={status} dataset_id={dataset_id}", flush=True)
 
         if status != "SUCCEEDED":
+            _registrar_apify_uso("erro", 0, f"Run Apify terminou com status: {status}")
             return [], [], f"Run Apify terminou com status: {status}"
         if not dataset_id:
+            _registrar_apify_uso("erro", 0, "Apify não retornou dataset ID.")
             return [], [], "Apify não retornou dataset ID."
 
         raw_items = []
@@ -38280,10 +39260,12 @@ elif st.session_state.pagina == "google_ads":
                     break
         except Exception as e:
             print(f"[APIFY-DEBUG] termo={termo!r} ERRO ao ler dataset offset={_offset}: {e!r}", flush=True)
+            _registrar_apify_uso("erro", 0, f"Erro ao ler dataset Apify: {e}")
             return [], [], f"Erro ao ler dataset Apify: {e}"
 
         print(f"[APIFY-DEBUG] termo={termo!r} raw_items retornados={len(raw_items)}", flush=True)
         if not raw_items:
+            _registrar_apify_uso("sucesso", 0)
             return [], [], None
 
         def _id_cr_canonico(valor):
@@ -38314,6 +39296,7 @@ elif st.session_state.pagina == "google_ads":
                 flush=True,
             )
             if not raw_items:
+                _registrar_apify_uso("erro", 0, "resultado filtrado vazio ou erro da coleta")
                 return [], [], (
                     "O anúncio pendente não foi encontrado na resposta atual do Google Ads. "
                     "Nenhum anúncio já salvo foi alterado."
@@ -38332,11 +39315,13 @@ elif st.session_state.pagina == "google_ads":
                     on_chunk(_chunk_normalizado)
                 except Exception as e_chunk:
                     print(f"[APIFY-DEBUG] termo={termo!r} on_chunk falhou: {e_chunk!r}", flush=True)
+        _registrar_apify_uso("sucesso", len(raw_items))
         return gads_normalizados, raw_items, None
 
-    def buscar_gads_apify(query: str, limit: int = 1000, on_chunk=None, ids_alvo=None) -> tuple:
+    def buscar_gads_apify(query: str, limit: int = 1000, on_chunk=None, ids_alvo=None, user_id: str = None, empresa: str = None) -> tuple:
         return _apify_run_sync(
-            query.strip(), limit=limit, on_chunk=on_chunk, ids_alvo=ids_alvo
+            query.strip(), limit=limit, on_chunk=on_chunk, ids_alvo=ids_alvo,
+            user_id=user_id, empresa=empresa,
         )
 
     def _render_loader(placeholder, progresso: list, total: int, atual: int, finalizado: bool = False):
@@ -38604,7 +39589,8 @@ elif st.session_state.pagina == "google_ads":
 
                     _ids_alvo_ck = list((ids_alvo_por_empresa or {}).get(ck) or [])
                     ads, raw, erro = buscar_gads_apify(
-                        query, on_chunk=_on_chunk_ck, ids_alvo=_ids_alvo_ck
+                        query, on_chunk=_on_chunk_ck, ids_alvo=_ids_alvo_ck,
+                        user_id=user_id, empresa=ck,
                     )
                     if erro:
                         erros[ck] = erro
@@ -39417,7 +40403,7 @@ elif st.session_state.pagina == "google_ads":
 
         def _tentar(combo):
             candidato, regiao = combo
-            ads, _, erro = _apify_run_sync(candidato, limit=20, deadline_seconds=90, region=regiao)
+            ads, _, erro = _apify_run_sync(candidato, limit=20, deadline_seconds=90, region=regiao, user_id=(st.session_state.user.id if st.session_state.get("user") else None), empresa=candidato)
             print(
                 f"[GADS-BUSCA-DEBUG] candidato={candidato!r} regiao={regiao or '(todas)'!r} -> "
                 f"erro={erro!r} qtd_ads={len(ads) if ads else 0}",
@@ -47239,7 +48225,7 @@ function setHeight(isOpen) {{
                 _grava_progresso_redes()
 
                 anterior = anteriores_por_handle.get(obter_instagram_handle(e["instagram"]), {})
-                _resultado_item = _coletar_perfil_redes(e, anterior, int(periodo_dias), ate=fim_periodo)
+                _resultado_item = _coletar_perfil_redes(e, anterior, int(periodo_dias), ate=fim_periodo, user_id=user_id)
                 resultados_lista.append(_resultado_item)
                 if _resultado_item.get("erro") or _resultado_item.get("erro_coleta_posts"):
                     _status_por_empresa_redes[_nome_e] = {"status": "erro", "msg": (_resultado_item.get("erro") or _resultado_item["erro_coleta_posts"])}
@@ -52316,6 +53302,10 @@ elif st.session_state.pagina == "admin_planos":
                         st.success("Salvo: " + "; ".join(_salvos_admin) + ".")
                         st.rerun()
 
+
+elif st.session_state.pagina == "admin_uso":
+
+    _render_admin_uso_custos()
 
 elif st.session_state.pagina == "notificacoes":
 

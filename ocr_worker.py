@@ -3017,6 +3017,26 @@ _FILTRO_OCR_URL_GOOGLE_WORKER = (
 )
 
 
+def _registrar_uso_ocr_worker(sb, user_id: str, empresa: str, midia_id: str, status: str, duracao_ms: int = 0):
+    """Evento de uso/custos do OCR externo; nunca quebra o worker."""
+    try:
+        sb.table("uso_eventos").insert({
+            "user_id": user_id,
+            "fornecedor": "local",
+            "servico": "easyocr",
+            "operacao": "ocr_imagem_worker_externo",
+            "quantidade": 1,
+            "unidade": "imagem",
+            "duracao_ms": max(0, int(duracao_ms or 0)),
+            "custo_usd": 0,
+            "custo_fonte": "estimado_cpu_local",
+            "status": status,
+            "metadados": {"empresa": str(empresa or "")[:160], "midia_id": str(midia_id or "")},
+        }).execute()
+    except Exception:
+        pass
+
+
 def _atividade_update_worker(sb, atividade_id: str, status: str, detalhes: dict):
     if not atividade_id:
         return
@@ -3138,6 +3158,7 @@ def _processar_atividade_worker(sb, atividade: dict):
             # encerra a atividade e deixa a mídia pendente para Refazer.
             break
 
+        _inicio_uso_ocr = time.monotonic()
         try:
             print(
                 f"[OCR-WORKER] imagem INICIO id={midia_id} "
@@ -3152,6 +3173,10 @@ def _processar_atividade_worker(sb, atividade: dict):
             )
 
             if estruturado is None:
+                _registrar_uso_ocr_worker(
+                    sb, user_id, empresa, midia_id, "erro",
+                    int((time.monotonic() - _inicio_uso_ocr) * 1000),
+                )
                 erros.append({
                     "id": midia_id,
                     "etapa": str((diag or {}).get("etapa") or "ocr"),
@@ -3175,6 +3200,10 @@ def _processar_atividade_worker(sb, atividade: dict):
             }).eq("id", midia_id).execute()
 
             processadas += 1
+            _registrar_uso_ocr_worker(
+                sb, user_id, empresa, midia_id, "sucesso",
+                int((time.monotonic() - _inicio_uso_ocr) * 1000),
+            )
 
             _atividade_update_worker(
                 sb,
@@ -3206,6 +3235,10 @@ def _processar_atividade_worker(sb, atividade: dict):
             # recarregar ~800 MB de modelo para cada imagem.
 
         except BaseException as exc:
+            _registrar_uso_ocr_worker(
+                sb, user_id, empresa, midia_id, "erro",
+                int((time.monotonic() - _inicio_uso_ocr) * 1000),
+            )
             erros.append({
                 "id": midia_id,
                 "etapa": "worker_externo",

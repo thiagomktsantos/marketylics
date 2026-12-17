@@ -1,0 +1,118 @@
+import os
+import sys
+import unittest
+from datetime import date
+from types import SimpleNamespace
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import uso
+
+
+class TestUsoCustos(unittest.TestCase):
+    def test_custo_gemini_separa_cache(self):
+        custo = uso.custo_gemini_usd(
+            tokens_entrada=1_000_000,
+            tokens_saida=1_000_000,
+            tokens_cache=500_000,
+        )
+        # 500k normais * 0,30 + 500k cache * 0,03 + 1M saída * 2,50.
+        self.assertAlmostEqual(custo, 0.15 + 0.015 + 2.50)
+
+    def test_extrair_tokens_objeto_e_dict(self):
+        resposta = SimpleNamespace(
+            usage_metadata=SimpleNamespace(
+                prompt_token_count=100,
+                candidates_token_count=40,
+                thoughts_token_count=10,
+                cached_content_token_count=25,
+                total_token_count=150,
+            )
+        )
+        self.assertEqual(
+            uso.extrair_tokens_gemini(resposta),
+            {"entrada": 100, "saida": 50, "cache": 25, "pensamento": 10, "total": 150},
+        )
+        self.assertEqual(uso.extrair_tokens_gemini({})["total"], 0)
+
+    def test_montar_evento_normaliza(self):
+        evento = uso.montar_evento(
+            user_id=123,
+            fornecedor="desconhecido",
+            tokens_entrada=10,
+            tokens_saida=5,
+            custo_usd=-1,
+        )
+        self.assertEqual(evento["user_id"], "123")
+        self.assertEqual(evento["fornecedor"], "outro")
+        self.assertEqual(evento["tokens_total"], 15)
+        self.assertEqual(evento["custo_usd"], 0)
+
+    def test_agregar_eventos(self):
+        eventos = [
+            {
+                "user_id": "u1",
+                "fornecedor": "gemini",
+                "servico": "gemini-2.5-flash",
+                "operacao": "Análise",
+                "quantidade": 1,
+                "tokens_entrada": 100,
+                "tokens_saida": 50,
+                "tokens_total": 150,
+                "custo_usd": 0.01,
+                "status": "sucesso",
+                "criado_em": "2026-12-17T10:00:00Z",
+            },
+            {
+                "user_id": "u1",
+                "fornecedor": "apify",
+                "servico": "meta_ads",
+                "operacao": "coleta",
+                "quantidade": 20,
+                "bytes_quantidade": 2048,
+                "custo_usd": 0.20,
+                "status": "erro",
+                "criado_em": "2026-12-17T11:00:00Z",
+            },
+        ]
+        resumo = uso.agregar_eventos(eventos)
+        self.assertEqual(resumo["total"]["eventos"], 2)
+        self.assertEqual(resumo["total"]["tokens_total"], 150)
+        self.assertEqual(resumo["total"]["erros"], 1)
+        self.assertAlmostEqual(resumo["total"]["custo_usd"], 0.21)
+        self.assertEqual(resumo["por_usuario"][0]["chave"], "u1")
+        self.assertEqual(resumo["por_dia"][0]["chave"], "2026-12-17")
+
+    def test_r2_franquias(self):
+        self.assertEqual(uso.custo_r2_armazenamento_usd(5_000_000_000), 0)
+        self.assertAlmostEqual(
+            uso.custo_r2_armazenamento_usd(20_000_000_000), 10 * 0.015
+        )
+        self.assertEqual(uso.custo_r2_operacoes_usd(500_000, 5_000_000), 0)
+        self.assertAlmostEqual(
+            uso.custo_r2_operacoes_usd(2_000_000, 20_000_000),
+            4.50 + 10 * 0.36,
+        )
+
+    def test_periodos(self):
+        self.assertEqual(
+            uso.periodo_datas("mes_atual", date(2026, 12, 17)),
+            ("2026-12-01", "2027-01-01"),
+        )
+        self.assertEqual(
+            uso.periodo_datas("mes_anterior", date(2026, 12, 17)),
+            ("2026-11-01", "2026-12-01"),
+        )
+        self.assertEqual(
+            uso.periodo_datas("7_dias", date(2026, 12, 17)),
+            ("2026-12-11", "2026-12-18"),
+        )
+
+    def test_formatacao(self):
+        self.assertEqual(uso.formatar_bytes(1_500_000), "1,50 MB")
+        self.assertEqual(uso.formatar_numero(1234567), "1.234.567")
+        self.assertIn("US$", uso.formatar_usd(0.0012))
+
+
+if __name__ == "__main__":
+    unittest.main()

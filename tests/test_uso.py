@@ -279,6 +279,18 @@ outra_metrica 9
             [{"erro": "ServiceUnavailable", "quantidade": 1}],
         )
 
+    def test_dados_enviados_como_foto_inicial(self):
+        foto, inicial = uso.snapshot_ou_dados_enviados("gemini", {})
+        self.assertTrue(inicial)
+        self.assertEqual(foto["tokens_entrada"], 199338)
+        self.assertEqual(foto["tokens_saida"], 125353)
+        self.assertEqual(foto["solicitacoes"], 45)
+        salva, inicial_salva = uso.snapshot_ou_dados_enviados(
+            "gemini", {"tokens_entrada": 1}
+        )
+        self.assertFalse(inicial_salva)
+        self.assertEqual(salva["tokens_entrada"], 1)
+
     def test_formatacao(self):
         self.assertEqual(uso.formatar_bytes(1_500_000), "1,50 MB")
         self.assertEqual(uso.formatar_numero(1234567), "1.234.567")

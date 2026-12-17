@@ -334,6 +334,56 @@ def formatar_numero(valor):
 
 # Limites do plano Free do Supabase exibidos no painel do fornecedor.
 # São configuráveis no app porque plano/limite muda sem o código mudar.
+# Dados das telas dos fornecedores enviadas por Thiago em 17/12/2026.
+# Eles são a foto oficial inicial do painel: aparecem nos cards/tabelas
+# mesmo antes de um snapshot ser salvo, e um snapshot salvo depois
+# substitui estes valores. Não entram na medição por evento, para não
+# duplicar chamadas/tokens que a plataforma passar a medir.
+DADOS_ENVIADOS_20261217 = {
+    "gemini": {
+        "tokens_entrada": 199338,
+        "tokens_saida": 125353,
+        "solicitacoes": 45,
+        "periodo": "90 dias até 17/12/2026",
+        "nivel": "gratuito",
+    },
+    "apify": {
+        "preco_1000_anuncios_usd": 0.75,
+        "usage_usd": 0.0,
+        "limite_credito_usd": 5.0,
+        "periodo": "foto de 17/12/2026",
+    },
+    "rapidapi": {
+        "chamadas": 95,
+        "taxa_erro_pct": 37.0,
+        "latencia_media_ms": 7920.63,
+        "periodo": "últimos 7 dias até 17/12/2026",
+    },
+    "supabase": {
+        "egress_gb": 0.71,
+        "banco_mb": 80.0,
+        "usuarios_ativos_mes": 1,
+        "file_storage_gb": 0.0,
+        "log_ingestion_gb": 0.08,
+        "log_query_gb": 3.53,
+        "ciclo": "dez/2026",
+    },
+    "cloudflare_r2": {
+        "bucket_gb": 1.01,
+        "classe_a": 959,
+        "classe_b": 39210,
+        "periodo": "1 a 17 dez/2026",
+    },
+}
+
+
+def snapshot_ou_dados_enviados(fornecedor, snapshot):
+    """Snapshot salvo, ou os dados enviados em 17/12/2026 como foto inicial."""
+    if snapshot:
+        return dict(snapshot), False
+    return dict(DADOS_ENVIADOS_20261217.get(fornecedor) or {}), True
+
+
 LIMITES_SUPABASE_FREE = {
     "egress_gb": 5.0,
     "banco_mb": 500.0,

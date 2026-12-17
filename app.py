@@ -24012,6 +24012,17 @@ div[data-testid="stTabs"] button[data-baseweb="tab"] {
 div[data-testid="stTabs"] button[aria-selected="true"] {
     color: #0780c0 !important;
 }
+/* Abas de Uso e custos mais juntas: o padrão global usa 32px laterais
+   por aba e estoura a largura com 8 abas. */
+.st-key-admin_uso_abas div[data-testid="stTabs"] > div:first-child {
+    justify-content: flex-start !important; gap: 2px !important;
+}
+.st-key-admin_uso_abas div[data-testid="stTabs"] div[data-testid="stTab"][role="tab"] {
+    padding: 10px 14px !important;
+}
+.st-key-admin_uso_abas div[data-testid="stTabs"] div[data-testid="stTab"][role="tab"] p {
+    font-size: 13px !important; white-space: nowrap !important;
+}
 div[data-testid="stMetric"] {
     background: #ffffff; border: 1px solid #e5e7eb; border-radius: 14px;
     padding: 14px 16px; box-shadow: 0 1px 4px rgba(0,0,0,0.06);
@@ -24168,7 +24179,8 @@ div[data-testid="stMetric"] {
             "para reconstruir com precisão."
         )
 
-    (aba_visao, aba_mensal, aba_gemini, aba_apify, aba_rapidapi, aba_supabase, aba_r2, aba_oficial) = st.tabs(['Visão geral', 'Mensal e viabilidade', 'Gemini', 'Apify', 'RapidAPI', 'Supabase', 'Cloudflare R2', 'Consulta oficial'])
+    with st.container(key="admin_uso_abas"):
+        (aba_visao, aba_mensal, aba_gemini, aba_apify, aba_rapidapi, aba_supabase, aba_r2, aba_oficial) = st.tabs(['Visão geral', 'Mensal e viabilidade', 'Gemini', 'Apify', 'RapidAPI', 'Supabase', 'Cloudflare R2', 'Consulta oficial'])
     with aba_visao:
         st.markdown("### Dados que você enviou em 17/12/2026")
         st.caption(

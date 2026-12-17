@@ -7,7 +7,12 @@ Página: **Administração → Uso e custos**.
 Depois do deploy e da migração, cada operação relevante grava um evento em
 `public.uso_eventos`:
 
-- Gemini: chamadas, tokens de entrada/cache/saída/pensamento/total, duração,
+- Gemini: seção dedicada tipo console Uso da API Gemini, com janela
+  de 7/30/90 dias ou mês atual, tokens de entrada/saída/cache,
+  solicitações, taxa de sucesso, erros por tipo, gráficos diários,
+  uso por modelo, custo por operação/análise e foto oficial do
+  console para o histórico anterior à medição; chamadas, tokens de
+  entrada/cache/saída/pensamento/total, duração,
   sucesso/erro/bloqueio e custo estimado pelos tokens.
 - Apify: ator, run/dataset, itens retornados, duração, status e
   `usageTotalUsd` retornado pela própria Apify. A seção dedicada

@@ -711,6 +711,134 @@ def resumo_r2_uploads(eventos):
     }
 
 
+def resumo_gemini(eventos, *, fuso_horas=-3):
+    """Resumo tipo console Gemini a partir das chamadas medidas.
+
+    Solicitações contam tentativas reais (sucesso + erro); bloqueios
+    por cota/cooldown ficam separados e snapshots oficiais não entram
+    na conta medida.
+    """
+    from datetime import timedelta
+
+    medidos = [
+        evento for evento in eventos or []
+        if isinstance(evento, dict)
+        and str(evento.get("fornecedor") or "") == "gemini"
+        and str(evento.get("operacao") or "") != "snapshot_oficial"
+    ]
+
+    def novo():
+        return {
+            "solicitacoes": 0, "sucessos": 0, "erros": 0,
+            "bloqueados": 0, "tokens_entrada": 0, "tokens_saida": 0,
+            "tokens_cache": 0, "tokens_total": 0, "custo_usd": 0.0,
+            "duracoes_ms": [],
+        }
+
+    def acumular(destino, evento):
+        status = str(evento.get("status") or "sucesso").lower()
+        if status == "bloqueado":
+            destino["bloqueados"] += 1
+            return
+        destino["solicitacoes"] += 1
+        if status in ("erro", "error", "falha", "failed"):
+            destino["erros"] += 1
+        else:
+            destino["sucessos"] += 1
+        destino["tokens_entrada"] += _inteiro(evento.get("tokens_entrada"))
+        destino["tokens_saida"] += _inteiro(evento.get("tokens_saida"))
+        destino["tokens_cache"] += _inteiro(evento.get("tokens_cache"))
+        destino["tokens_total"] += _inteiro(evento.get("tokens_total"))
+        destino["custo_usd"] += _numero(evento.get("custo_usd"))
+        destino["duracoes_ms"].append(_numero(evento.get("duracao_ms")))
+
+    def finalizar(item):
+        duracoes = item.pop("duracoes_ms")
+        solicitacoes = item["solicitacoes"]
+        return {
+            **item,
+            "taxa_sucesso_pct": (
+                item["sucessos"] / solicitacoes * 100
+            ) if solicitacoes else 100.0,
+            "taxa_erro_pct": (
+                item["erros"] / solicitacoes * 100
+            ) if solicitacoes else 0.0,
+            "duracao_media_s": (
+                sum(duracoes) / len(duracoes) / 1000
+            ) if duracoes else 0.0,
+            "tokens_por_solicitacao": (
+                (item["tokens_entrada"] + item["tokens_saida"])
+                / solicitacoes
+            ) if solicitacoes else 0.0,
+            "custo_medio_solicitacao_usd": (
+                item["custo_usd"] / solicitacoes
+            ) if solicitacoes else 0.0,
+        }
+
+    total = novo()
+    por_modelo = defaultdict(novo)
+    por_dia = defaultdict(novo)
+    por_dia_modelo = defaultdict(novo)
+    por_operacao = defaultdict(novo)
+    erros_por_tipo = defaultdict(int)
+    for evento in medidos:
+        modelo = str(evento.get("servico") or "gemini")
+        operacao = str(evento.get("operacao") or "analise_ia")
+        criado = str(evento.get("criado_em") or "")
+        dia = criado[:10] or "sem-data"
+        try:
+            instante = datetime.fromisoformat(criado.replace("Z", "+00:00"))
+            if instante.tzinfo is None:
+                instante = instante.replace(tzinfo=timezone.utc)
+            dia = (instante + timedelta(hours=fuso_horas)).date().isoformat()
+        except ValueError:
+            pass
+        for destino in (
+            total,
+            por_modelo[modelo],
+            por_dia[dia],
+            por_dia_modelo[(dia, modelo)],
+            por_operacao[operacao],
+        ):
+            acumular(destino, evento)
+        if str(evento.get("status") or "").lower() in (
+            "erro", "error", "falha", "failed"
+        ):
+            metadados = evento.get("metadados") or {}
+            erros_por_tipo[str(metadados.get("erro_tipo") or "erro")] += 1
+    return {
+        "total": finalizar(total),
+        "por_modelo": [
+            {"modelo": modelo, **finalizar(item)}
+            for modelo, item in sorted(por_modelo.items())
+        ],
+        "por_dia": [
+            {"dia": dia, **finalizar(item)}
+            for dia, item in sorted(por_dia.items())
+        ],
+        "por_dia_modelo": [
+            {"dia": dia, "modelo": modelo, **finalizar(item)}
+            for (dia, modelo), item in sorted(por_dia_modelo.items())
+        ],
+        "por_operacao": [
+            {"operacao": operacao, **finalizar(item)}
+            for operacao, item in sorted(
+                por_operacao.items(),
+                key=lambda par: par[1]["custo_usd"],
+                reverse=True,
+            )
+        ],
+        "erros_por_tipo": [
+            {"erro": erro, "quantidade": quantidade}
+            for erro, quantidade in sorted(
+                erros_por_tipo.items(),
+                key=lambda par: par[1],
+                reverse=True,
+            )
+        ],
+    }
+
+
 MESES_PT = (
     "jan", "fev", "mar", "abr", "mai", "jun",
     "jul", "ago", "set", "out", "nov", "dez",

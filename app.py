@@ -24486,6 +24486,297 @@ def _render_admin_uso_custos():
     st.markdown(f"#### Viabilidade por plano em {_uso.rotulo_mes(mes_referencia)}")
     st.dataframe(linhas_planos_mes, use_container_width=True, hide_index=True)
 
+    st.markdown("### Gemini / IA")
+    st.caption(
+        "Mesma leitura da tela Uso da API Gemini, dentro do Marketylics: "
+        "tokens de entrada e saída, solicitações, taxa de sucesso, "
+        "erros e uso por modelo, em horário local (UTC-3). O custo é "
+        "estimado pelos preços configurados; no nível gratuito, a "
+        "cobrança real pode ser zero. O histórico medido começa na "
+        "ativação desta medição."
+    )
+    janelas_gemini = {
+        "7_dias": "Últimos 7 dias",
+        "30_dias": "Últimos 30 dias",
+        "90_dias": "Últimos 90 dias",
+        "mes_atual": "Mês atual",
+    }
+    janela_gemini = st.selectbox(
+        "Intervalo de tempo Gemini",
+        options=list(janelas_gemini),
+        index=2,
+        format_func=lambda chave: janelas_gemini[chave],
+        key="_admin_gemini_janela",
+    )
+    hoje_local_gemini = (
+        datetime.datetime.now(datetime.timezone.utc)
+        - datetime.timedelta(hours=3)
+    ).date()
+    if janela_gemini == "mes_atual":
+        inicio_gemini_local = hoje_local_gemini.replace(day=1)
+        fim_gemini_local = hoje_local_gemini + datetime.timedelta(days=1)
+    else:
+        dias_gemini = int(janela_gemini.split("_")[0])
+        inicio_gemini_local = hoje_local_gemini - datetime.timedelta(days=dias_gemini - 1)
+        fim_gemini_local = hoje_local_gemini + datetime.timedelta(days=1)
+    eventos_gemini = []
+    erro_gemini = None
+    try:
+        eventos_gemini_brutos = _eventos_uso_admin_cache(
+            (inicio_gemini_local - datetime.timedelta(days=1)).isoformat(),
+            (fim_gemini_local + datetime.timedelta(days=1)).isoformat(),
+            "gemini",
+            usuario_filtro,
+        )
+        for evento in eventos_gemini_brutos:
+            try:
+                instante = datetime.datetime.fromisoformat(
+                    str(evento.get("criado_em") or "").replace("Z", "+00:00")
+                )
+                if instante.tzinfo is None:
+                    instante = instante.replace(tzinfo=datetime.timezone.utc)
+                dia_local = (instante - datetime.timedelta(hours=3)).date()
+            except ValueError:
+                continue
+            if inicio_gemini_local <= dia_local < fim_gemini_local:
+                eventos_gemini.append(evento)
+    except Exception as exc:
+        erro_gemini = exc
+    if erro_gemini is not None:
+        st.caption(f"Gemini indisponível nesta janela: {erro_gemini}")
+    resumo_gemini = _uso.resumo_gemini(eventos_gemini)
+    total_gemini = resumo_gemini["total"]
+    cols = st.columns(4)
+    cols[0].metric(
+        "Total de tokens de entrada",
+        _uso.formatar_numero(total_gemini["tokens_entrada"]),
+        janelas_gemini[janela_gemini],
+    )
+    cols[1].metric(
+        "Total de tokens de saída",
+        _uso.formatar_numero(total_gemini["tokens_saida"]),
+        f"{_uso.formatar_numero(total_gemini['tokens_cache'])} em cache",
+    )
+    cols[2].metric(
+        "Total de solicitações",
+        _uso.formatar_numero(total_gemini["solicitacoes"]),
+        f"{total_gemini['taxa_sucesso_pct']:.0f}% de sucesso · "
+        f"{_uso.formatar_numero(total_gemini['erros'])} erros".replace(".", ","),
+    )
+    cols[3].metric(
+        "Custo estimado",
+        _uso.formatar_usd(total_gemini["custo_usd"]),
+        _uso.formatar_brl(total_gemini["custo_usd"], precos),
+    )
+    if total_gemini["bloqueados"]:
+        st.caption(
+            f"{_uso.formatar_numero(total_gemini['bloqueados'])} chamadas "
+            "bloqueadas por cota/cooldown nesta janela (não contam como "
+            "solicitação nem gastam tokens)."
+        )
+    if not eventos_gemini:
+        st.info(
+            "Ainda não há chamadas Gemini medidas nesta janela. Depois "
+            "de uma análise de IA, clique em Atualizar acompanhamento "
+            "mensal ou recarregue a página."
+        )
+    else:
+        dias_grafico_gemini = []
+        cursor_dia_gemini = inicio_gemini_local
+        while cursor_dia_gemini < fim_gemini_local:
+            dias_grafico_gemini.append(cursor_dia_gemini.isoformat())
+            cursor_dia_gemini += datetime.timedelta(days=1)
+        por_dia_gemini = {
+            item["dia"]: item for item in resumo_gemini["por_dia"]
+        }
+        df_solicitacoes_gemini = pd.DataFrame([
+            {
+                "Dia": dia,
+                "Solicitações": por_dia_gemini.get(dia, {}).get("solicitacoes", 0),
+                "Erros": por_dia_gemini.get(dia, {}).get("erros", 0),
+            }
+            for dia in dias_grafico_gemini
+        ]).set_index("Dia")
+        st.markdown("#### Visão geral")
+        st.bar_chart(df_solicitacoes_gemini)
+        modelos_gemini = [item["modelo"] for item in resumo_gemini["por_modelo"]]
+        tokens_dia_modelo = {
+            (item["dia"], item["modelo"]): item
+            for item in resumo_gemini["por_dia_modelo"]
+        }
+        st.markdown("#### Uso por modelo")
+        col_tokens_entrada, col_tokens_saida = st.columns(2)
+        with col_tokens_entrada:
+            st.caption("Tokens de entrada por modelo")
+            st.line_chart(pd.DataFrame([
+                {
+                    "Dia": dia,
+                    **{
+                        modelo: tokens_dia_modelo.get(
+                            (dia, modelo), {}
+                        ).get("tokens_entrada", 0)
+                        for modelo in modelos_gemini
+                    },
+                }
+                for dia in dias_grafico_gemini
+            ]).set_index("Dia"))
+        with col_tokens_saida:
+            st.caption("Tokens de saída por modelo")
+            st.line_chart(pd.DataFrame([
+                {
+                    "Dia": dia,
+                    **{
+                        modelo: tokens_dia_modelo.get(
+                            (dia, modelo), {}
+                        ).get("tokens_saida", 0)
+                        for modelo in modelos_gemini
+                    },
+                }
+                for dia in dias_grafico_gemini
+            ]).set_index("Dia"))
+        st.dataframe([
+            {
+                "Modelo": item["modelo"],
+                "Solicitações": item["solicitacoes"],
+                "Sucesso (%)": round(item["taxa_sucesso_pct"], 1),
+                "Erros": item["erros"],
+                "Tokens entrada": item["tokens_entrada"],
+                "Tokens saída": item["tokens_saida"],
+                "Tokens cache": item["tokens_cache"],
+                "Tokens/solicitação": round(item["tokens_por_solicitacao"]),
+                "Custo (US$)": round(item["custo_usd"], 6),
+                "Custo/solicitação (US$)": round(
+                    item["custo_medio_solicitacao_usd"], 6
+                ),
+                "Duração média (s)": round(item["duracao_media_s"], 1),
+            }
+            for item in resumo_gemini["por_modelo"]
+        ], use_container_width=True, hide_index=True)
+        if resumo_gemini["erros_por_tipo"]:
+            st.markdown("#### Erros da API")
+            st.dataframe([
+                {
+                    "Erro": item["erro"],
+                    "Quantidade": item["quantidade"],
+                }
+                for item in resumo_gemini["erros_por_tipo"]
+            ], use_container_width=True, hide_index=True)
+        st.markdown("#### Custo por operação/análise")
+        st.dataframe([
+            {
+                "Operação/análise": item["operacao"],
+                "Solicitações": item["solicitacoes"],
+                "Erros": item["erros"],
+                "Tokens entrada": item["tokens_entrada"],
+                "Tokens saída": item["tokens_saida"],
+                "Custo (US$)": round(item["custo_usd"], 6),
+            }
+            for item in resumo_gemini["por_operacao"][:50]
+        ], use_container_width=True, hide_index=True)
+
+    snapshot_gemini = {}
+    snapshot_gemini_quando = ""
+    try:
+        linhas_snapshot_gemini = (
+            supabase.table("uso_eventos")
+            .select("metadados,criado_em")
+            .eq("fornecedor", "gemini")
+            .eq("operacao", "snapshot_oficial")
+            .order("criado_em", desc=True)
+            .limit(1)
+            .execute()
+            .data
+            or []
+        )
+        if linhas_snapshot_gemini:
+            snapshot_gemini = linhas_snapshot_gemini[0].get("metadados") or {}
+            snapshot_gemini_quando = str(
+                linhas_snapshot_gemini[0].get("criado_em") or ""
+            )[:16].replace("T", " ")
+    except Exception:
+        snapshot_gemini = {}
+    if snapshot_gemini:
+        custo_snapshot_gemini = _uso.custo_gemini_usd(
+            snapshot_gemini.get("tokens_entrada", 0),
+            snapshot_gemini.get("tokens_saida", 0),
+            0,
+            precos,
+        )
+        st.caption(
+            "Última foto oficial registrada do console Gemini: "
+            f"{_uso.formatar_numero(snapshot_gemini.get('tokens_entrada', 0))} "
+            "tokens de entrada · "
+            f"{_uso.formatar_numero(snapshot_gemini.get('tokens_saida', 0))} "
+            "de saída · "
+            f"{_uso.formatar_numero(snapshot_gemini.get('solicitacoes', 0))} "
+            "solicitações"
+            + (
+                f" · {snapshot_gemini.get('periodo')}"
+                if snapshot_gemini.get("periodo") else ""
+            )
+            + f" · custo estimado se fosse pago: "
+            f"{_uso.formatar_usd(custo_snapshot_gemini)} · registrada em "
+            f"{snapshot_gemini_quando} UTC."
+        )
+    with st.expander("Registrar foto oficial do console Gemini"):
+        st.caption(
+            "Use para guardar o histórico anterior à medição ou conferir "
+            "o painel contra o console. A foto não entra na conta de "
+            "solicitações medidas, para não duplicar."
+        )
+        col_gem_1, col_gem_2, col_gem_3 = st.columns(3)
+        with col_gem_1:
+            snap_gem_entrada = st.number_input(
+                "Tokens de entrada", min_value=0, step=1,
+                value=int(snapshot_gemini.get("tokens_entrada") or 0),
+                key="_admin_gemini_snap_entrada",
+            )
+        with col_gem_2:
+            snap_gem_saida = st.number_input(
+                "Tokens de saída", min_value=0, step=1,
+                value=int(snapshot_gemini.get("tokens_saida") or 0),
+                key="_admin_gemini_snap_saida",
+            )
+        with col_gem_3:
+            snap_gem_solicitacoes = st.number_input(
+                "Solicitações", min_value=0, step=1,
+                value=int(snapshot_gemini.get("solicitacoes") or 0),
+                key="_admin_gemini_snap_solicitacoes",
+            )
+        snap_gem_periodo = st.text_input(
+            "Período da foto",
+            value=str(snapshot_gemini.get("periodo") or ""),
+            placeholder="ex.: 90 dias até 17/12/2026",
+            key="_admin_gemini_snap_periodo",
+        )
+        if st.button(
+            "Salvar foto oficial do Gemini",
+            key="_admin_gemini_snap_salvar",
+        ):
+            salvo_gemini = registrar_evento_uso(
+                fornecedor="gemini",
+                servico="gemini",
+                operacao="snapshot_oficial",
+                quantidade=1,
+                unidade="snapshot",
+                custo_usd=0,
+                custo_fonte="snapshot_oficial_manual",
+                status="sucesso",
+                metadados={
+                    "tokens_entrada": int(snap_gem_entrada),
+                    "tokens_saida": int(snap_gem_saida),
+                    "solicitacoes": int(snap_gem_solicitacoes),
+                    "periodo": str(snap_gem_periodo or "")[:80],
+                    "nivel": "gratuito",
+                },
+            )
+            if salvo_gemini:
+                _eventos_uso_admin_cache.clear()
+                st.success("Foto oficial do Gemini salva.")
+                st.rerun()
+            else:
+                st.error("Não consegui salvar a foto oficial do Gemini.")
+
     st.markdown("### Apify / anúncios")
     st.caption(
         "Mesma leitura do console da Apify, dentro do Marketylics: runs "

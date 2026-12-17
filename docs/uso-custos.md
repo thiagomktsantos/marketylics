@@ -19,6 +19,17 @@ Depois do deploy e da migração, cada operação relevante grava um evento em
   opcional por hora de CPU.
 - Supabase: tamanho do banco, tabelas/índices/linhas estimadas, usuários
   Auth, atividades e mídias registradas, via função administrativa.
+  A seção também mostra as cotas do plano (padrão Free: egress 5 GB,
+  banco 500 MB, 50 mil usuários ativos/mês, file storage 1 GB, log
+  ingestion 1 GB e log query 100 GB) com percentual e status. O tamanho
+  do banco é automático; egress, usuários ativos, file storage e logs
+  não são expostos pela API pública, então o painel aceita registrar um
+  snapshot oficial com data (valores copiados da tela Usage do Supabase)
+  e passa a exibir a última foto salva. Limites podem ser ajustados pelos
+  secrets `SUPABASE_LIMITE_EGRESS_GB`, `SUPABASE_LIMITE_BANCO_MB`,
+  `SUPABASE_LIMITE_USUARIOS_ATIVOS_MES`,
+  `SUPABASE_LIMITE_FILE_STORAGE_GB`,
+  `SUPABASE_LIMITE_LOG_INGESTION_GB` e `SUPABASE_LIMITE_LOG_QUERY_GB`.
 - Cotas existentes: contadores mensais de `uso_organizacao`.
 - Acompanhamento mensal de viabilidade: últimos 12 meses com custo,
   variação, usuários ativos e custo/usuário ativo; projeção linear do
@@ -49,8 +60,9 @@ mesma versão do `ocr_worker.py` no próximo deploy/restart dele.
 
 - Apify: usa o `APIFY_TOKEN` já existente no app.
 - Supabase: `SUPABASE_MANAGEMENT_TOKEN`, somente leitura, com permissões de
-  Usage analytics e Add-ons. A API pública expõe contagens de API e
-  add-ons/compute; egress e fatura oficial não são expostos por ela.
+  Usage analytics, Logs e Add-ons. A API pública expõe contagens de API,
+  métricas cumulativas do host e add-ons/compute; egress do ciclo e
+  fatura oficial não são expostos por ela.
 - Cloudflare: `CLOUDFLARE_API_TOKEN` com **Account Analytics Read**, para
   operações, storage e banda oficiais do R2.
 

@@ -332,6 +332,67 @@ def formatar_numero(valor):
     return f"{_numero(valor):,.0f}".replace(",", ".")
 
 
+# Limites do plano Free do Supabase exibidos no painel do fornecedor.
+# São configuráveis no app porque plano/limite muda sem o código mudar.
+LIMITES_SUPABASE_FREE = {
+    "egress_gb": 5.0,
+    "banco_mb": 500.0,
+    "usuarios_ativos_mes": 50000.0,
+    "file_storage_gb": 1.0,
+    "log_ingestion_gb": 1.0,
+    "log_query_gb": 100.0,
+}
+
+
+def percentual_uso(valor, limite):
+    limite_numero = _numero(limite)
+    if limite_numero <= 0:
+        return None
+    return max(0.0, _numero(valor)) / limite_numero * 100
+
+
+def status_quota(percentual):
+    if percentual is None:
+        return "sem limite"
+    if percentual >= 90:
+        return "crítico"
+    if percentual >= 70:
+        return "atenção"
+    return "ok"
+
+
+def extrair_metricas_prometheus(texto, nomes):
+    """Soma séries Prometheus selecionadas, ignorando loopback.
+
+    Usado para os contadores de rede/banco do endpoint de métricas do
+    Supabase. Contador de rede é cumulativo do host, não é o egress
+    oficial do ciclo de faturamento.
+    """
+    desejadas = set(nomes or [])
+    totais = {nome: 0.0 for nome in desejadas}
+    encontrados = set()
+    for linha in str(texto or "").splitlines():
+        linha = linha.strip()
+        if not linha or linha.startswith("#"):
+            continue
+        partes = linha.split()
+        if len(partes) < 2:
+            continue
+        serie, valor_texto = partes[0], partes[1]
+        nome = serie.split("{", 1)[0]
+        if nome not in desejadas or 'device="lo"' in serie:
+            continue
+        try:
+            valor = float(valor_texto)
+        except ValueError:
+            continue
+        if not math.isfinite(valor):
+            continue
+        totais[nome] += valor
+        encontrados.add(nome)
+    return {nome: totais[nome] for nome in encontrados}
+
+
 MESES_PT = (
     "jan", "fev", "mar", "abr", "mai", "jun",
     "jul", "ago", "set", "out", "nov", "dez",

@@ -24195,6 +24195,14 @@ div[data-testid="stMetric"] {
             {"Fornecedor": "Supabase", "Dados enviados": "Egress 0,71/5 GB · banco 80/500 MB · MAU 1/50.000 · logs 0,08/1 GB e 3,53/100 GB"},
             {"Fornecedor": "Cloudflare R2", "Dados enviados": "Bucket 1,01 GB · Classe A 959 · Classe B 39.210 de 1 a 17 dez"},
         ], use_container_width=True, hide_index=True)
+        st.markdown("### De onde vem cada dado real")
+        st.dataframe([
+            {"Fornecedor": "Gemini", "Dado real": "Tokens/solicitações medidos pela plataforma a cada chamada", "Histórico anterior": "Foto que você enviou (a API não expõe uso agregado pela chave)"},
+            {"Fornecedor": "Apify", "Dado real": "Usage oficial da conta consultado automaticamente + custo real de cada run", "Histórico anterior": "Foto que você enviou"},
+            {"Fornecedor": "RapidAPI", "Dado real": "Chamadas, erros e latência medidos pela plataforma a cada tentativa", "Histórico anterior": "Foto que você enviou (analytics oficial é do console/Enterprise)"},
+            {"Fornecedor": "Supabase", "Dado real": "Banco, usuários, atividades e mídias lidos do próprio banco", "Histórico anterior": "Foto que você enviou; egress oficial exige token de leitura opcional"},
+            {"Fornecedor": "Cloudflare R2", "Dado real": "Inventário atual do bucket e uploads medidos", "Histórico anterior": "Foto que você enviou; operações oficiais exigem token de leitura opcional"},
+        ], use_container_width=True, hide_index=True)
         cols = st.columns(4)
         cols[0].metric(
             "Custo medido/estimado",
@@ -24553,6 +24561,122 @@ div[data-testid="stMetric"] {
             })
         st.markdown(f"#### Viabilidade por plano em {_uso.rotulo_mes(mes_referencia)}")
         st.dataframe(linhas_planos_mes, use_container_width=True, hide_index=True)
+
+        st.markdown("#### Visão mercadológica: qual plano cada usuário realmente usa")
+        st.caption(
+            "Cruza o uso real do mês (cotas consumidas + custo medido por "
+            "usuário) com as cotas de cada plano. O plano ideal é o menor "
+            "plano que comporta o uso; informe os preços que você pretende "
+            "cobrar para ver margem e receita potencial. Dezembro/2026 é "
+            "mês parcial de medição, então trate como direção, não como "
+            "precificação final."
+        )
+        cols_precos = st.columns(4)
+        precos_planos_brl = {}
+        for indice_preco, plano_preco in enumerate(_planos.PLANOS):
+            with cols_precos[indice_preco]:
+                precos_planos_brl[plano_preco] = st.number_input(
+                    f"Preço {_planos.PLANO_LABELS[plano_preco]} (R$/mês)",
+                    min_value=0.0, step=10.0, value=0.0,
+                    key=f"_admin_mercado_preco_{plano_preco}",
+                )
+        usuarios_mercado = []
+        for perfil in perfis_referencia:
+            uid_mercado = str(perfil.get("user_id") or "")
+            usados_mercado = cota_por_usuario.get(uid_mercado, {})
+            usuarios_mercado.append({
+                "email": perfil.get("email") or uid_mercado,
+                "plano_atual": _planos.normalizar_plano(perfil.get("plano")),
+                "coleta_ads": usados_mercado.get("coleta_ads", 0),
+                "coleta_redes": usados_mercado.get("coleta_redes", 0),
+                "analise_ia": usados_mercado.get("analise_ia", 0),
+                "custo_usd": _uso._numero(
+                    (custo_usuario_mes.get(uid_mercado) or {}).get("custo_usd")
+                ),
+            })
+        cotas_por_plano_mercado = {
+            plano: {
+                acao: _planos.COTA_MENSAL.get(acao, {}).get(plano)
+                for acao in rotulos_acoes_cota
+            }
+            for plano in _planos.PLANOS
+        }
+        visao_mercado = _uso.visao_mercadologica_planos(
+            usuarios_mercado, cotas_por_plano_mercado,
+            precos_planos_brl, precos["usd_brl"],
+        )
+        cols = st.columns(4)
+        cols[0].metric(
+            "Custo médio/usuário",
+            _uso.formatar_usd(visao_mercado["custo_medio_usuario_usd"]),
+            _uso.formatar_brl(visao_mercado["custo_medio_usuario_usd"], precos),
+        )
+        cols[1].metric(
+            "Custo p80/usuário",
+            _uso.formatar_usd(visao_mercado["custo_p80_usuario_usd"]),
+            "80% dos usuários custam até isso",
+        )
+        cols[2].metric(
+            "Maior custo de um usuário",
+            _uso.formatar_usd(visao_mercado["maior_custo_usuario_usd"]),
+            "teto real observado no mês",
+        )
+        cols[3].metric(
+            "Upgrade / cabe menor",
+            f"{visao_mercado['precisam_upgrade']} / {visao_mercado['cabem_menor']}",
+            "usuários fora do plano ideal",
+        )
+        st.dataframe([
+            {
+                "Plano ideal": _planos.PLANO_LABELS.get(linha["plano"], linha["plano"]),
+                "Usuários": linha["usuarios_ideais"],
+                "Participação (%)": round(linha["participacao_pct"], 1),
+                "Custo médio (US$)": round(linha["custo_medio_usd"], 6),
+                "Custo p80 (US$)": round(linha["custo_p80_usd"], 6),
+                "Maior custo (US$)": round(linha["maior_custo_usd"], 6),
+                "Preço informado (R$)": linha["preco_brl"] or None,
+                "Margem média (R$)": (
+                    round(linha["margem_media_brl"], 2)
+                    if linha["margem_media_brl"] is not None else None
+                ),
+                "Receita potencial (R$)": round(linha["receita_potencial_brl"], 2),
+            }
+            for linha in visao_mercado["planos"]
+        ], use_container_width=True, hide_index=True)
+        st.dataframe([
+            {
+                "Ação de cota": rotulos_acoes_cota[acao],
+                "Uso mediano (p50)": round(dados["p50"], 1),
+                "Uso p80": round(dados["p80"], 1),
+                "Uso p95": round(dados["p95"], 1),
+                "Maior uso": dados["maximo"],
+            }
+            for acao, dados in visao_mercado["percentis_uso"].items()
+        ], use_container_width=True, hide_index=True)
+        st.caption(
+            "Como ler: se o p80 de uma ação fica perto da cota de um plano, "
+            "esse plano está apertado para quem usa de verdade; se fica muito "
+            "abaixo, a cota pode virar argumento de venda ou ser reduzida "
+            "para empurrar upgrade. BUSINESS ilimitado continua sem teto de "
+            "custo: compare o maior custo observado com o preço pretendido."
+        )
+        if visao_mercado["usuarios"]:
+            st.dataframe([
+                {
+                    "E-mail": linha["email"],
+                    "Plano atual": _planos.PLANO_LABELS.get(linha["plano_atual"], linha["plano_atual"]),
+                    "Plano ideal pelo uso": _planos.PLANO_LABELS.get(linha["plano_ideal"], linha["plano_ideal"]),
+                    "Leitura": linha["movimento"],
+                    "Coletas Meta/Google": linha["coleta_ads"],
+                    "Coletas redes": linha["coleta_redes"],
+                    "Análises IA": linha["analise_ia"],
+                    "Custo no mês (US$)": round(linha["custo_usd"], 6),
+                }
+                for linha in sorted(
+                    visao_mercado["usuarios"],
+                    key=lambda item: item["custo_usd"], reverse=True,
+                )
+            ], use_container_width=True, hide_index=True)
 
     with aba_gemini:
         st.markdown("### Gemini / IA")
@@ -25037,8 +25161,10 @@ div[data-testid="stMetric"] {
         limite_credito_apify = _uso._numero(
             _secret_uso("APIFY_LIMITE_CREDITO_USD", 5)
         )
+        if "_admin_apify_oficial" not in st.session_state:
+            st.session_state["_admin_apify_oficial"] = _uso_apify_conta()
         if st.button(
-            "Consultar uso oficial da conta Apify",
+            "Atualizar uso oficial da conta Apify",
             key="_admin_apify_consultar_oficial",
         ):
             with st.spinner("Consultando a Apify..."):

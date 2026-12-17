@@ -123,3 +123,20 @@ Secrets opcionais:
 
 Estimativas de R2 consideram franquias quando indicado na tela. A fatura
 real do R2 usa média do pico diário em GB-month e operações do ciclo.
+
+## Dados reais e visão mercadológica
+
+Fontes reais por fornecedor: Gemini e RapidAPI são medidos pela
+plataforma a cada chamada (as APIs não expõem uso agregado histórico
+pela chave do app; o histórico anterior é a foto enviada). A Apify tem
+usage oficial da conta consultado automaticamente com o token já
+configurado, além do custo real de cada run. Supabase lê banco,
+usuários, atividades e mídias do próprio banco; egress oficial exige
+token de leitura opcional. R2 usa inventário atual do bucket e uploads
+medidos; operações oficiais exigem token de leitura opcional.
+
+Na aba Mensal e viabilidade, a visão mercadológica cruza uso real do
+mês por usuário com as cotas dos planos: plano ideal (menor plano que
+comporta o uso), distribuição de usuários por plano ideal, custo
+médio/p80/máximo, percentis de uso por ação (p50/p80/p95) e, com os
+preços informados na tela, margem média e receita potencial por plano.

@@ -23894,6 +23894,48 @@ def _coletar_rapidapi_sem_cache(handle: str, user_id: str = None) -> dict:
         return {"erro": str(e)}
 
 
+@st.cache_data(ttl=300, show_spinner=False)
+def _eventos_uso_admin_cache(inicio, fim, fornecedor, usuario):
+    """Eventos para o acompanhamento mensal (cache curto de 5 min).
+
+    Só é chamado depois da checagem de admin da página. O limite é um
+    teto de segurança; se ele for atingido, a tela avisa que o histórico
+    mensal pode estar truncado.
+    """
+    consulta = (
+        supabase.table("uso_eventos")
+        .select(
+            "user_id,fornecedor,servico,operacao,quantidade,unidade,"
+            "tokens_entrada,tokens_saida,tokens_cache,tokens_total,"
+            "bytes_quantidade,duracao_ms,custo_usd,custo_fonte,status,criado_em"
+        )
+        .gte("criado_em", f"{inicio}T00:00:00Z")
+        .lt("criado_em", f"{fim}T00:00:00Z")
+        .order("criado_em", desc=True)
+        .limit(100000)
+    )
+    if fornecedor != "todos":
+        consulta = consulta.eq("fornecedor", fornecedor)
+    if usuario != "todos":
+        consulta = consulta.eq("user_id", usuario)
+    return consulta.execute().data or []
+
+
+@st.cache_data(ttl=300, show_spinner=False)
+def _cotas_mensais_admin_cache(inicio_mes):
+    """Contadores mensais de cota dos últimos meses (cache de 5 min)."""
+    return (
+        supabase.table("uso_organizacao")
+        .select("user_id,tipo_acao,mes,quantidade")
+        .gte("mes", inicio_mes)
+        .order("mes", desc=True)
+        .limit(20000)
+        .execute()
+        .data
+        or []
+    )
+
+
 def _render_admin_uso_custos():
     """Página Administração → Uso e custos.
 
@@ -23921,6 +23963,7 @@ def _render_admin_uso_custos():
         "7_dias": "Últimos 7 dias",
         "30_dias": "Últimos 30 dias",
         "mes_anterior": "Mês anterior",
+        "mes_especifico": "Mês específico (últimos 12)",
     }
     col_periodo, col_fornecedor, col_usuario = st.columns([1.2, 1.4, 2.0])
     with col_periodo:
@@ -23930,8 +23973,28 @@ def _render_admin_uso_custos():
             format_func=lambda chave: periodos[chave],
             key="_admin_uso_periodo",
         )
-    inicio, fim = _uso.periodo_datas(periodo)
-    st.caption(f"Período consultado: {inicio} até {fim} (fim exclusivo, UTC).")
+    if periodo == "mes_especifico":
+        meses_opcoes = _uso.meses_recentes(12)
+        with col_periodo:
+            mes_escolhido = st.selectbox(
+                "Mês de referência",
+                options=[mes["chave"] for mes in meses_opcoes],
+                format_func=_uso.rotulo_mes,
+                key="_admin_uso_mes_especifico",
+            )
+        inicio, fim = _uso.periodo_mes(mes_escolhido)
+    else:
+        inicio, fim = _uso.periodo_datas(periodo)
+    mes_atual_chave = _uso.meses_recentes(1)[0]["chave"]
+    mes_referencia = (
+        inicio[:7]
+        if periodo in ("mes_atual", "mes_anterior", "mes_especifico")
+        else mes_atual_chave
+    )
+    st.caption(
+        f"Período consultado: {inicio} até {fim} (fim exclusivo, UTC). "
+        f"Mês de referência das cotas: {_uso.rotulo_mes(mes_referencia)}."
+    )
 
     perfis = []
     try:
@@ -24155,31 +24218,247 @@ def _render_admin_uso_custos():
         st.line_chart(df_dia[["Custo (US$)", "Eventos"]])
         st.dataframe(df_dia, use_container_width=True)
 
-    st.markdown("### Cotas e ações já contadas pela plataforma")
+    st.markdown("### Acompanhamento mensal e viabilidade")
+    st.caption(
+        "Como as cotas resetam por mês, esta seção acompanha os últimos "
+        "12 meses no mesmo recorte dos filtros acima: custo medido, "
+        "usuários ativos, custo por usuário ativo e quanto das cotas "
+        "mensais foi usado no mês de referência. O histórico detalhado "
+        "só existe a partir da ativação da medição; meses anteriores "
+        "aparecem zerados quando não há evento gravado."
+    )
+    if st.button(
+        "Atualizar acompanhamento mensal",
+        key="_admin_uso_mensal_atualizar",
+    ):
+        _eventos_uso_admin_cache.clear()
+        _cotas_mensais_admin_cache.clear()
+        st.rerun()
+
+    meses_12 = list(reversed(_uso.meses_recentes(12)))
+    inicio_12 = meses_12[0]["inicio"]
+    fim_12 = meses_12[-1]["fim"]
+    eventos_mensais = []
+    cotas_mensais = []
+    erro_mensal = None
     try:
-        mes_atual = datetime.datetime.now().replace(day=1).date().isoformat()
-        usos_cota = (
-            supabase.table("uso_organizacao")
-            .select("user_id,tipo_acao,mes,quantidade")
-            .eq("mes", mes_atual)
-            .limit(5000)
-            .execute()
-            .data
-            or []
+        eventos_mensais = _eventos_uso_admin_cache(
+            inicio_12, fim_12, fornecedor, usuario_filtro
         )
-        linhas_cota = [{
-            "E-mail": (perfil_por_id.get(str(item.get("user_id")), {}) or {}).get("email")
-                      or str(item.get("user_id") or ""),
-            "Ação": item.get("tipo_acao"),
-            "Mês": item.get("mes"),
-            "Quantidade": item.get("quantidade"),
-        } for item in usos_cota]
-        if linhas_cota:
-            st.dataframe(linhas_cota, use_container_width=True, hide_index=True)
-        else:
-            st.caption("Sem contadores de cota neste mês.")
     except Exception as exc:
-        st.caption(f"Contadores de cota indisponíveis: {exc}")
+        erro_mensal = exc
+    try:
+        cotas_mensais = _cotas_mensais_admin_cache(inicio_12)
+    except Exception as exc:
+        if erro_mensal is None:
+            erro_mensal = exc
+    if erro_mensal is not None:
+        st.caption(f"Acompanhamento mensal indisponível: {erro_mensal}")
+    if len(eventos_mensais) >= 100000:
+        st.warning(
+            "O histórico mensal leu 100.000 eventos; refine fornecedor/"
+            "usuário para uma conta mensal completa."
+        )
+
+    resumo_mensal = _uso.agregar_eventos(eventos_mensais)
+    mensal_por_chave = {
+        item["chave"]: item for item in resumo_mensal["por_mes"]
+    }
+    linhas_mensais = []
+    custo_mes_anterior = None
+    for mes in meses_12:
+        item = mensal_por_chave.get(mes["chave"], {})
+        custo_mes = _uso._numero(item.get("custo_usd"))
+        ativos_mes = int(item.get("usuarios_ativos") or 0)
+        variacao = None
+        if custo_mes_anterior not in (None, 0):
+            variacao = (custo_mes / custo_mes_anterior - 1) * 100
+        linhas_mensais.append({
+            "Mês": mes["rotulo"],
+            "Custo (US$)": round(custo_mes, 6),
+            "Custo (R$ aprox.)": round(custo_mes * precos["usd_brl"], 2),
+            "Variação vs mês anterior (%)": (
+                round(variacao, 1) if variacao is not None else None
+            ),
+            "Usuários ativos": ativos_mes,
+            "Custo/usuário ativo (US$)": (
+                round(custo_mes / ativos_mes, 6) if ativos_mes else 0
+            ),
+            "Tokens IA": int(item.get("tokens_total") or 0),
+            "Eventos": int(item.get("eventos") or 0),
+            "Erros": int(item.get("erros") or 0),
+        })
+        custo_mes_anterior = custo_mes
+    df_mensal = pd.DataFrame(linhas_mensais).set_index("Mês")
+    st.bar_chart(df_mensal[["Custo (US$)"]])
+    st.dataframe(df_mensal, use_container_width=True)
+    st.download_button(
+        "Baixar acompanhamento mensal (CSV)",
+        data=pd.DataFrame(linhas_mensais).to_csv(index=False).encode("utf-8"),
+        file_name="uso-custos-mensal-12-meses.csv",
+        mime="text/csv",
+        key="_admin_uso_csv_mensal",
+    )
+
+    if mes_referencia == mes_atual_chave:
+        custo_mes_atual = _uso._numero(
+            (mensal_por_chave.get(mes_atual_chave) or {}).get("custo_usd")
+        )
+        projecao = _uso.projecao_linear_mes(custo_mes_atual)
+        cols = st.columns(3)
+        cols[0].metric(
+            f"Custo em {_uso.rotulo_mes(mes_atual_chave)} até agora",
+            _uso.formatar_usd(custo_mes_atual),
+            _uso.formatar_brl(custo_mes_atual, precos),
+        )
+        cols[1].metric(
+            "Projeção linear do mês",
+            _uso.formatar_usd(projecao["projecao"]),
+            _uso.formatar_brl(projecao["projecao"], precos),
+        )
+        cols[2].metric(
+            "Dias decorridos do mês",
+            f"{projecao['dias_decorridos']}/{projecao['dias_mes']}",
+        )
+        st.caption(
+            "A projeção é só a média diária até hoje multiplicada pelos "
+            "dias do mês. No primeiro mês de medição ela tende a "
+            "subestimar, porque a medição começou no meio do mês."
+        )
+
+    # Cotas do mês de referência cruzadas com o custo medido do mesmo mês.
+    rotulos_acoes_cota = {
+        "coleta_ads": "Coletas Meta/Google",
+        "coleta_redes": "Coletas redes",
+        "analise_ia": "Análises IA",
+    }
+    cota_por_usuario = {}
+    for item in cotas_mensais:
+        if str(item.get("mes") or "")[:7] != mes_referencia:
+            continue
+        uid = str(item.get("user_id") or "")
+        if usuario_filtro != "todos" and uid != usuario_filtro:
+            continue
+        cota_por_usuario.setdefault(uid, {})[str(item.get("tipo_acao") or "")] = int(
+            _uso._numero(item.get("quantidade"))
+        )
+    custo_usuario_mes = {}
+    for evento in eventos_mensais:
+        if str(evento.get("criado_em") or "")[:7] != mes_referencia:
+            continue
+        uid = str(evento.get("user_id") or "sem-usuario")
+        dados = custo_usuario_mes.setdefault(
+            uid, {"custo_usd": 0.0, "tokens_total": 0, "eventos": 0}
+        )
+        dados["custo_usd"] += _uso._numero(evento.get("custo_usd"))
+        dados["tokens_total"] += int(_uso._numero(evento.get("tokens_total")))
+        dados["eventos"] += 1
+
+    perfis_referencia = [
+        perfil for perfil in perfis
+        if usuario_filtro == "todos"
+        or str(perfil.get("user_id")) == usuario_filtro
+    ]
+    linhas_cota_mes = []
+    for perfil in perfis_referencia:
+        uid = str(perfil.get("user_id") or "")
+        plano = _planos.normalizar_plano(perfil.get("plano"))
+        usados = cota_por_usuario.get(uid, {})
+        medido = custo_usuario_mes.get(uid, {})
+        total_acoes_cota = sum(
+            usados.get(acao, 0) for acao in rotulos_acoes_cota
+        )
+        if not total_acoes_cota and not medido.get("eventos"):
+            continue
+        linha = {
+            "E-mail": perfil.get("email") or uid,
+            "Plano": _planos.PLANO_LABELS.get(plano, plano),
+            "Custo no mês (US$)": round(_uso._numero(medido.get("custo_usd")), 6),
+            "Tokens IA": int(medido.get("tokens_total") or 0),
+        }
+        percentuais = []
+        for acao, rotulo in rotulos_acoes_cota.items():
+            limite = _planos.COTA_MENSAL.get(acao, {}).get(plano)
+            usado = usados.get(acao, 0)
+            linha[rotulo] = f"{usado}/{'∞' if limite is None else limite}"
+            if limite:
+                percentual = usado / limite * 100
+                percentuais.append(percentual)
+                linha[f"% {rotulo}"] = round(percentual, 1)
+            else:
+                linha[f"% {rotulo}"] = None
+        linha["Maior uso de cota (%)"] = (
+            round(max(percentuais), 1) if percentuais else None
+        )
+        linha["Custo/ação de cota (US$)"] = (
+            round(_uso._numero(medido.get("custo_usd")) / total_acoes_cota, 6)
+            if total_acoes_cota else None
+        )
+        linhas_cota_mes.append(linha)
+    linhas_cota_mes.sort(
+        key=lambda linha: linha["Custo no mês (US$)"], reverse=True
+    )
+    st.markdown(
+        f"#### Cotas × custo em {_uso.rotulo_mes(mes_referencia)}"
+    )
+    if linhas_cota_mes:
+        st.dataframe(linhas_cota_mes, use_container_width=True, hide_index=True)
+        st.download_button(
+            "Baixar cotas × custo do mês (CSV)",
+            data=pd.DataFrame(linhas_cota_mes).to_csv(index=False).encode("utf-8"),
+            file_name=f"cotas-custo-{mes_referencia}.csv",
+            mime="text/csv",
+            key="_admin_uso_csv_cotas_mes",
+        )
+    else:
+        st.caption(
+            "Sem uso de cota nem custo medido neste mês de referência."
+        )
+    st.caption(
+        "Custo/ação de cota divide todo o custo medido do usuário no mês "
+        "pelas ações que consomem cota; serve para comparar planos e "
+        "usuários, não como preço exato de uma ação isolada. A cota de "
+        "mídias armazenadas continua contada à parte, na tabela de mídias."
+    )
+
+    linhas_planos_mes = []
+    for plano in _planos.PLANOS:
+        cadastrados = [
+            perfil for perfil in perfis_referencia
+            if _planos.normalizar_plano(perfil.get("plano")) == plano
+        ]
+        linhas_plano = [
+            linha for linha in linhas_cota_mes
+            if linha["Plano"] == _planos.PLANO_LABELS.get(plano, plano)
+        ]
+        custo_plano = sum(linha["Custo no mês (US$)"] for linha in linhas_plano)
+        percentuais_plano = [
+            linha["Maior uso de cota (%)"]
+            for linha in linhas_plano
+            if linha["Maior uso de cota (%)"] is not None
+        ]
+        linhas_planos_mes.append({
+            "Plano": _planos.PLANO_LABELS.get(plano, plano),
+            "Usuários cadastrados": len(cadastrados),
+            "Ativos no mês": len(linhas_plano),
+            "Custo no mês (US$)": round(custo_plano, 6),
+            "Custo médio/ativo (US$)": (
+                round(custo_plano / len(linhas_plano), 6) if linhas_plano else 0
+            ),
+            "Maior custo de um usuário (US$)": (
+                max(linha["Custo no mês (US$)"] for linha in linhas_plano)
+                if linhas_plano else 0
+            ),
+            "Maior uso médio de cota (%)": (
+                round(sum(percentuais_plano) / len(percentuais_plano), 1)
+                if percentuais_plano else None
+            ),
+            "Usuários com cota ≥80%": sum(
+                1 for percentual in percentuais_plano if percentual >= 80
+            ),
+        })
+    st.markdown(f"#### Viabilidade por plano em {_uso.rotulo_mes(mes_referencia)}")
+    st.dataframe(linhas_planos_mes, use_container_width=True, hide_index=True)
 
     st.markdown("### Supabase")
     try:

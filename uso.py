@@ -9,7 +9,7 @@ matemática isoladamente, sem executar o app inteiro.
 from __future__ import annotations
 
 from collections import defaultdict
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 import math
 
 
@@ -244,12 +244,14 @@ def _acumular(resumo, evento):
 
 
 def agregar_eventos(eventos):
-    """Agrega por total, fornecedor, usuário, operação e dia."""
+    """Agrega por total, fornecedor, usuário, operação, dia e mês."""
     total = _novo_resumo()
     por_fornecedor = defaultdict(_novo_resumo)
     por_usuario = defaultdict(_novo_resumo)
     por_operacao = defaultdict(_novo_resumo)
     por_dia = defaultdict(_novo_resumo)
+    por_mes = defaultdict(_novo_resumo)
+    usuarios_por_mes = defaultdict(set)
 
     for evento in eventos or []:
         if not isinstance(evento, dict):
@@ -265,12 +267,16 @@ def agregar_eventos(eventos):
             )
             if parte
         )
+        data_evento = _data_evento(evento)
+        mes_evento = data_evento[:7] if len(data_evento) >= 7 else "sem-mes"
+        usuarios_por_mes[mes_evento].add(usuario)
         for resumo in (
             total,
             por_fornecedor[fornecedor],
             por_usuario[usuario],
             por_operacao[operacao],
-            por_dia[_data_evento(evento)],
+            por_dia[data_evento],
+            por_mes[mes_evento],
         ):
             _acumular(resumo, evento)
 
@@ -290,6 +296,10 @@ def agregar_eventos(eventos):
         "por_usuario": ordenado(por_usuario),
         "por_operacao": ordenado(por_operacao),
         "por_dia": ordenado(por_dia, por_chave=True),
+        "por_mes": [
+            {**item, "usuarios_ativos": len(usuarios_por_mes[item["chave"]])}
+            for item in ordenado(por_mes, por_chave=True)
+        ],
     }
 
 
@@ -320,6 +330,78 @@ def formatar_bytes(valor):
 
 def formatar_numero(valor):
     return f"{_numero(valor):,.0f}".replace(",", ".")
+
+
+MESES_PT = (
+    "jan", "fev", "mar", "abr", "mai", "jun",
+    "jul", "ago", "set", "out", "nov", "dez",
+)
+
+
+def _primeiro_dia_mes(ano, mes):
+    return date(int(ano), int(mes), 1)
+
+
+def _mes_seguinte(inicio):
+    if inicio.month == 12:
+        return date(inicio.year + 1, 1, 1)
+    return date(inicio.year, inicio.month + 1, 1)
+
+
+def periodo_mes(chave):
+    """(inicio, fim_exclusivo) ISO para uma chave mensal ``AAAA-MM``."""
+    texto = str(chave or "").strip()
+    partes = texto.split("-")
+    if len(partes) != 2:
+        raise ValueError("Mês inválido; use AAAA-MM.")
+    inicio = _primeiro_dia_mes(int(partes[0]), int(partes[1]))
+    return inicio.isoformat(), _mes_seguinte(inicio).isoformat()
+
+
+def rotulo_mes(chave):
+    inicio, _fim = periodo_mes(chave)
+    ano, mes = inicio[:4], int(inicio[5:7])
+    return f"{MESES_PT[mes - 1]}/{ano}"
+
+
+def meses_recentes(quantidade=12, hoje=None):
+    """Últimos meses (mais recente primeiro) para filtros/viabilidade."""
+    hoje = hoje or datetime.now(timezone.utc).date()
+    quantidade = max(1, min(60, _inteiro(quantidade, 12) or 12))
+    cursor = hoje.replace(day=1)
+    meses = []
+    for _ in range(quantidade):
+        chave = cursor.isoformat()[:7]
+        inicio, fim = periodo_mes(chave)
+        meses.append({
+            "chave": chave,
+            "rotulo": rotulo_mes(chave),
+            "inicio": inicio,
+            "fim": fim,
+        })
+        cursor = cursor.fromordinal(cursor.toordinal() - 1).replace(day=1)
+    return meses
+
+
+def projecao_linear_mes(valor_ate_agora, hoje=None):
+    """Projeta o mês atual pela média diária até hoje.
+
+    É uma estimativa simples para viabilidade, não uma previsão: uso
+    concentrado no começo/fim do mês e o primeiro mês parcial de
+    medição podem distorcer o resultado.
+    """
+    hoje = hoje or datetime.now(timezone.utc).date()
+    inicio = hoje.replace(day=1)
+    fim = _mes_seguinte(inicio)
+    dias_mes = (fim - inicio).days
+    dias_decorridos = hoje.day
+    valor = max(0.0, _numero(valor_ate_agora))
+    return {
+        "valor_ate_agora": valor,
+        "projecao": valor * dias_mes / dias_decorridos if dias_decorridos else valor,
+        "dias_decorridos": dias_decorridos,
+        "dias_mes": dias_mes,
+    }
 
 
 def periodo_datas(nome, hoje=None):

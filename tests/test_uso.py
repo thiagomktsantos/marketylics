@@ -82,6 +82,8 @@ class TestUsoCustos(unittest.TestCase):
         self.assertAlmostEqual(resumo["total"]["custo_usd"], 0.21)
         self.assertEqual(resumo["por_usuario"][0]["chave"], "u1")
         self.assertEqual(resumo["por_dia"][0]["chave"], "2026-12-17")
+        self.assertEqual(resumo["por_mes"][0]["chave"], "2026-12")
+        self.assertEqual(resumo["por_mes"][0]["usuarios_ativos"], 1)
 
     def test_r2_franquias(self):
         self.assertEqual(uso.custo_r2_armazenamento_usd(5_000_000_000), 0)
@@ -107,6 +109,19 @@ class TestUsoCustos(unittest.TestCase):
             uso.periodo_datas("7_dias", date(2026, 12, 17)),
             ("2026-12-11", "2026-12-18"),
         )
+
+    def test_meses_recentes_e_periodo_mes(self):
+        meses = uso.meses_recentes(3, date(2026, 12, 17))
+        self.assertEqual([m["chave"] for m in meses], ["2026-12", "2026-11", "2026-10"])
+        self.assertEqual(meses[0]["rotulo"], "dez/2026")
+        self.assertEqual(uso.periodo_mes("2026-12"), ("2026-12-01", "2027-01-01"))
+        self.assertEqual(uso.periodo_mes("2027-02"), ("2027-02-01", "2027-03-01"))
+
+    def test_projecao_linear_mes(self):
+        projecao = uso.projecao_linear_mes(17, date(2026, 12, 17))
+        self.assertEqual(projecao["dias_decorridos"], 17)
+        self.assertEqual(projecao["dias_mes"], 31)
+        self.assertAlmostEqual(projecao["projecao"], 31)
 
     def test_formatacao(self):
         self.assertEqual(uso.formatar_bytes(1_500_000), "1,50 MB")

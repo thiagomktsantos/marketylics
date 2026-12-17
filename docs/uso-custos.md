@@ -20,6 +20,12 @@ Depois do deploy e da migração, cada operação relevante grava um evento em
 - Supabase: tamanho do banco, tabelas/índices/linhas estimadas, usuários
   Auth, atividades e mídias registradas, via função administrativa.
 - Cotas existentes: contadores mensais de `uso_organizacao`.
+- Acompanhamento mensal de viabilidade: últimos 12 meses com custo,
+  variação, usuários ativos e custo/usuário ativo; projeção linear do
+  mês atual; cotas × custo por usuário no mês de referência; e resumo
+  por plano com custo médio/ativo, maior custo individual e usuários
+  com alguma cota em 80% ou mais. O filtro de período também permite
+  escolher um mês específico dos últimos 12.
 
 O histórico detalhado começa na ativação. Tokens e custo por chamada de
 períodos anteriores não foram gravados e não são inventados retroativamente.

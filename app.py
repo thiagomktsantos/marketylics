@@ -24740,6 +24740,108 @@ div[data-testid="stMetric"] {
         resumo_gemini = _uso.resumo_gemini(eventos_gemini)
         total_gemini = resumo_gemini["total"]
         foto_gemini = _uso.DADOS_ENVIADOS_20261217["gemini"]
+        # Histórico real da plataforma: cada análise de IA já ficava
+        # gravada em atividades (tipo analise_ia) antes da medição de
+        # tokens existir. Enquanto não há evento medido na janela, a
+        # tela reconstrói solicitações por dia/mês desse histórico e
+        # estima tokens pela média da foto oficial do Google.
+        historico_gemini = []
+        try:
+            inicio_historico = min(
+                inicio_gemini_local, hoje_local_gemini.replace(day=1)
+            )
+            consulta_historico = (
+                supabase.table("atividades")
+                .select("criado_em,user_id,tipo")
+                .eq("tipo", "analise_ia")
+                .gte(
+                    "criado_em",
+                    f"{inicio_historico - datetime.timedelta(days=1)}T00:00:00Z",
+                )
+                .lt(
+                    "criado_em",
+                    f"{fim_gemini_local + datetime.timedelta(days=1)}T00:00:00Z",
+                )
+                .order("criado_em", desc=True)
+                .limit(20000)
+            )
+            if usuario_filtro != "todos":
+                consulta_historico = consulta_historico.eq(
+                    "user_id", usuario_filtro
+                )
+            historico_gemini = consulta_historico.execute().data or []
+        except Exception:
+            historico_gemini = []
+        media_entrada_foto = (
+            foto_gemini["tokens_entrada"] / foto_gemini["solicitacoes"]
+            if foto_gemini["solicitacoes"] else 0
+        )
+        media_saida_foto = (
+            foto_gemini["tokens_saida"] / foto_gemini["solicitacoes"]
+            if foto_gemini["solicitacoes"] else 0
+        )
+
+        def _eventos_historicos_gemini(inicio_local, fim_local):
+            sinteticos = []
+            for atividade in historico_gemini:
+                try:
+                    instante_hist = datetime.datetime.fromisoformat(
+                        str(atividade.get("criado_em") or "").replace(
+                            "Z", "+00:00"
+                        )
+                    )
+                    if instante_hist.tzinfo is None:
+                        instante_hist = instante_hist.replace(
+                            tzinfo=datetime.timezone.utc
+                        )
+                    dia_hist = (
+                        instante_hist - datetime.timedelta(hours=3)
+                    ).date()
+                except ValueError:
+                    continue
+                if not (inicio_local <= dia_hist < fim_local):
+                    continue
+                entrada_hist = round(media_entrada_foto)
+                saida_hist = round(media_saida_foto)
+                sinteticos.append({
+                    "user_id": atividade.get("user_id"),
+                    "fornecedor": "gemini",
+                    "servico": "gemini-2.5-flash",
+                    "operacao": "analise_ia (histórico)",
+                    "quantidade": 1,
+                    "unidade": "chamada",
+                    "tokens_entrada": entrada_hist,
+                    "tokens_saida": saida_hist,
+                    "tokens_cache": 0,
+                    "tokens_total": entrada_hist + saida_hist,
+                    "duracao_ms": 0,
+                    "custo_usd": _uso.custo_gemini_usd(
+                        entrada_hist, saida_hist, 0, precos
+                    ),
+                    "custo_fonte": "estimado_historico",
+                    "status": "sucesso",
+                    "metadados": {"origem": "atividades"},
+                    "criado_em": atividade.get("criado_em"),
+                })
+            return sinteticos
+
+        usando_historico_gemini = False
+        if total_gemini["solicitacoes"] == 0:
+            eventos_historicos = _eventos_historicos_gemini(
+                inicio_gemini_local, fim_gemini_local
+            )
+            if eventos_historicos:
+                usando_historico_gemini = True
+                eventos_gemini = eventos_historicos
+                resumo_gemini = _uso.resumo_gemini(eventos_gemini)
+                total_gemini = resumo_gemini["total"]
+        if total_gemini["solicitacoes"] == 0:
+            st.warning(
+                "Nenhuma análise de IA encontrada no histórico da "
+                "plataforma nesta janela e nenhum evento Gemini medido. "
+                "Se você rodou uma análise hoje e continua zerado, a "
+                "gravação está falhando — me avise com esta tela."
+            )
         st.markdown("#### Foto oficial que você enviou")
         cols = st.columns(4)
         cols[0].metric(
@@ -24765,7 +24867,22 @@ div[data-testid="stMetric"] {
             )),
             "cobrança real: US$ 0,00 no nível gratuito",
         )
-        st.markdown("#### Medido pela plataforma nesta janela")
+        st.markdown(
+            "#### Histórico da plataforma nesta janela"
+            if usando_historico_gemini
+            else "#### Medido pela plataforma nesta janela"
+        )
+        if usando_historico_gemini:
+            st.caption(
+                "Solicitações reais do histórico de análises da "
+                "plataforma (atividades). Tokens e custo são estimados "
+                "pela média da foto oficial do Google ("
+                f"{_uso.formatar_numero(round(media_entrada_foto))} de "
+                f"entrada e {_uso.formatar_numero(round(media_saida_foto))} "
+                "de saída por solicitação), porque a medição de tokens "
+                "por chamada começou na ativação do painel. Assim que "
+                "uma análise nova for medida, os valores reais assumem."
+            )
         cols = st.columns(4)
         cols[0].metric(
             "Total de tokens de entrada",
@@ -24985,6 +25102,13 @@ div[data-testid="stMetric"] {
                 if str(evento.get("criado_em") or "")[:7]
                 == hoje_local_gemini.isoformat()[:7]
             ]
+        if _uso.resumo_gemini(eventos_mes_gemini)["total"]["solicitacoes"] == 0:
+            eventos_mes_historicos = _eventos_historicos_gemini(
+                inicio_mes_gemini_local,
+                hoje_local_gemini + datetime.timedelta(days=1),
+            )
+            if eventos_mes_historicos:
+                eventos_mes_gemini = eventos_mes_historicos
         total_mes_gemini = _uso.resumo_gemini(eventos_mes_gemini)["total"]
         st.markdown(
             f"#### Uso do mês — {_uso.rotulo_mes(hoje_local_gemini.isoformat()[:7])}"
@@ -25039,10 +25163,9 @@ div[data-testid="stMetric"] {
         )
         st.caption(
             "A tabela mostra os últimos 31 dias da janela escolhida; o "
-            "gráfico cobre a janela inteira. Dias zerados significam que "
-            "nenhuma chamada Gemini foi medida naquele dia — a medição "
-            "começou na ativação do painel, e o histórico anterior é a "
-            "foto oficial acima, sem quebra por dia."
+            "gráfico cobre a janela inteira. Solicitações vêm do "
+            "histórico real de análises da plataforma; tokens anteriores "
+            "à medição são estimados pela média da foto oficial."
         )
         if not eventos_gemini:
             st.info(

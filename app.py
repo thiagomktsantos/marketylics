@@ -24794,6 +24794,166 @@ div[data-testid="stMetric"] {
                 "bloqueadas por cota/cooldown nesta janela (não contam como "
                 "solicitação nem gastam tokens)."
             )
+
+        # Gráficos no estilo da tela Uso da API Gemini do Google:
+        # um card por métrica, com a série diária em área/barras.
+        dias_google = []
+        cursor_google = inicio_gemini_local
+        while cursor_google < fim_gemini_local:
+            dias_google.append(cursor_google)
+            cursor_google += datetime.timedelta(days=1)
+        por_dia_google = {
+            item["dia"]: item for item in resumo_gemini["por_dia"]
+        }
+        linhas_google = []
+        for dia_google in dias_google:
+            item_google = por_dia_google.get(dia_google.isoformat(), {})
+            linhas_google.append({
+                "Data": dia_google.isoformat(),
+                "Tokens de entrada": int(item_google.get("tokens_entrada") or 0),
+                "Tokens de saída": int(item_google.get("tokens_saida") or 0),
+                "Solicitações": int(item_google.get("solicitacoes") or 0),
+                "Erros": int(item_google.get("erros") or 0),
+            })
+        df_google = pd.DataFrame(linhas_google)
+        df_google["Data"] = pd.to_datetime(df_google["Data"])
+        st.markdown("#### Visão geral")
+        try:
+            import altair as alt
+
+            def grafico_google(coluna, cor, tipo="area"):
+                base = alt.Chart(df_google).encode(
+                    x=alt.X(
+                        "Data:T", title=None,
+                        axis=alt.Axis(format="%d/%m", labelAngle=0, grid=False),
+                    ),
+                    y=alt.Y(
+                        f"{coluna}:Q", title=None,
+                        axis=alt.Axis(grid=True, tickCount=4),
+                        scale=alt.Scale(zero=True),
+                    ),
+                    tooltip=[
+                        alt.Tooltip("Data:T", title="Dia", format="%d/%m/%Y"),
+                        alt.Tooltip(f"{coluna}:Q", title=coluna, format=","),
+                    ],
+                )
+                if tipo == "barras":
+                    grafico = base.mark_bar(color=cor)
+                else:
+                    grafico = (
+                        base.mark_area(
+                            color=cor, opacity=0.25, line={"color": cor},
+                        )
+                    )
+                return grafico.properties(height=180).configure_view(
+                    strokeWidth=0
+                )
+
+            cols = st.columns(3)
+            with cols[0]:
+                st.markdown("**Total de tokens de entrada**")
+                st.markdown(
+                    f"### {_uso.formatar_numero(total_gemini['tokens_entrada'])}"
+                )
+                st.altair_chart(
+                    grafico_google("Tokens de entrada", "#1a73e8"),
+                    use_container_width=True,
+                )
+            with cols[1]:
+                st.markdown("**Total de tokens de saída**")
+                st.markdown(
+                    f"### {_uso.formatar_numero(total_gemini['tokens_saida'])}"
+                )
+                st.altair_chart(
+                    grafico_google("Tokens de saída", "#9334e6"),
+                    use_container_width=True,
+                )
+            with cols[2]:
+                st.markdown("**Total de solicitações**")
+                st.markdown(
+                    f"### {_uso.formatar_numero(total_gemini['solicitacoes'])}"
+                )
+                st.altair_chart(
+                    grafico_google("Solicitações", "#188038", "barras"),
+                    use_container_width=True,
+                )
+            cols = st.columns(2)
+            with cols[0]:
+                st.markdown("**Erros da API**")
+                st.markdown(
+                    f"### {_uso.formatar_numero(total_gemini['erros'])}"
+                )
+                st.altair_chart(
+                    grafico_google("Erros", "#d93025", "barras"),
+                    use_container_width=True,
+                )
+                if resumo_gemini["erros_por_tipo"]:
+                    st.dataframe(
+                        [
+                            {"Erro": tipo, "Solicitações": quantidade}
+                            for tipo, quantidade
+                            in resumo_gemini["erros_por_tipo"].items()
+                        ],
+                        use_container_width=True, hide_index=True,
+                    )
+                else:
+                    st.caption(
+                        "Nenhum erro medido nesta janela. Na foto oficial, "
+                        "os erros foram 503 ServiceUnavailable no início "
+                        "de dez/2026."
+                    )
+            with cols[1]:
+                st.markdown("**Uso por modelo**")
+                if resumo_gemini["por_modelo"]:
+                    df_modelos_google = pd.DataFrame([
+                        {
+                            "Modelo": item["modelo"],
+                            "Tokens de entrada": item["tokens_entrada"],
+                            "Tokens de saída": item["tokens_saida"],
+                        }
+                        for item in resumo_gemini["por_modelo"]
+                    ])
+                    df_modelos_long = df_modelos_google.melt(
+                        id_vars="Modelo",
+                        var_name="Tipo", value_name="Tokens",
+                    )
+                    grafico_modelos = (
+                        alt.Chart(df_modelos_long)
+                        .mark_bar()
+                        .encode(
+                            x=alt.X("Modelo:N", title=None,
+                                    axis=alt.Axis(labelAngle=0)),
+                            y=alt.Y("Tokens:Q", title=None),
+                            color=alt.Color(
+                                "Tipo:N", title=None,
+                                scale=alt.Scale(
+                                    domain=["Tokens de entrada",
+                                            "Tokens de saída"],
+                                    range=["#1a73e8", "#9334e6"],
+                                ),
+                            ),
+                            xOffset="Tipo:N",
+                            tooltip=["Modelo", "Tipo", "Tokens"],
+                        )
+                        .properties(height=220)
+                        .configure_view(strokeWidth=0)
+                    )
+                    st.altair_chart(
+                        grafico_modelos, use_container_width=True
+                    )
+                else:
+                    st.caption(
+                        "Ainda sem chamadas medidas por modelo nesta "
+                        "janela. Na foto oficial aparecem Gemini 2.5 "
+                        "Flash e Gemini 3.5 Flash Lite; na plataforma, "
+                        "o modelo configurado é gemini-2.5-flash."
+                    )
+        except Exception:
+            df_google_simples = df_google.set_index("Data")
+            st.area_chart(
+                df_google_simples[["Tokens de entrada", "Tokens de saída"]]
+            )
+            st.bar_chart(df_google_simples[["Solicitações", "Erros"]])
         # Uso do mês atual, independente da janela escolhida acima.
         inicio_mes_gemini_local = hoje_local_gemini.replace(day=1)
         eventos_mes_gemini = []
@@ -24873,9 +25033,6 @@ div[data-testid="stMetric"] {
                 "Custo (US$)": round(_uso._numero(item_dia.get("custo_usd")), 6),
             })
         st.markdown("#### Uso por dia")
-        df_dia_gemini = pd.DataFrame(linhas_dia_gemini).set_index("Dia")
-        st.bar_chart(df_dia_gemini[["Solicitações", "Erros"]])
-        st.line_chart(df_dia_gemini[["Tokens entrada", "Tokens saída"]])
         st.dataframe(
             list(reversed(linhas_dia_gemini[:]))[:31],
             use_container_width=True, hide_index=True,

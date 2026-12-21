@@ -27,6 +27,7 @@ import httpx
 # Regras puras dos planos (limites/cotas) — módulo testável isolado.
 import planos as _planos
 import uso as _uso
+import diagnostico_ui as _diagnostico_ui
 
 # ---- Relatório em PDF: a mesma análise da plataforma, formatada ----
 # O PDF reproduz integralmente o texto exibido/exportado em cada tela
@@ -23910,6 +23911,8 @@ def _coletar_rapidapi_sem_cache(handle: str, user_id: str = None) -> dict:
             "is_verified":  user_data.get("is_verified", False),
             "eng_medio":    round(eng_medio, 1),
             "eng_pct":      eng_pct,
+            "eng_amostra_posts": len(posts_data),
+            "eng_estimado": not bool(posts_data),
             "posts":        posts_data,
             "erro_feed":    erro_feed,
             "fonte_posts":  fonte_posts,
@@ -27766,7 +27769,9 @@ elif st.session_state.pagina == "geral":
     st.markdown(f"<style>{''.join(_filtro_ghost_css)}</style>", unsafe_allow_html=True)
 
     for _i in range(len(todas_empresas_geral)):
-        if st.button(f"geral_filtro_{_i}", key=f"btn_geral_filtro_{_i}"):
+        # Rótulo humano: se o CSS oculto atrasar numa transição de página,
+        # nenhum nome interno de filtro aparece sobre o Dashboard.
+        if st.button("Selecionar empresa", key=f"btn_geral_filtro_{_i}"):
             st.session_state.geral_empresa_filtro = _i
             st.rerun()
 
@@ -28193,12 +28198,13 @@ function selectItemGeral(i) {{
     SELECTED_IDX_GERAL = i;
     renderTriggerGeral();
     closeDropdownGeral();
-    var label = 'geral_filtro_' + i;
     var btns = window.parent.document.querySelectorAll('button');
+    var encontrados = [];
     for (var b of btns) {{
         var txt = (b.textContent || b.innerText || '').split(/\s+/).join(' ').trim();
-        if (txt === label) {{ b.click(); return; }}
+        if (txt === 'Selecionar empresa') encontrados.push(b);
     }}
+    if (encontrados[i]) encontrados[i].click();
 }}
 
 function toggleDropdownGeral() {{
@@ -28854,6 +28860,11 @@ function setHeightGeral(isOpen) {{
                     # pertencem ao recorte coletado e salvo no cache atual.
                     "posts":   fmt_num(len(posts_lista)),
                     "eng_med": fmt_num(int(r.get("eng_medio",0))),
+                    "eng_base": _diagnostico_ui.base_engajamento_texto(
+                        amostra_posts=r.get("eng_amostra_posts", len(posts_lista)),
+                        ultima_coleta=coleta_ig_geral,
+                        estimado=bool(r.get("eng_estimado", not posts_lista)),
+                    ),
                     "score_val":  score_geral["score"],
                     "score_cor":  score_geral["cor_classe"],
                     "score_icon": score_geral["classificacao_icon"],
@@ -29052,7 +29063,9 @@ function setHeightGeral(isOpen) {{
                     + ('<div class="metric-cell">' + stat_item(path_eng,  "#3a9fd6", "#e0f2fe", m["eng"],     "#3a9fd6", "Engaj.%")  + eng_ctx_html    + '</div>')
                     + ('<div class="metric-cell">' + stat_item(path_post, "#3a9fd6", "#fce7f3", m["posts"],   "#374151", "Posts")    + post_ctx_html   + '</div>')
                     + ('<div class="metric-cell">' + stat_item(path_enm,  "#3a9fd6", "#f0fdf4", m["eng_med"], "#374151", "Eng/Post") + engmed_ctx_html + '</div>')
-                    + '</div></div>'
+                    + '</div>'
+                    + f'<div style="margin-top:10px;font-size:11px;line-height:1.45;color:#64748b;">{html.escape(m.get("eng_base", ""))}</div>'
+                    + '</div>'
                 )
 
                 score_nok = m["score_oportunidades"]
@@ -29941,9 +29954,10 @@ function setHeightGeral(isOpen) {{
                         )
                         _oport_pagina_html = (
                             '<div style="display:flex;align-items:center;justify-content:center;gap:10px;margin-top:8px;">'
-                            f'<div onclick="oportMudarPagina(-1)" style="cursor:pointer;display:flex;align-items:center;padding:2px;">{_seta_esq_svg}</div>'
+                            f'<button type="button" aria-label="Ações anteriores" title="Ações anteriores" onclick="oportMudarPagina(-1)" style="cursor:pointer;display:flex;align-items:center;justify-content:center;width:28px;height:28px;border:1px solid #dbe3ec;border-radius:50%;background:#fff;">{_seta_esq_svg}</button>'
+                            f'<span id="oport-range" data-por-pagina="{_OPORT_POR_PAGINA}" data-total="{len(_oportunidades_top)}" style="font-size:11px;font-weight:700;color:#64748b;">1–{_OPORT_POR_PAGINA} de {len(_oportunidades_top)} ações</span>'
                             f'<div style="display:flex;gap:5px;">{_dots_op_html}</div>'
-                            f'<div onclick="oportMudarPagina(1)" style="cursor:pointer;display:flex;align-items:center;padding:2px;">{_seta_dir_svg}</div>'
+                            f'<button type="button" aria-label="Próximas ações" title="Próximas ações" onclick="oportMudarPagina(1)" style="cursor:pointer;display:flex;align-items:center;justify-content:center;width:28px;height:28px;border:1px solid #dbe3ec;border-radius:50%;background:#fff;">{_seta_dir_svg}</button>'
                             '</div>'
                         )
                     else:
@@ -30323,6 +30337,14 @@ function oportAtualizarPagina() {{
     var dots = document.querySelectorAll('.oport-dot');
     for (var j = 0; j < dots.length; j++) {{
         dots[j].style.background = (j === _oportPaginaAtual) ? '#2e65b7' : '#d1d9e6';
+    }}
+    var range = document.getElementById('oport-range');
+    if (range) {{
+        var porPagina = parseInt(range.getAttribute('data-por-pagina') || '2', 10);
+        var totalAcoes = parseInt(range.getAttribute('data-total') || '0', 10);
+        var inicio = (_oportPaginaAtual * porPagina) + 1;
+        var fim = Math.min(inicio + porPagina - 1, totalAcoes);
+        range.textContent = inicio + '–' + fim + ' de ' + totalAcoes + ' ações';
     }}
 }}
 function oportMudarPagina(delta) {{
@@ -31619,7 +31641,8 @@ Seja direto e objetivo, baseando-se apenas no conteúdo real do site.
 
     main_tab = st.session_state.sites_main_tab
     analises_nav = st.session_state.get("analises_salvas", [])
-    qtd_total_analise = len(analises_nav)
+    # analises_salvas também guarda Oportunidades; o badge é só de Sites.
+    qtd_total_analise = _diagnostico_ui.contagem_analises_sites(analises_nav)
 
     components.html(f"""
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;600;700;800&display=swap" rel="stylesheet">
@@ -32354,9 +32377,15 @@ html, body {{ background:transparent; font-family:'DM Sans',sans-serif; overflow
                             if conteudo.strip():
                                 output_parts.append(_make_plain_card(conteudo))
                         else:
+                            hdr_txt_clean, _eh_minha_empresa = (
+                                _diagnostico_ui.corrigir_rotulo_titulo_empresa(
+                                    hdr_txt_clean,
+                                    _minha_empresa_analises().get("nome", ""),
+                                )
+                            )
                             lower_t       = hdr_txt_clean.lower()
                             is_numbered   = bool(_r2.match(r'^\d+[\.\)]\s', hdr_txt_clean))
-                            is_own        = lower_t.startswith('minha empresa')
+                            is_own        = _eh_minha_empresa
                             is_competitor = lower_t.startswith('concorrente')
 
                             if is_numbered:
@@ -32621,12 +32650,15 @@ html, body {{ background:transparent; font-family:'DM Sans',sans-serif; overflow
 
 .compare-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
     gap: 16px;
     margin: 0 0 20px 0;
+    min-width: 0;
 }
 .compare-card {
     position: relative;
+    min-width: 0;
+    overflow-wrap: anywhere;
     background: #ffffff;
     border-radius: 14px;
     padding: 20px 18px 18px;
@@ -32651,6 +32683,8 @@ html, body {{ background:transparent; font-family:'DM Sans',sans-serif; overflow
     font-size: 12.5px;
     font-weight: 800;
     letter-spacing: 0.6px;
+    min-width: 0;
+    overflow-wrap: anywhere;
 }
 .compare-card .sec-content { font-size: 13.5px; }
 
@@ -41943,12 +41977,20 @@ elif st.session_state.pagina == "google_ads":
         st.session_state.get("user")
         and not st.session_state.get("_gads_recovery_v234_verificada", False)
     ):
-        _resultado_recovery_v234 = _restaurar_cache_gads_r2_mais_completo(
-            st.session_state.user.id
-        )
+        # Recuperação de versões do R2 pode baixar JSONs grandes. Ela é
+        # manutenção opcional e não pode bloquear/derrubar a abertura da
+        # página; roda uma vez em segundo plano e a próxima abertura lê o
+        # cache restaurado.
         st.session_state["_gads_recovery_v234_verificada"] = True
-        if _resultado_recovery_v234.get("restauradas"):
-            st.session_state.pop("gads_cache", None)
+        try:
+            _job_start_thread(
+                "recovery_gads_r2", st.session_state.user.id, "google_ads",
+                _restaurar_cache_gads_r2_mais_completo,
+                args=(st.session_state.user.id,), daemon=True,
+                name="recovery-google-ads-r2",
+            )
+        except Exception as _exc_recovery_gads:
+            print(f"[GADS-RECOVERY] não iniciou: {_exc_recovery_gads!r}", flush=True)
 
     _agora_outbox = time.time()
     _ultimo_outbox = float(st.session_state.get("_gads_outbox_ultima_tentativa_epoch", 0.0) or 0.0)
@@ -41985,9 +42027,9 @@ elif st.session_state.pagina == "google_ads":
     _rev_r2_agora_v251 = _revisao_gads_r2_v251(st.session_state.user.id)
     if "_gads_revisao_r2_v251" not in st.session_state:
         st.session_state["_gads_revisao_r2_v251"] = _rev_r2_agora_v251
-        st.session_state.gads_cache = carregar_cache_ads(forcar=True)
-        print("[GADS-R2-V251] primeira sincronização visual forçada", flush=True)
-        st.rerun()
+        # O cache acabou de ser carregado acima. Forçar outra leitura e um
+        # rerun completo na abertura duplicava memória/tempo sem mudar a tela.
+        print("[GADS-R2-V251] primeira sincronização visual sem rerun", flush=True)
     elif int(st.session_state.get("_gads_revisao_r2_v251", 0) or 0) != _rev_r2_agora_v251:
         print(
             f"[GADS-R2-V251] revisão mudou "
@@ -41997,7 +42039,6 @@ elif st.session_state.pagina == "google_ads":
         )
         st.session_state["_gads_revisao_r2_v251"] = _rev_r2_agora_v251
         st.session_state.gads_cache = carregar_cache_ads(forcar=True)
-        st.rerun()
 
     _relogios_visiveis_v258 = _encontrar_imagens_gads_pendentes_v257(
         st.session_state.get("gads_cache") or {}
@@ -42044,7 +42085,6 @@ elif st.session_state.pagina == "google_ads":
                     f"{len(_ids_antes_v258)}->{len(_ids_depois_v258)}",
                     flush=True,
                 )
-                st.rerun()
 
         _reparo_ativo_v258 = _job_is_active(
             "reparo_imagens_gads_v258", st.session_state.user.id, "google_ads"
@@ -42078,10 +42118,16 @@ elif st.session_state.pagina == "google_ads":
             ) or 0.0
         )
         if time.time() - _ultima_manifesto_v269 >= 60.0:
-            iniciar_reconciliacao_manifesto_gads_pos_login_v261(
-                st.session_state.user.id,
-                origem="abertura_pagina_google_ads",
-            )
+            try:
+                iniciar_reconciliacao_manifesto_gads_pos_login_v261(
+                    st.session_state.user.id,
+                    origem="abertura_pagina_google_ads",
+                )
+            except Exception as _exc_manifesto_gads:
+                print(
+                    f"[GADS-MANIFEST] abertura sem reconciliação: {_exc_manifesto_gads!r}",
+                    flush=True,
+                )
         else:
             print(
                 "[GADS-MANIFEST-V269] abertura coberta pela verificação "
@@ -51523,6 +51569,12 @@ body{{padding-bottom:8px;}}
     </button>
 </div>
 
+<div style="margin:0 0 12px;padding:10px 12px;border:1px solid #dbe3ec;border-radius:10px;background:#f8fafc;color:#475569;font-size:12px;line-height:1.5;">
+    <strong>Última coleta:</strong> {html.escape(ultima_coleta or "não informada")} ·
+    <strong>Amostra:</strong> {n_total} postagens exibidas nesta coleta.
+    {_diagnostico_ui.base_engajamento_texto(amostra_posts=r.get("eng_amostra_posts", n_total), ultima_coleta="", estimado=bool(r.get("eng_estimado", not posts_list)))}
+    Se uma imagem aparecer expirada, atualize a coleta para recarregar os links da Meta.
+</div>
 <div class="stats-row">
     <div class="stat-card"><div class="stat-num2" id="stat-total">{n_total}</div><div class="stat-lbl2">Postagens</div></div>
     <div class="stat-card"><div class="stat-num2" id="stat-fotos">{n_fotos}</div><div class="stat-lbl2">Fotos</div></div>
@@ -51784,7 +51836,7 @@ function buildGrid(posts) {{
         }}
         var thumbInner = thumbUrl
             ? '<img id="pimg_' + idx + '" src="' + thumbUrl + '" loading="lazy" alt="" />' + playOverlay + dotsHtml
-            : '<div class="thumb-fallback" onclick="openModalByIdx(' + idx + ')"><span style="font-size:28px">' + iconFallback + '</span><span style="font-size:11px;color:#9ca3af;margin-top:4px">Sem imagem</span></div>' + dotsHtml;
+            : '<div class="thumb-fallback" onclick="openModalByIdx(' + idx + ')"><span style="font-size:28px">' + iconFallback + '</span><span style="font-size:11px;color:#9ca3af;margin-top:4px;text-align:center;padding:0 8px">Imagem expirada<br>Atualize a coleta</span></div>' + dotsHtml;
         // "Ver criativo(s)" não aparece em vídeo (não tem criativo estático pra
         // ver à parte); em foto fica no singular, em carrossel no plural (várias
         // imagens dentro do mesmo post).
@@ -51823,7 +51875,7 @@ function buildGrid(posts) {{
                 imgEl.onerror = (function(i, icon) {{
                     return function() {{
                         var tw = document.getElementById('tw_' + i);
-                        if (tw) {{ tw.innerHTML = '<div class="thumb-fallback" onclick="openModalByIdx(' + i + ')"><span style="font-size:28px">' + icon + '</span><span style="font-size:11px;color:#9ca3af;margin-top:4px">Sem imagem</span></div>'; }}
+                        if (tw) {{ tw.innerHTML = '<div class="thumb-fallback" onclick="openModalByIdx(' + i + ')"><span style="font-size:28px">' + icon + '</span><span style="font-size:11px;color:#9ca3af;margin-top:4px;text-align:center;padding:0 8px">Imagem expirada<br>Atualize a coleta</span></div>'; }}
                     }};
                 }})(idx, iconFallback);
             }}

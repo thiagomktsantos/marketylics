@@ -51569,12 +51569,6 @@ body{{padding-bottom:8px;}}
     </button>
 </div>
 
-<div style="margin:0 0 12px;padding:10px 12px;border:1px solid #dbe3ec;border-radius:10px;background:#f8fafc;color:#475569;font-size:12px;line-height:1.5;">
-    <strong>Última coleta:</strong> {html.escape(ultima_coleta or "não informada")} ·
-    <strong>Amostra:</strong> {n_total} postagens exibidas nesta coleta.
-    {_diagnostico_ui.base_engajamento_texto(amostra_posts=r.get("eng_amostra_posts", n_total), ultima_coleta="", estimado=bool(r.get("eng_estimado", not posts_list)))}
-    Se uma imagem aparecer expirada, atualize a coleta para recarregar os links da Meta.
-</div>
 <div class="stats-row">
     <div class="stat-card"><div class="stat-num2" id="stat-total">{n_total}</div><div class="stat-lbl2">Postagens</div></div>
     <div class="stat-card"><div class="stat-num2" id="stat-fotos">{n_fotos}</div><div class="stat-lbl2">Fotos</div></div>

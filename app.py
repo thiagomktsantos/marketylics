@@ -33438,8 +33438,6 @@ elif st.session_state.pagina == "ads":
                 plats.append(val.lower())
             elif isinstance(p, str):
                 plats.append(p.lower())
-        if not plats:
-            plats = ["facebook", "instagram"]
 
         raw_media_type = (
             item.get("mediaType")
@@ -36645,11 +36643,11 @@ window.addEventListener('load', syncHeight);
 
                     resumo_completo = "\n".join([
                         f"- {_rotulo_anuncio_analise(a)}: Formato={a.get('formato','—')} | "
-                        f"Plataformas={', '.join(a.get('plataformas') or [])} | "
+                        f"{('Plataformas=' + ', '.join(a.get('plataformas'))) if a.get('plataformas') else 'Plataformas não coletadas'} | "
                         f"Body={_truncar(a.get('body','') or '—', 120)} | "
                         f"CTA={_localizar_ctas_meta(a.get('cta') or '—')} | "
                         f"Dias ativo={_dias_ativo(a.get('data_raw','')) if a.get('data_raw') else (a.get('data_inicio','') or '—')} | "
-                        f"Impressões={a.get('impressoes','') or '—'}"
+                        (f" | Impressões={a.get('impressoes')}" if a.get('impressoes') else "")
                         for i, a in enumerate(amostra_ads)
                     ])
                     resumo_repeticoes = "\n".join(
@@ -37210,9 +37208,9 @@ Identificação: {_rotulo_anuncio_analise(ad_ind)}.
 Ao citar o anúncio, use seu ID real no formato Anúncio ID IDENTIFICADOR.
 Registros adicionais com a mesma mídia: {repeticoes_ind}. Considere apenas como indício de distribuição.
 Formato: {ad_ind.get('formato','')}
-Plataformas: {', '.join(ad_ind.get('plataformas') or [])}
+{('Plataformas: ' + ', '.join(ad_ind.get('plataformas'))) if ad_ind.get('plataformas') else 'Plataformas: não coletadas (não afirme onde o anúncio roda)'}
 Data início: {ad_ind.get('data_inicio','')}
-Impressões: {ad_ind.get('impressoes','')}
+{('Impressões: ' + str(ad_ind.get('impressoes'))) if ad_ind.get('impressoes') else ''}
 Body: {ad_ind.get('body','') or '—'}
 Título do campo da Meta: {ad_ind.get('title') or 'Não coletado'}
 CTA: {_localizar_ctas_meta(ad_ind.get('cta') or '—')}
@@ -38744,6 +38742,19 @@ setTimeout(syncHeightTabs, 800);
                 while i2 < len(sections):
                     hdr_txt_clean, conteudo = sections[i2]
                     i2 += 1
+                    _titulo_cf = hdr_txt_clean.casefold()
+                    if "investimento" in _titulo_cf or "alcance" in _titulo_cf:
+                        continue
+                    if "impress" in _titulo_cf:
+                        if "veicula" not in _titulo_cf:
+                            continue
+                        hdr_txt_clean = "Tempo de Veiculação"
+                        conteudo = _r2.sub(
+                            r"<(li|p)\b[^>]*>(?:(?!</?\1\b).)*impress(?:(?!</?\1\b).)*</\1>",
+                            "", conteudo, flags=_r2.S | _r2.I,
+                        )
+                        if not _r2.sub(r"<[^>]+>", "", conteudo).strip():
+                            continue
                     if comparativo and hdr_txt_clean.casefold() == "leitura por empresa":
                         conteudo = _cards_leitura_por_empresa(conteudo, empresas, _SVG_CARD_EMPRESA, _minha_empresa_analises())
                     priority = hdr_txt_clean.casefold() == 'prioridades de teste'

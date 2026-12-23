@@ -46680,6 +46680,19 @@ setTimeout(syncHeightTabs, 800);
                 while i2 < len(sections):
                     hdr_txt_clean, conteudo = sections[i2]
                     i2 += 1
+                    _titulo_cf = hdr_txt_clean.casefold()
+                    if "investimento" in _titulo_cf or "alcance" in _titulo_cf:
+                        continue
+                    if "impress" in _titulo_cf:
+                        if "veicula" not in _titulo_cf:
+                            continue
+                        hdr_txt_clean = "Tempo de Veiculação"
+                        conteudo = _r2.sub(
+                            r"<(li|p)\b[^>]*>(?:(?!</?\1\b).)*impress(?:(?!</?\1\b).)*</\1>",
+                            "", conteudo, flags=_r2.S | _r2.I,
+                        )
+                        if not _r2.sub(r"<[^>]+>", "", conteudo).strip():
+                            continue
                     extensoes = hdr_txt_clean.casefold().strip(" :") in {"extensões", "sitelinks", "extensões e sitelinks"}
                     if extensoes:
                         subtitulos_extensoes = {"padrão observado", "papel na jornada", "oportunidade de teste"}

@@ -31872,7 +31872,19 @@ function buildCards() {{
                 + '<span style="font-size:12px;color:#9ca3af">Prévia indisponível</span>'
                 + '</div>';
         }};
-        img.addEventListener('load', function() {{ setTimeout(syncHeight, 100); }});
+        var recargasMshots = 0;
+        img.addEventListener('load', function() {{
+            setTimeout(syncHeight, 100);
+            // O mShots devolve primeiro uma imagem "Generating Preview..."
+            // enquanto gera o screenshot; ela conta como carregada, então
+            // recarregamos algumas vezes até a prévia real substituir.
+            if (fontesPrevia[fonteAtual].indexOf('mshots') !== -1 && recargasMshots < 6) {{
+                recargasMshots += 1;
+                setTimeout(function() {{
+                    img.src = fontesPrevia[fonteAtual] + '&r=' + Date.now();
+                }}, 5000);
+            }}
+        }});
         img.src = fontesPrevia[0];
         prevWrap.appendChild(img);
         card.appendChild(prevWrap);

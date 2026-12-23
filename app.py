@@ -44311,7 +44311,7 @@ Identifique os temas que se repetem e suas diferenças, com frequências quando 
 Use poucos exemplos com IDs reais dentro dos próprios achados. Evite inventário de links, introdução genérica e um item por anúncio.
 Proponha uma melhoria testável ligada a uma lacuna observada e indique uma métrica para avaliá-la. Diferencie interpretação, teste proposto e dado observado. Não infira o destino, o desempenho ou a configuração da campanha.
 Se houver poucos dados, faça apenas as observações sustentadas. Se nenhum sitelink for confirmado, informe a limitação em uma frase. Trate chamadas no título ou na copy na seção de mensagens.
-### ⏱️ Tempo de Veiculação e Impressões
+### ⏱️ Tempo de Veiculação
 ### ✅ Pontos Fortes (3 pontos)
 ### ⚠️ O que Melhorar (2 pontos)
 ### 💡 Recomendações Práticas (3 ações concretas)""")
@@ -44445,7 +44445,8 @@ Faça uma leitura separada para cada formato presente na amostra, com um marcado
 - Vídeo: analise mensagem, gancho falado, roteiro e CTA com base no Closed Caption e na copy disponível. Descreva cenas e ritmo visual apenas com evidência audiovisual direta. Um link de vídeo ou uma legenda não permite afirmar o que aparece na tela.
 Compare os papéis dos formatos e aponte uma oportunidade concreta. Diferencie quantidade de anúncios na amostra de quantidade de mídias disponíveis. Explique lacunas por formato e não atribua desempenho a um formato sem métricas.
 A análise estratégica recebe evidências textuais, OCR e Closed Caption quando disponíveis.
-### 📊 Estimativa de Investimento e Alcance
+### 📊 Presença e Frequência Observada
+Descreva apenas quantidade de criativos, repetições e período observado. Não estime investimento, alcance, impressões, cliques ou conversões: o Centro de Transparência não divulga esses dados.
 ### ⚠️ Pontos de Atenção
 ### 💡 Oportunidades Competitivas (3 ações concretas)""",
                             titulo_atividade='Análise estratégica · Google Ads',
@@ -44795,9 +44796,8 @@ Identificação: {_rotulo_anuncio_analise(ad_ind)}.
 Ao citar o anúncio, use seu ID real no formato Anúncio ID IDENTIFICADOR.
 Registros adicionais com a mesma mídia: {repeticoes_ind}. Considere apenas como indício de distribuição.
 Formato: {ad_ind.get('formato','')}
-Plataformas: {', '.join(ad_ind.get('plataformas') or [])}
+Região: {ad_ind.get('regiao','')}
 Data início: {ad_ind.get('data_inicio','')}
-Impressões: {ad_ind.get('impressoes','')}
 Descrição do anúncio: {descricao_ind or 'não disponível'}
 Título do anúncio: {titulo_ind or 'não disponível'}
 Texto OCR complementar: {texto_sem_estrutura or "—"}
@@ -44837,7 +44837,7 @@ Analise títulos, ofertas, argumento de venda e CTA verificáveis no criativo ou
                                 prompt_ind += "\nMantenha o relatório nas seções solicitadas. Omita Extensões e Sitelinks para vídeos e gráficos. Analise chamadas como parte do criativo, sem inferir objetivo de campanha pela ausência de extensões."
                             prompt_ind += """
 ### Dados de Veiculação
-Relate somente as métricas e datas coletadas.
+Relate somente as datas coletadas. Não mencione impressões, investimento, alcance, cliques ou conversões: esses dados não são divulgados pelo Centro de Transparência.
 ### Sugestões de Melhoria
 Proponha até dois testes vinculados a evidências e indique como avaliar cada teste."""
                             partes_ind = [prompt_ind, *imagens_enviadas_ind]

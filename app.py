@@ -39605,9 +39605,7 @@ function enhanceAdsReport(root) {{
         if (section.querySelector('li.meta-illustrated-finding')) return;
         if (ACTIVE_TYPE !== 'comparativo_ads' && section.querySelector('li .meta-ad-citation')) return;
         var allItems = Array.from(section.querySelectorAll('li'));
-        var items = ACTIVE_TYPE === 'estrategia'
-            ? allItems.filter(function(li) {{ return !li.parentElement.closest('li'); }})
-            : allItems;
+        var items = allItems.filter(function(li) {{ return !li.parentElement.closest('li'); }});
         if (!items.length) return;
         var grid = document.createElement('div');
         grid.className = 'ebook-grid';
@@ -39615,7 +39613,7 @@ function enhanceAdsReport(root) {{
         items.forEach(function(li, index) {{
             var clone = li.cloneNode(true);
             var nestedDetails = [];
-            if (ACTIVE_TYPE === 'estrategia') {{
+            if (true) {{
                 Array.from(clone.querySelectorAll('li')).forEach(function(child) {{
                     var childClone = child.cloneNode(true);
                     childClone.querySelectorAll('ul,ol').forEach(function(n) {{ n.remove(); }});
@@ -39634,8 +39632,13 @@ function enhanceAdsReport(root) {{
             var body = (clone.textContent || '').replace(/^\s*:\s*/, '').replace(/\s+/g, ' ').trim();
             if (nestedDetails.length) body += (body ? ' • ' : '') + nestedDetails.join(' • ');
             if (!title && body) {{
-                title = body.split(/(?<=[.!?])\s/)[0].slice(0, 80).trim();
-                if (body.indexOf(title) === 0) body = body.slice(title.length).replace(/^[.!?\s]+/, '').trim();
+                var primeiraFrase = body.split(/(?<=[.!?])\s/)[0].trim();
+                if (primeiraFrase.length <= 48) {{
+                    title = primeiraFrase;
+                    body = body.slice(title.length).replace(/^[.!?\s]+/, '').trim();
+                }} else {{
+                    title = primeiraFrase.slice(0, 48).replace(/\s+\S*$/, '').trim() + '…';
+                }}
             }}
             if (!body && !title) return;
             var signature = (title + '|' + body).toLowerCase();
@@ -47639,24 +47642,22 @@ function enhanceAdsReport(root) {{
             }});
         }}
         var allItems = Array.from(section.querySelectorAll('li'));
-        var items = ACTIVE_TYPE === 'estrategia'
-            ? allItems.filter(function(li) {{ return !li.parentElement.closest('li'); }})
-            : allItems;
+        var items = allItems.filter(function(li) {{ return !li.parentElement.closest('li'); }});
         if (!items.length) return;
         var grid = document.createElement('div');
         grid.className = 'ebook-grid';
         var seen = new Set();
         items.forEach(function(li, index) {{
             var clone = li.cloneNode(true);
-            var detalhes = ACTIVE_TYPE === 'estrategia' ? Array.from(clone.querySelectorAll('ul,ol'))
-                .filter(function(list) {{ return !list.parentElement.closest('ul,ol'); }}) : [];
+            var detalhes = Array.from(clone.querySelectorAll('ul,ol'))
+                .filter(function(list) {{ return !list.parentElement.closest('ul,ol'); }});
             clone.querySelectorAll('ul,ol').forEach(function(nested) {{ nested.remove(); }});
             var strong = ACTIVE_TYPE === 'estrategia'
                 ? clone.querySelector(':scope > strong:first-child, :scope > p:first-child > strong:first-child')
                 : clone.querySelector('strong');
             var title = strong ? (strong.textContent || '').replace(/:\s*$/, '').trim() : '';
             var temCitacao = !!clone.querySelector('.gads-ad-citation');
-            var preserveHtml = ACTIVE_TYPE === 'estrategia' || temCitacao;
+            var preserveHtml = true;
             if (strong) strong.remove();
             if (preserveHtml) {{
                 var textNodes = clone.ownerDocument.createTreeWalker(clone, NodeFilter.SHOW_TEXT);
@@ -47669,8 +47670,13 @@ function enhanceAdsReport(root) {{
             }}
             var body = (clone.textContent || '').replace(/^\s*:\s*/, '').replace(/\s+/g, ' ').trim();
             if (!title && body) {{
-                title = body.split(/(?<=[.!?])\s/)[0].slice(0, 80).trim();
-                if (body.indexOf(title) === 0) body = body.slice(title.length).replace(/^[.!?\s]+/, '').trim();
+                var primeiraFrase = body.split(/(?<=[.!?])\s/)[0].trim();
+                if (primeiraFrase.length <= 48) {{
+                    title = primeiraFrase;
+                    body = body.slice(title.length).replace(/^[.!?\s]+/, '').trim();
+                }} else {{
+                    title = primeiraFrase.slice(0, 48).replace(/\s+\S*$/, '').trim() + '…';
+                }}
             }}
             if (ACTIVE_TYPE === 'estrategia' && !strong && grid.lastElementChild) {{
                 var anterior = grid.lastElementChild.querySelector('.ebook-card-text');
@@ -47755,8 +47761,7 @@ function enhanceAdsReport(root) {{
             if (preserveHtml) {{
                 if (strong && strong.querySelector('.gads-ad-citation'))
                     card.querySelector('.ebook-card-title').replaceChildren(...strong.childNodes);
-                if (ACTIVE_TYPE === 'estrategia' || clone.querySelector('.gads-ad-citation'))
-                    card.querySelector('.ebook-card-text').replaceChildren(...clone.childNodes, ...detalhes);
+                card.querySelector('.ebook-card-text').replaceChildren(...clone.childNodes, ...detalhes);
             }}
             grid.appendChild(card);
         }});

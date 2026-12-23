@@ -29064,7 +29064,6 @@ function setHeightGeral(isOpen) {{
                     + ('<div class="metric-cell">' + stat_item(path_post, "#3a9fd6", "#fce7f3", m["posts"],   "#374151", "Posts")    + post_ctx_html   + '</div>')
                     + ('<div class="metric-cell">' + stat_item(path_enm,  "#3a9fd6", "#f0fdf4", m["eng_med"], "#374151", "Eng/Post") + engmed_ctx_html + '</div>')
                     + '</div>'
-                    + f'<div style="margin-top:10px;font-size:11px;line-height:1.45;color:#64748b;">{html.escape(m.get("eng_base", ""))}</div>'
                     + '</div>'
                 )
 
@@ -29922,46 +29921,8 @@ function setHeightGeral(isOpen) {{
                             f'</div>'
                             f'<div class="oport-copy"><div class="oport-title">{_titulo_op}</div></div></div>'
                         )
-                    _OPORT_POR_PAGINA = 2
-                    _oport_paginas = []
-                    for _p_ini in range(0, len(_oport_rows), _OPORT_POR_PAGINA):
-                        _idx_pag = _p_ini // _OPORT_POR_PAGINA
-                        _visib_pag = "visible" if _idx_pag == 0 else "hidden"
-                        _oport_paginas.append(
-                            f'<div class="oport-page" style="grid-area:1/1;visibility:{_visib_pag};">'
-                            + "".join(_oport_rows[_p_ini:_p_ini + _OPORT_POR_PAGINA]) +
-                            '</div>'
-                        )
-                    _oport_html = '<div class="oport-pages-wrap" style="display:grid;">' + "".join(_oport_paginas) + '</div>'
-
-                    _total_paginas_op = len(_oport_paginas)
-                    if _total_paginas_op > 1:
-                        _dots_op_html = "".join(
-                            f'<div class="oport-dot" onclick="oportIrPagina({_i})" '
-                            f'style="width:6px;height:6px;border-radius:50%;cursor:pointer;'
-                            f'transition:background .15s;background:{"#2e65b7" if _i == 0 else "#d1d9e6"};"></div>'
-                            for _i in range(_total_paginas_op)
-                        )
-                        _seta_esq_svg = (
-                            '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" '
-                            'stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">'
-                            '<polyline points="15 18 9 12 15 6"/></svg>'
-                        )
-                        _seta_dir_svg = (
-                            '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" '
-                            'stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">'
-                            '<polyline points="9 18 15 12 9 6"/></svg>'
-                        )
-                        _oport_pagina_html = (
-                            '<div style="display:flex;align-items:center;justify-content:center;gap:10px;margin-top:8px;">'
-                            f'<button type="button" aria-label="Ações anteriores" title="Ações anteriores" onclick="oportMudarPagina(-1)" style="cursor:pointer;display:flex;align-items:center;justify-content:center;width:28px;height:28px;border:1px solid #dbe3ec;border-radius:50%;background:#fff;">{_seta_esq_svg}</button>'
-                            f'<span id="oport-range" data-por-pagina="{_OPORT_POR_PAGINA}" data-total="{len(_oportunidades_top)}" style="font-size:11px;font-weight:700;color:#64748b;">1–{_OPORT_POR_PAGINA} de {len(_oportunidades_top)} ações</span>'
-                            f'<div style="display:flex;gap:5px;">{_dots_op_html}</div>'
-                            f'<button type="button" aria-label="Próximas ações" title="Próximas ações" onclick="oportMudarPagina(1)" style="cursor:pointer;display:flex;align-items:center;justify-content:center;width:28px;height:28px;border:1px solid #dbe3ec;border-radius:50%;background:#fff;">{_seta_dir_svg}</button>'
-                            '</div>'
-                        )
-                    else:
-                        _oport_pagina_html = ""
+                    _oport_html = "".join(_oport_rows)
+                    _oport_pagina_html = ""
 
                     _oport_count_badge_html = (
                         '<div style="margin-left:6px;padding:1px 7px;border-radius:8px;background:#eaf1fb;'
@@ -30323,39 +30284,6 @@ function irParaAreaPrioritaria() {{
         var txt = (btns[i].innerText || btns[i].textContent || '').replace(/\s+/g, ' ').trim();
         if (txt === alvo) {{ btns[i].click(); return; }}
     }}
-}}
-var _oportPaginaAtual = 0;
-function oportAtualizarPagina() {{
-    var paginas = document.querySelectorAll('.oport-page');
-    for (var i = 0; i < paginas.length; i++) {{
-        // visibility (não display): todas as páginas continuam ocupando
-        // a mesma célula do CSS grid, então a altura do card sempre
-        // acompanha a página mais alta — a navegação nunca se move.
-        paginas[i].style.visibility = (i === _oportPaginaAtual) ? 'visible' : 'hidden';
-        paginas[i].style.pointerEvents = (i === _oportPaginaAtual) ? 'auto' : 'none';
-    }}
-    var dots = document.querySelectorAll('.oport-dot');
-    for (var j = 0; j < dots.length; j++) {{
-        dots[j].style.background = (j === _oportPaginaAtual) ? '#2e65b7' : '#d1d9e6';
-    }}
-    var range = document.getElementById('oport-range');
-    if (range) {{
-        var porPagina = parseInt(range.getAttribute('data-por-pagina') || '2', 10);
-        var totalAcoes = parseInt(range.getAttribute('data-total') || '0', 10);
-        var inicio = (_oportPaginaAtual * porPagina) + 1;
-        var fim = Math.min(inicio + porPagina - 1, totalAcoes);
-        range.textContent = inicio + '–' + fim + ' de ' + totalAcoes + ' ações';
-    }}
-}}
-function oportMudarPagina(delta) {{
-    var total = document.querySelectorAll('.oport-page').length;
-    if (total === 0) return;
-    _oportPaginaAtual = (_oportPaginaAtual + delta + total) % total;
-    oportAtualizarPagina();
-}}
-function oportIrPagina(n) {{
-    _oportPaginaAtual = n;
-    oportAtualizarPagina();
 }}
 // Tooltip dos anéis: um iframe SEMPRE corta qualquer conteúdo que passe da
 // borda dele, mesmo redimensionando o iframe depois — não dá pra confiar

@@ -39628,11 +39628,15 @@ function enhanceAdsReport(root) {{
             }}
             clone.querySelectorAll('ul,ol').forEach(function(nested) {{ nested.remove(); }});
             var strong = clone.querySelector('strong');
-            var title = strong ? (strong.textContent || '').replace(/:\s*$/, '').trim() : ('Destaque ' + (index + 1));
+            var title = strong ? (strong.textContent || '').replace(/:\s*$/, '').trim() : '';
             var tituloHtml = strong ? strong.innerHTML : '';
             if (strong) strong.remove();
             var body = (clone.textContent || '').replace(/^\s*:\s*/, '').replace(/\s+/g, ' ').trim();
             if (nestedDetails.length) body += (body ? ' • ' : '') + nestedDetails.join(' • ');
+            if (!title && body) {{
+                title = body.split(/(?<=[.!?])\s/)[0].slice(0, 80).trim();
+                if (body.indexOf(title) === 0) body = body.slice(title.length).replace(/^[.!?\s]+/, '').trim();
+            }}
             if (!body && !title) return;
             var signature = (title + '|' + body).toLowerCase();
             if (seen.has(signature)) return;
@@ -47650,7 +47654,7 @@ function enhanceAdsReport(root) {{
             var strong = ACTIVE_TYPE === 'estrategia'
                 ? clone.querySelector(':scope > strong:first-child, :scope > p:first-child > strong:first-child')
                 : clone.querySelector('strong');
-            var title = strong ? (strong.textContent || '').replace(/:\s*$/, '').trim() : (ACTIVE_TYPE === 'estrategia' ? '' : 'Destaque ' + (index + 1));
+            var title = strong ? (strong.textContent || '').replace(/:\s*$/, '').trim() : '';
             var temCitacao = !!clone.querySelector('.gads-ad-citation');
             var preserveHtml = ACTIVE_TYPE === 'estrategia' || temCitacao;
             if (strong) strong.remove();
@@ -47664,6 +47668,10 @@ function enhanceAdsReport(root) {{
                 }}
             }}
             var body = (clone.textContent || '').replace(/^\s*:\s*/, '').replace(/\s+/g, ' ').trim();
+            if (!title && body) {{
+                title = body.split(/(?<=[.!?])\s/)[0].slice(0, 80).trim();
+                if (body.indexOf(title) === 0) body = body.slice(title.length).replace(/^[.!?\s]+/, '').trim();
+            }}
             if (ACTIVE_TYPE === 'estrategia' && !strong && grid.lastElementChild) {{
                 var anterior = grid.lastElementChild.querySelector('.ebook-card-text');
                 if (!anterior.textContent.trim() && !anterior.querySelector('ul,ol')) {{

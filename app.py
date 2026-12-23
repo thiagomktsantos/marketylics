@@ -31920,10 +31920,24 @@ function buildCards() {{
         var prevWrap = document.createElement('div');
         prevWrap.className = 'preview-wrap';
         var img = document.createElement('img');
-        img.src = 'https://api.microlink.io/?url=https://' + c.url + '&screenshot=true&meta=false&embed=screenshot.url';
+        var siteUrl = (c.url || '').trim();
+        if (siteUrl.indexOf('http://') !== 0 && siteUrl.indexOf('https://') !== 0) siteUrl = 'https://' + siteUrl;
+        var fontesPrevia = [
+            'https://api.microlink.io/?url=' + encodeURIComponent(siteUrl)
+                + '&screenshot=true&meta=false&embed=screenshot.url',
+            'https://s0.wp.com/mshots/v1/' + encodeURIComponent(siteUrl) + '?w=900',
+            'https://api.microlink.io/?url=' + encodeURIComponent(siteUrl)
+                + '&screenshot=true&meta=false&embed=screenshot.url&force=true'
+        ];
+        var fonteAtual = 0;
         img.loading = 'lazy';
         img.alt = 'Preview ' + c.nome;
         img.onerror = function() {{
+            fonteAtual += 1;
+            if (fonteAtual < fontesPrevia.length) {{
+                setTimeout(function() {{ img.src = fontesPrevia[fonteAtual]; }}, 600);
+                return;
+            }}
             prevWrap.innerHTML =
                 '<div class="preview-fallback">'
                 + '<svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#d1d5db" stroke-width="1.5"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>'
@@ -31931,6 +31945,7 @@ function buildCards() {{
                 + '</div>';
         }};
         img.addEventListener('load', function() {{ setTimeout(syncHeight, 100); }});
+        img.src = fontesPrevia[0];
         prevWrap.appendChild(img);
         card.appendChild(prevWrap);
 

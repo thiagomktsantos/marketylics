@@ -344,7 +344,12 @@ def _normalizar_ordinais_soltos_ads(html, amostras, empresas, renderizar_id):
 
     for indice in range(0, len(segmentos), 2):
         segmentos[indice] = ordinal.sub(trocar, segmentos[indice])
-    return "".join(segmentos)
+    resultado = "".join(segmentos)
+    resultado = re.sub(
+        r"\s*\(an[úu]ncio sem ID confirmado(?:, an[úu]ncio sem ID confirmado| e an[úu]ncio sem ID confirmado)*\)",
+        "", resultado, flags=re.I,
+    )
+    return resultado
 
 
 def _ocultar_abertura_especialista(texto):
@@ -46895,6 +46900,15 @@ setTimeout(syncHeightTabs, 800);
 .gads-extensions-section > article > h4 { margin:0 0 6px; color:#174557; }
 .gads-extensions-section > article > p:last-child { margin-bottom:0; }
 .sec-content.gads-extensions-section > :is(ul,ol) { display:block; margin:0; padding:0; list-style:none; }
+.sec-content.gads-extensions-section > :is(ul,ol) > li > :is(ul,ol) {
+    display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));
+    gap:10px; margin:10px 0 0; padding:0; list-style:none;
+}
+.sec-content.gads-extensions-section > :is(ul,ol) > li > :is(ul,ol) > li {
+    background:#fff; border:1px solid #cfe6ea; border-radius:10px; padding:10px 14px;
+    color:#174557; font-weight:600; list-style:none;
+}
+.sec-content.gads-extensions-section > :is(ul,ol) > li > :is(ul,ol) > li::before { content:none; }
 .sec-content.gads-extensions-section > :is(ul,ol) > li::before { content:none; }
 .sec-content.gads-message-section > :is(ul,ol) {
     display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));

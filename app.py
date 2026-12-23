@@ -39604,6 +39604,10 @@ function enhanceAdsReport(root) {{
     root.querySelectorAll('.sec-content:not(.test-priorities)').forEach(function(section) {{
         if (section.querySelector('li.meta-illustrated-finding')) return;
         if (ACTIVE_TYPE !== 'comparativo_ads' && section.querySelector('li .meta-ad-citation')) return;
+        section.querySelectorAll('ul > ul, ul > ol, ol > ul, ol > ol').forEach(function(list) {{
+            var parentItem = list.previousElementSibling;
+            if (parentItem && parentItem.tagName === 'LI') parentItem.appendChild(list);
+        }});
         var allItems = Array.from(section.querySelectorAll('li'));
         var items = allItems.filter(function(li) {{ return !li.parentElement.closest('li'); }});
         if (!items.length) return;
@@ -47636,11 +47640,11 @@ function enhanceAdsReport(root) {{
         if (ACTIVE_TYPE === 'estrategia') {{
             var tituloSecao = section.closest('.sec-card').querySelector('.sec-title').textContent;
             if (/an[áa]lise de formatos/i.test(tituloSecao)) section.classList.add('gads-strategy-formats');
-            section.querySelectorAll('ul > ul, ul > ol, ol > ul, ol > ol').forEach(function(list) {{
-                var parentItem = list.previousElementSibling;
-                if (parentItem && parentItem.tagName === 'LI') parentItem.appendChild(list);
-            }});
         }}
+        section.querySelectorAll('ul > ul, ul > ol, ol > ul, ol > ol').forEach(function(list) {{
+            var parentItem = list.previousElementSibling;
+            if (parentItem && parentItem.tagName === 'LI') parentItem.appendChild(list);
+        }});
         var allItems = Array.from(section.querySelectorAll('li'));
         var items = allItems.filter(function(li) {{ return !li.parentElement.closest('li'); }});
         if (!items.length) return;

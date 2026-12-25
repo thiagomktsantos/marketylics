@@ -16974,6 +16974,19 @@ def trocar_pagina(destino):
     st.session_state.editar_empresa = False
 
 
+def _eng_estimado_registro(registro) -> bool:
+    if not isinstance(registro, dict):
+        return False
+    if "eng_estimado" in registro:
+        return bool(registro.get("eng_estimado"))
+    return not bool(registro.get("posts"))
+
+
+def _conteudo_site_indisponivel(conteudo) -> bool:
+    texto = str(conteudo or "").strip()
+    return not texto or texto.startswith("[Erro ao acessar")
+
+
 def montar_contexto_concorrente(nome: str, *, fontes: set | None = None) -> str:
     """Monta um resumo em texto dos dados REAIS já coletados sobre um
     concorrente (ads, redes sociais, SEO), para alimentar o prompt da IA."""
@@ -17001,11 +17014,18 @@ def montar_contexto_concorrente(nome: str, *, fontes: set | None = None) -> str:
     if perfil_redes:
         if fontes is not None:
             fontes.add("Instagram")
-        partes.append(
-            f"Instagram ({perfil_redes.get('handle', '')}): "
-            f"{perfil_redes.get('seguidores', 0)} seguidores, "
-            f"engajamento de {perfil_redes.get('eng_pct', 0)}%."
-        )
+        if _eng_estimado_registro(perfil_redes):
+            partes.append(
+                f"Instagram ({perfil_redes.get('handle', '')}): "
+                f"{perfil_redes.get('seguidores', 0)} seguidores. "
+                "Sem publicações coletadas: engajamento não medido (não estime nem critique esse dado)."
+            )
+        else:
+            partes.append(
+                f"Instagram ({perfil_redes.get('handle', '')}): "
+                f"{perfil_redes.get('seguidores', 0)} seguidores, "
+                f"engajamento de {perfil_redes.get('eng_pct', 0)}%."
+            )
     else:
         partes.append("Redes sociais: nenhum dado coletado ainda.")
 
@@ -17410,7 +17430,13 @@ def gerar_relatorio_posicionamento(empresa_principal: dict, concorrentes_data: l
         return "Erro: Chave API Gemini não configurada."
 
     secoes = []
-    if empresa_principal.get("conteudo"):
+    sites_fora = []
+    def _motivo_fora(item):
+        conteudo = str(item.get("conteudo") or "").strip()
+        return "erro ao acessar o site" if conteudo.startswith("[Erro ao acessar") else "conteúdo vazio na extração"
+    if _conteudo_site_indisponivel(empresa_principal.get("conteudo")):
+        sites_fora.append(f"{empresa_principal.get('nome')} ({empresa_principal.get('url')}): {_motivo_fora(empresa_principal)}")
+    if empresa_principal.get("conteudo") and not _conteudo_site_indisponivel(empresa_principal.get("conteudo")):
         papel_principal = "MINHA EMPRESA" if _papel_empresa_analise(
             empresa_principal.get("nome"), {"nome": empresa_referencia},
         ) else "EMPRESA DE REFERÊNCIA NA AMOSTRA"
@@ -17420,7 +17446,9 @@ def gerar_relatorio_posicionamento(empresa_principal: dict, concorrentes_data: l
 """)
 
     for c in concorrentes_data:
-        if c.get("conteudo"):
+        if _conteudo_site_indisponivel(c.get("conteudo")):
+            sites_fora.append(f"{c.get('nome')} ({c.get('url')}): {_motivo_fora(c)}")
+        if c.get("conteudo") and not _conteudo_site_indisponivel(c.get("conteudo")):
             secoes.append(f"""
 ## CONCORRENTE — {c['nome']} ({c['url']})
 {c['conteudo'][:3000]}
@@ -17434,10 +17462,11 @@ Você é um especialista em marketing digital e inteligência competitiva.
 Analise o conteúdo extraído dos sites abaixo e gere um **Relatório de Posicionamento Competitivo** completo em português.
 
 {''.join(secoes)}
+{('Sites fora da amostra (conteúdo indisponível, NÃO analise nem invente dados sobre eles): ' + '; '.join(sites_fora) + '.') if sites_fora else ''}
 
 ---
 
-O relatório deve conter:
+Analise somente as empresas com conteúdo acima. O relatório deve conter:
 
 ### 1. 📌 Proposta de Valor
 Para cada empresa, identifique a proposta de valor central comunicada no site.
@@ -17470,9 +17499,10 @@ Seja direto, objetivo e use dados do conteúdo real dos sites.
             },
         )
         unidade = "site" if len(secoes) == 1 else "sites"
-        return resposta.text + _nota_base_analise_ads(
-            f"Conteúdo textual extraído de {len(secoes)} {unidade}. A amostra usa até 3.000 caracteres por site."
-        )
+        base = f"Conteúdo textual extraído de {len(secoes)} {unidade}. A amostra usa até 3.000 caracteres por site."
+        if sites_fora:
+            base += " Fora da amostra: " + "; ".join(sites_fora) + "."
+        return resposta.text + _nota_base_analise_ads(base)
     except Exception as e:
         return f"Erro ao gerar relatório: {e}"
 
@@ -27556,7 +27586,7 @@ elif st.session_state.pagina == "geral":
     import json as _json
     import math as _math
 
-    def calcular_score_bio(bio: str, ext_url: str, seguidores: int, eng_pct: float) -> dict:
+    def calcular_score_bio(bio: str, ext_url: str, seguidores: int, eng_pct: float, eng_estimado: bool = False) -> dict:
         score = 0
         criterios = []
 
@@ -27608,7 +27638,10 @@ elif st.session_state.pagina == "geral":
         else:
             criterios.append({"label": "CTA na bio", "ok": False, "pts": 0, "peso": 15})
 
-        if eng_pct >= 3.0:
+        if eng_estimado:
+            criterios.append({"label": "Diferenciação no mercado (sem publicações coletadas)", "ok": False, "pts": 0, "peso": 0})
+            score = round(score / 90 * 100) if score else 0
+        elif eng_pct >= 3.0:
             score += 10
             criterios.append({"label": "Diferenciação no mercado", "ok": True, "pts": 10, "peso": 10})
         elif eng_pct >= 1.5:
@@ -28825,7 +28858,7 @@ function setHeightGeral(isOpen) {{
 
                 bio_txt_geral = (r.get("bio") or "").replace("<","&lt;").replace(">","&gt;")
                 ext_url_geral = (r.get("external_url") or "").strip()
-                score_geral   = calcular_score_bio(bio_txt_geral, ext_url_geral, r.get("seguidores",0), r.get("eng_pct",0.0))
+                score_geral   = calcular_score_bio(bio_txt_geral, ext_url_geral, r.get("seguidores",0), r.get("eng_pct",0.0), eng_estimado=_eng_estimado_registro(r))
 
                 posts_lista = r.get("posts",[])
                 n_fotos     = sum(1 for p in posts_lista if not p.get("is_video") and p.get("media_type",1) != 8)
@@ -29653,6 +29686,7 @@ function setHeightGeral(isOpen) {{
                             (_r_leve.get("external_url") or "").strip(),
                             _r_leve.get("seguidores", 0),
                             _r_leve.get("eng_pct", 0.0),
+                            eng_estimado=_eng_estimado_registro(_r_leve),
                         )
                         _areas_leve.append(_sc_redes_leve["score"])
                     _seo_leve = _entrada_cache_por_nome(seo_cache, _nome_emp)
@@ -31385,6 +31419,13 @@ html, body {{ background:transparent; font-family:'DM Sans',sans-serif; overflow
 
                 _render_modal_site("lendo", s["nome"], 15)
                 conteudo_site = extrair_conteudo_site(s["url"])
+                if _conteudo_site_indisponivel(conteudo_site):
+                    modal_site_placeholder.empty()
+                    st.session_state[f"sites_analise_{idx_s}"] = (
+                        "⚠️ Não foi possível ler o conteúdo deste site agora, então a análise não foi gerada "
+                        "para não inventar dados. Confira o endereço e tente de novo."
+                    )
+                    st.rerun()
 
                 _render_modal_site("enviando", s["nome"], 50)
                 try:
@@ -31502,7 +31543,7 @@ Seja direto e objetivo, baseando-se apenas no conteúdo real do site.
                 raise RuntimeError(relatorio or "A análise de sites retornou vazia.")
 
 
-            nomes_com_url = [f"{s['nome']} ({s['url']})" for s in sites_disponiveis]
+            nomes_com_url = [f"{s['nome']} ({s['url']})" for s in sites_disponiveis if not _conteudo_site_indisponivel(relatorio_sites.get(s["url"]))]
             titulo_auto = f"Relatório Geral — {' vs. '.join(nomes_com_url)} — {_agora_usuario().strftime('%d/%m/%Y %H:%M')}"
 
             res = supabase.table("ci_dados").select("analises_salvas").eq("user_id", user_id).execute()
@@ -50080,7 +50121,7 @@ function setHeight(isOpen) {{
             pass
         return {}
 
-    def calcular_score_bio(bio: str, ext_url: str, seguidores: int, eng_pct: float) -> dict:
+    def calcular_score_bio(bio: str, ext_url: str, seguidores: int, eng_pct: float, eng_estimado: bool = False) -> dict:
         score = 0
         criterios = []
 
@@ -50132,7 +50173,10 @@ function setHeight(isOpen) {{
         else:
             criterios.append({"label": "CTA na bio", "ok": False})
 
-        if eng_pct >= 3.0:
+        if eng_estimado:
+            criterios.append({"label": "Diferenciação no mercado (sem publicações coletadas)", "ok": False})
+            score = round(score / 90 * 100) if score else 0
+        elif eng_pct >= 3.0:
             score += 10
             criterios.append({"label": "Diferenciação no mercado", "ok": True})
         elif eng_pct >= 1.5:
@@ -50779,7 +50823,7 @@ setTimeout(syncHeightNav, 800);
         if r.get("erro_coleta_posts"):
             st.warning(r["erro_coleta_posts"] + (" Exibindo as postagens salvas." if posts_list else ""))
 
-        score_data    = calcular_score_bio(bio_txt, ext_url, r.get("seguidores", 0), r.get("eng_pct", 0.0))
+        score_data    = calcular_score_bio(bio_txt, ext_url, r.get("seguidores", 0), r.get("eng_pct", 0.0), eng_estimado=_eng_estimado_registro(r))
         score_val     = score_data["score"]
         score_cls     = score_data["classificacao"]
         score_icon    = score_data["classificacao_icon"]
@@ -50871,7 +50915,7 @@ Analise o perfil do Instagram abaixo e responda em português de forma direta e 
 
 Bio: "{bio_txt}"
 Perfil: {r.get('handle','')} — {r.get('nome_exibido','')}
-Seguidores: {r.get('seguidores',0)} | Engajamento: {r.get('eng_pct',0):.2f}%
+Seguidores: {r.get('seguidores',0)}{'' if _eng_estimado_registro(r) else f" | Engajamento: {r.get('eng_pct',0):.2f}%"}{' | Engajamento não medido: sem publicações coletadas, não avalie esse dado.' if _eng_estimado_registro(r) else ''}
 
 Responda com:
 ### Posicionamento
@@ -50893,7 +50937,7 @@ Escreva uma versão melhorada da bio (máx. 150 caracteres).
                             'empresa': r["nome"],
                         },
                     )
-                    texto_com_base = resp.text + _nota_base_analise_ads("1 perfil do Instagram. Foram usados a bio, o nome do perfil, o total de seguidores e o engajamento coletado.")
+                    texto_com_base = resp.text + _nota_base_analise_ads("1 perfil do Instagram. Foram usados a bio, o nome do perfil e o total de seguidores." + ("" if _eng_estimado_registro(r) else " Engajamento coletado das publicações."))
                     st.session_state[chave_bio_ia] = texto_com_base
 
                     import datetime as _dt_redes
@@ -52077,7 +52121,7 @@ setTimeout(syncHeight, 300); setTimeout(syncHeight, 800); setTimeout(syncHeight,
         perfil_ctx = f"""
 Perfil: {r.get('handle','')} — {r.get('nome_exibido','')}
 Bio: {r.get('bio','')}
-Seguidores: {r.get('seguidores',0)} | Posts: {r.get('total_posts',0)} | Eng. médio: {r.get('eng_medio',0)} ({r.get('eng_pct',0):.2f}%)
+Seguidores: {r.get('seguidores',0)} | Posts: {r.get('total_posts',0)}{'' if _eng_estimado_registro(r) else f" | Eng. médio: {r.get('eng_medio',0)} ({r.get('eng_pct',0):.2f}%)"}{' | Engajamento não medido: sem publicações coletadas, não avalie esse dado.' if _eng_estimado_registro(r) else ''}
 Últimos posts:
 {resumo_posts}
 """

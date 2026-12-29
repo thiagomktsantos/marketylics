@@ -55933,6 +55933,17 @@ elif st.session_state.pagina == "admin_planos":
                     .st-key-admin_planilha_usuarios [data-testid="stCheckbox"] {
                         padding-top: 8px;
                     }
+                    /* Colunas internas da coluna Ações (Bloquear/Excluir):
+                       sem o padding/borda das colunas da planilha, para os
+                       botões ficarem alinhados com o select de plano, sem
+                       margem em cima/nas laterais nem linha embaixo. */
+                    .st-key-admin_planilha_usuarios [data-testid="stColumn"] [data-testid="stHorizontalBlock"] {
+                        gap: 6px !important;
+                    }
+                    .st-key-admin_planilha_usuarios [data-testid="stColumn"] [data-testid="stColumn"] {
+                        border: none;
+                        padding: 0;
+                    }
                     </style>
                     """,
                     unsafe_allow_html=True,

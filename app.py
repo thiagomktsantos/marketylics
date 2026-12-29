@@ -55927,13 +55927,26 @@ elif st.session_state.pagina == "admin_planos":
                         return "?"
                     return "✓" if valor else "—"
 
+                # Etiqueta do plano nas mesmas cores do selo do menu
+                # (rodapé): o st.dataframe não renderiza badge, então a
+                # tabela por usuário é HTML, na mesma ordem da consulta
+                # (conta mais antiga primeiro) e com rolagem própria.
+                _CORES_ETIQUETA_PLANO = {
+                    "free": ("#2a3547", "#8a9bb0"),
+                    "starter": ("#1d3a52", "#5ab3ec"),
+                    "pro": ("#1d4a3a", "#4fd694"),
+                    "agencia": ("#4a2f5c", "#c98fed"),
+                }
+
                 _linhas_usuarios = []
                 for _usuario in _funil["usuarios"]:
+                    _plano_chave = _planos.normalizar_plano(_usuario["plano"])
                     _linha_usuario = {
                         "E-mail": _usuario["email"],
-                        "Plano": _planos.PLANO_LABELS[
-                            _planos.normalizar_plano(_usuario["plano"])
-                        ],
+                        "Plano": (
+                            _plano_chave,
+                            _planos.PLANO_LABELS[_plano_chave],
+                        ),
                         "Desde": _planos.formatar_data_conta(
                             _usuario["conta_criada_em"]
                         ),
@@ -55953,10 +55966,76 @@ elif st.session_state.pagina == "admin_planos":
                         _usuario["ultima_atividade"]
                     )
                     _linhas_usuarios.append(_linha_usuario)
-                st.dataframe(
-                    pd.DataFrame(_linhas_usuarios),
-                    hide_index=True,
-                    use_container_width=True,
+
+                _colunas_usuarios = (
+                    list(_linhas_usuarios[0]) if _linhas_usuarios else []
+                )
+                _estilo_th = (
+                    "text-align:left;padding:8px 12px;background:#f8fafc;"
+                    "color:#334155;font-weight:600;white-space:nowrap;"
+                    "border-bottom:1px solid #e6eaf0;position:sticky;top:0"
+                )
+                _estilo_td = (
+                    "padding:8px 12px;white-space:nowrap;color:#1f2937;"
+                    "border-bottom:1px solid #eef2f7"
+                )
+                _cabecalho_usuarios = "".join(
+                    f'<th style="{_estilo_th}">{html.escape(_coluna)}</th>'
+                    for _coluna in _colunas_usuarios
+                )
+                _corpo_usuarios = []
+                for _linha_usuario in _linhas_usuarios:
+                    _celulas = []
+                    for _coluna in _colunas_usuarios:
+                        _valor = _linha_usuario[_coluna]
+                        if _coluna == "Plano":
+                            _fundo_plano, _cor_plano = (
+                                _CORES_ETIQUETA_PLANO.get(
+                                    _valor[0],
+                                    _CORES_ETIQUETA_PLANO["free"],
+                                )
+                            )
+                            _celulas.append(
+                                f'<td style="{_estilo_td}">'
+                                f'<span style="display:inline-block;'
+                                f"background:{_fundo_plano};"
+                                f"color:{_cor_plano};font-size:10px;"
+                                f"font-weight:700;letter-spacing:0.5px;"
+                                f'padding:2px 8px;border-radius:20px">'
+                                f"{html.escape(_valor[1])}</span></td>"
+                            )
+                        elif _coluna in _rotulos_curtos.values():
+                            _cor_check = (
+                                "#16a34a"
+                                if str(_valor).startswith("✓")
+                                else (
+                                    "#d97706"
+                                    if _valor == "?"
+                                    else "#9ca3af"
+                                )
+                            )
+                            _celulas.append(
+                                f'<td style="{_estilo_td};text-align:center;'
+                                f'font-weight:700;color:{_cor_check}">'
+                                f"{html.escape(str(_valor))}</td>"
+                            )
+                        else:
+                            _celulas.append(
+                                f'<td style="{_estilo_td}">'
+                                f"{html.escape(str(_valor))}</td>"
+                            )
+                    _corpo_usuarios.append(
+                        "<tr>" + "".join(_celulas) + "</tr>"
+                    )
+                st.markdown(
+                    '<div style="overflow:auto;max-height:640px;'
+                    'border:1px solid #e6eaf0;border-radius:8px">'
+                    '<table style="width:100%;border-collapse:collapse;'
+                    'font-size:14px">'
+                    f"<thead><tr>{_cabecalho_usuarios}</tr></thead>"
+                    f"<tbody>{''.join(_corpo_usuarios)}</tbody>"
+                    "</table></div>",
+                    unsafe_allow_html=True,
                 )
                 st.caption(
                     "Fontes: conta/plano de perfis_usuario; Empresa e "

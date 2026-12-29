@@ -31,6 +31,7 @@ import funil_uso as _funil_uso
 import auth_sessao as _auth_sessao
 import admin_contas as _admin_contas
 import diagnostico_ui as _diagnostico_ui
+import extensoes_gads as _extensoes_gads
 
 # ---- Relatório em PDF: a mesma análise da plataforma, formatada ----
 # O PDF reproduz integralmente o texto exibido/exportado em cada tela
@@ -16779,13 +16780,21 @@ def _ocr_com_extensoes_gads(anuncios, user_id):
                 elif isinstance(item, str):
                     titulo, _, descricao = item.partition(" — ")
                     titulo, descricao = titulo.strip(), descricao.strip()
+                    if descricao and re.fullmatch(r"(?i)dia\s+\d{1,2}", titulo):
+                        # "Dia 5 — Avenged Sevenfold" é o título inteiro do
+                        # sitelink, não título + descrição.
+                        titulo, descricao = f"{titulo} — {descricao}", ""
                 else:
                     continue
                 anterior = extensoes.get(titulo.casefold())
                 if titulo and (not anterior or (descricao and not anterior["descricao"])):
                     extensoes[titulo.casefold()] = {"titulo": titulo, "descricao": descricao}
         if extensoes:
-            base["sitelinks"] = list(extensoes.values())
+            # Junta fragmentos salvos quebrados no travessão ("Dia 5" +
+            # "Avenged Sevenfold") num sitelink inteiro.
+            base["sitelinks"] = _extensoes_gads.normalizar_sitelinks(
+                list(extensoes.values())
+            )
         enriquecidos.append({**anuncio, "ocr_estruturado": base, "ocr_texto": base.get("ocr_texto") or anuncio.get("ocr_texto")})
     return enriquecidos
 
@@ -16807,11 +16816,8 @@ def _titulos_sitelinks_gads(anuncio):
     estruturado = _ocr_regression_parse_dict(anuncio.get("ocr_estruturado")) or {}
     sitelinks = estruturado.get("sitelinks") or []
     titulos = {}
-    for item in sitelinks:
-        if isinstance(item, dict):
-            titulo = " ".join(str(item.get("titulo") or "").split())
-            if titulo:
-                titulos.setdefault(titulo.casefold(), titulo)
+    for titulo in _extensoes_gads.titulos_extensoes(sitelinks):
+        titulos.setdefault(titulo.casefold(), titulo)
     return list(titulos.values())
 
 
@@ -29291,23 +29297,14 @@ function setHeightGeral(isOpen) {{
                 _destinos[_dest] += 1
 
             _extensoes = _e.get("sitelinks") or _ad.get("sitelinks") or []
-            if _extensoes:
+            # Cada sitelink é um item inteiro: fragmentos salvos quebrados
+            # no travessão ("Dia 5" + "Avenged Sevenfold") voltam a ser um
+            # só, e o total conta extensões, não metades.
+            _titulos_extensao = _extensoes_gads.titulos_extensoes(_extensoes)
+            if _titulos_extensao:
                 _ads_com_extensao += 1
-                _total_extensoes += len(_extensoes) if isinstance(_extensoes, (list, tuple)) else 1
-                _titulos_extensao_ad = set()
-                _lista_extensoes = _extensoes if isinstance(_extensoes, (list, tuple)) else [_extensoes]
-                for _extensao in _lista_extensoes:
-                    if isinstance(_extensao, dict):
-                        _titulo_extensao = (
-                            _extensao.get("titulo") or _extensao.get("title")
-                            or _extensao.get("texto") or _extensao.get("text") or ""
-                        )
-                    else:
-                        _titulo_extensao = str(_extensao or "").split(" — ", 1)[0]
-                    _titulo_extensao = re.sub(r"\s+", " ", str(_titulo_extensao or "")).strip()
-                    if _titulo_extensao:
-                        _titulos_extensao_ad.add(_titulo_extensao)
-                for _titulo_extensao in _titulos_extensao_ad:
+                _total_extensoes += len(_titulos_extensao)
+                for _titulo_extensao in set(_titulos_extensao):
                     _extensoes_contagem[_titulo_extensao] += 1
 
         return {

@@ -55683,19 +55683,11 @@ elif st.session_state.pagina == "admin_planos":
                 )
                 _corpo_resumo = []
                 for _plano_resumo in _planos.PLANOS:
-                    _fundo_plano, _cor_plano = _CORES_ETIQUETA_PLANO.get(
-                        _plano_resumo, _CORES_ETIQUETA_PLANO["free"]
-                    )
                     _corpo_resumo.append(
                         "<tr>"
                         f'<td style="{_estilo_td_admin}">'
-                        f'<span style="display:inline-block;'
-                        f"background:{_fundo_plano};color:{_cor_plano};"
-                        f"font-size:10px;font-weight:700;"
-                        f"letter-spacing:0.5px;padding:2px 8px;"
-                        f'border-radius:20px">'
                         f"{html.escape(_planos.PLANO_LABELS[_plano_resumo])}"
-                        f"</span></td>"
+                        f"</td>"
                         f'<td style="{_estilo_td_admin}">'
                         f"{html.escape(str(_contagem_planos[_plano_resumo]))}"
                         f"</td></tr>"

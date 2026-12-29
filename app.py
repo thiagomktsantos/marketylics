@@ -56027,10 +56027,10 @@ elif st.session_state.pagina == "admin_planos":
                         if _qtd_etapa:
                             _celula = f"✓ ({_qtd_etapa})"
                         _linha_usuario[_rotulos_curtos[_chave]] = _celula
-                    _linha_usuario["Última etapa"] = _funil_uso.ROTULOS_ETAPAS[
+                    _linha_usuario["Últ. etapa"] = _funil_uso.ROTULOS_ETAPAS[
                         _usuario["ultima_etapa"]
                     ]
-                    _linha_usuario["Última atividade"] = _funil_uso.formatar_data(
+                    _linha_usuario["Últ. atividade"] = _funil_uso.formatar_data(
                         _usuario["ultima_atividade"]
                     )
                     _linhas_usuarios.append(_linha_usuario)

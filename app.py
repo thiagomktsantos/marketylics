@@ -55868,39 +55868,76 @@ elif st.session_state.pagina == "admin_planos":
                     )
 
                 st.markdown("##### Funil — quantos chegaram em cada etapa")
-                _linhas_resumo = []
-                for _linha in _funil["resumo"]:
-                    _linhas_resumo.append(
-                        {
-                            "Etapa": _linha["rotulo"],
-                            "Usuários": (
-                                _linha["usuarios"]
-                                if _linha["conhecidos"]
-                                else None
-                            ),
-                            "% do total": (
-                                round(_linha["pct_total"])
-                                if _linha["pct_total"] is not None
-                                else None
-                            ),
-                            "% da etapa anterior": (
-                                f"{_linha['pct_anterior']:.0f}%"
-                                if _linha["pct_anterior"] is not None
-                                else "—"
-                            ),
-                            "Pararam aqui": _linha["pararam"],
-                        }
+                # Cabeçalho padrão da Administração: o mesmo escuro da
+                # planilha de usuários (fundo #16283f, texto branco,
+                # peso 700). Vale para as duas tabelas desta aba; o
+                # st.dataframe desenha o cabeçalho em canvas e não
+                # aceita esse estilo, então o funil também é HTML.
+                _estilo_th_admin = (
+                    "text-align:left;padding:11px 12px;"
+                    "background:#16283f;color:#ffffff;font-weight:700;"
+                    "white-space:nowrap"
+                )
+                _estilo_td_admin = (
+                    "padding:8px 12px;white-space:nowrap;color:#1f2937;"
+                    "border-bottom:1px solid #eef2f7"
+                )
+                _cabecalho_funil = "".join(
+                    f'<th style="{_estilo_th_admin}">'
+                    f"{html.escape(_coluna)}</th>"
+                    for _coluna in (
+                        "Etapa", "Usuários", "% do total",
+                        "% da etapa anterior", "Pararam aqui",
                     )
-                st.dataframe(
-                    pd.DataFrame(_linhas_resumo),
-                    hide_index=True,
-                    use_container_width=True,
-                    column_config={
-                        "% do total": st.column_config.ProgressColumn(
-                            "% do total", min_value=0, max_value=100,
-                            format="%d%%",
-                        ),
-                    },
+                )
+                _corpo_funil = []
+                for _linha in _funil["resumo"]:
+                    _usuarios_funil = (
+                        str(_linha["usuarios"])
+                        if _linha["conhecidos"]
+                        else "—"
+                    )
+                    if _linha["pct_total"] is not None:
+                        _pct_total = round(_linha["pct_total"])
+                        _celula_pct = (
+                            '<span style="display:inline-block;'
+                            'width:110px;height:8px;border-radius:4px;'
+                            'background:#e6eaf0;vertical-align:middle;'
+                            'margin-right:8px">'
+                            '<span style="display:block;height:8px;'
+                            'border-radius:4px;background:#2563eb;'
+                            f'width:{max(0, min(100, _pct_total))}%">'
+                            f"</span></span>{_pct_total}%"
+                        )
+                    else:
+                        _celula_pct = "—"
+                    _pct_anterior = (
+                        f"{_linha['pct_anterior']:.0f}%"
+                        if _linha["pct_anterior"] is not None
+                        else "—"
+                    )
+                    _corpo_funil.append(
+                        "<tr>"
+                        f'<td style="{_estilo_td_admin}">'
+                        f"{html.escape(str(_linha['rotulo']))}</td>"
+                        f'<td style="{_estilo_td_admin}">'
+                        f"{html.escape(_usuarios_funil)}</td>"
+                        f'<td style="{_estilo_td_admin}">{_celula_pct}</td>'
+                        f'<td style="{_estilo_td_admin}">'
+                        f"{html.escape(_pct_anterior)}</td>"
+                        f'<td style="{_estilo_td_admin}">'
+                        f"{html.escape(str(_linha['pararam']))}</td>"
+                        "</tr>"
+                    )
+                st.markdown(
+                    '<div style="overflow:auto;border:1px solid #e6eaf0;'
+                    'border-radius:8px">'
+                    '<table style="width:100%;border-collapse:collapse;'
+                    'font-size:14px">'
+                    f"<thead><tr>{_cabecalho_funil}</tr></thead>"
+                    f"<tbody>{''.join(_corpo_funil)}</tbody>"
+                    "</table></div>",
+                    unsafe_allow_html=True,
                 )
                 st.caption(
                     f"{_funil['total_usuarios']} usuário(s) na lista. "
@@ -55972,15 +56009,10 @@ elif st.session_state.pagina == "admin_planos":
                 _colunas_usuarios = (
                     list(_linhas_usuarios[0]) if _linhas_usuarios else []
                 )
-                _estilo_th = (
-                    "text-align:left;padding:8px 12px;background:#f8fafc;"
-                    "color:#334155;font-weight:600;white-space:nowrap;"
-                    "border-bottom:1px solid #e6eaf0;position:sticky;top:0"
-                )
-                _estilo_td = (
-                    "padding:8px 12px;white-space:nowrap;color:#1f2937;"
-                    "border-bottom:1px solid #eef2f7"
-                )
+                # Mesmo cabeçalho padrão da tabela do funil e da
+                # planilha de usuários, fixo ao rolar a lista.
+                _estilo_th = _estilo_th_admin + ";position:sticky;top:0"
+                _estilo_td = _estilo_td_admin
                 _cabecalho_usuarios = "".join(
                     f'<th style="{_estilo_th}">{html.escape(_coluna)}</th>'
                     for _coluna in _colunas_usuarios

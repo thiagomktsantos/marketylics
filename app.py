@@ -56015,11 +56015,12 @@ elif st.session_state.pagina == "admin_planos":
                     }
                     for _chave, _rotulo in _funil_uso.ETAPAS:
                         _celula = _check(_usuario["etapas"].get(_chave))
-                        if (
-                            _chave == "concorrentes"
-                            and _usuario["qtd_concorrentes"]
-                        ):
-                            _celula = f"✓ ({_usuario['qtd_concorrentes']})"
+                        # Quantidade entre parênteses igual à coluna
+                        # Concorrentes: ✓ (12). Zero mantém — e fonte
+                        # indisponível mantém ? (quantidade None).
+                        _qtd_etapa = _usuario.get("quantidades", {}).get(_chave)
+                        if _qtd_etapa:
+                            _celula = f"✓ ({_qtd_etapa})"
                         _linha_usuario[_rotulos_curtos[_chave]] = _celula
                     _linha_usuario["Última etapa"] = _funil_uso.ROTULOS_ETAPAS[
                         _usuario["ultima_etapa"]
@@ -56115,7 +56116,8 @@ elif st.session_state.pagina == "admin_planos":
                     unsafe_allow_html=True,
                 )
                 st.caption(
-                    "Plano e desde ao passar o mouse sobre o e-mail. "
+                    "Plano e desde ao passar o mouse sobre o e-mail; o número "
+                    "entre parênteses é quantas vezes a etapa foi feita. "
                     "Fontes: conta/plano de perfis_usuario; Empresa e "
                     "Concorr. do cadastro salvo hoje (apagar o cadastro "
                     "desmarca); coletas e análise do histórico de "

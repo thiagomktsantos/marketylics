@@ -29,6 +29,7 @@ import planos as _planos
 import uso as _uso
 import funil_uso as _funil_uso
 import auth_sessao as _auth_sessao
+import admin_contas as _admin_contas
 import diagnostico_ui as _diagnostico_ui
 
 # ---- Relatório em PDF: a mesma análise da plataforma, formatada ----
@@ -3137,13 +3138,31 @@ def carregar_perfil_usuario(user, *, forcar=False):
             on_conflict="user_id",
             ignore_duplicates=True,
         ).execute()
-        res = (
-            supabase.table("perfis_usuario")
-            .select("user_id,email,plano,is_admin,criado_em,atualizado_em")
-            .eq("user_id", user_id)
-            .limit(1)
-            .execute()
-        )
+        try:
+            res = (
+                supabase.table("perfis_usuario")
+                .select(
+                    "user_id,email,plano,is_admin,bloqueado,"
+                    "criado_em,atualizado_em"
+                )
+                .eq("user_id", user_id)
+                .limit(1)
+                .execute()
+            )
+            st.session_state["_bloqueio_disponivel"] = True
+        except Exception as _exc_bloqueado:
+            # Migração de bloqueio ainda não rodada: lê sem a coluna
+            # para planos/admin continuarem funcionando como antes.
+            if "bloqueado" not in str(_exc_bloqueado):
+                raise
+            st.session_state["_bloqueio_disponivel"] = False
+            res = (
+                supabase.table("perfis_usuario")
+                .select("user_id,email,plano,is_admin,criado_em,atualizado_em")
+                .eq("user_id", user_id)
+                .limit(1)
+                .execute()
+            )
         perfil = (res.data or [{}])[0]
         if not perfil:
             raise RuntimeError("perfil não encontrado após garantir a linha")
@@ -3151,6 +3170,7 @@ def carregar_perfil_usuario(user, *, forcar=False):
         st.session_state.plano_usuario = plano
         st.session_state.is_admin = bool(perfil.get("is_admin")) or admin_bootstrap
         st.session_state["_perfil_db_admin"] = bool(perfil.get("is_admin"))
+        st.session_state["_conta_bloqueada"] = bool(perfil.get("bloqueado"))
         st.session_state["_perfil_disponivel"] = True
         st.session_state.pop("_perfil_erro", None)
         _registrar_plano_usuario(user_id, plano)
@@ -3161,9 +3181,39 @@ def carregar_perfil_usuario(user, *, forcar=False):
         st.session_state.plano_usuario = "pro"
         st.session_state.is_admin = admin_bootstrap
         st.session_state["_perfil_db_admin"] = False
+        st.session_state["_conta_bloqueada"] = False
         st.session_state["_perfil_disponivel"] = False
         st.session_state["_perfil_erro"] = f"{type(exc).__name__}: {exc}"
         _registrar_plano_usuario(user_id, "pro")
+
+def _conta_esta_bloqueada(user_id) -> bool:
+    """True se a conta foi bloqueada pelo admin. Sem a migração de
+    bloqueio (coluna inexistente) ou com o banco indisponível, False:
+    o bloqueio nunca derruba o login por erro de leitura."""
+    if not user_id:
+        return False
+    try:
+        res = (
+            supabase.table("perfis_usuario")
+            .select("bloqueado")
+            .eq("user_id", str(user_id))
+            .limit(1)
+            .execute()
+        )
+        return bool(res.data and res.data[0].get("bloqueado"))
+    except Exception:
+        return False
+
+
+def _barrar_se_bloqueada(user) -> bool:
+    """Encerra a sessão se a conta estiver bloqueada. Retorna True
+    quando barrou (quem chama faz o rerun para a tela de login)."""
+    if not user or not _conta_esta_bloqueada(getattr(user, "id", None)):
+        return False
+    logout_supabase()
+    st.session_state["_login_erro"] = _admin_contas.mensagem_conta_bloqueada()
+    return True
+
 
 def _contar_midias_do_mes(user_id: str):
     """Conta quantos ANÚNCIOS distintos (ad_id) já tiveram pelo menos uma
@@ -16390,6 +16440,12 @@ def login_supabase(email: str, senha: str):
         try:
             res = supabase.auth.sign_in_with_password({"email": email, "password": senha})
             if res.user:
+                if _conta_esta_bloqueada(res.user.id):
+                    try:
+                        supabase.auth.sign_out()
+                    except Exception:
+                        pass
+                    return None, _admin_contas.mensagem_conta_bloqueada()
                 garantir_linha_usuario(res.user.id)
                 print(
                     f"[AUTH-V222] login concluido tentativa={_tentativa + 1}/3",
@@ -16999,6 +17055,16 @@ def _tentar_restaurar_sessao(refresh_token):
     usuario_restaurado = getattr(sessao_restaurada, "user", None)
     if not usuario_restaurado:
         _agendar_acao_cookie("remover")
+        return False
+    if _conta_esta_bloqueada(usuario_restaurado.id):
+        try:
+            supabase.auth.sign_out()
+        except Exception:
+            pass
+        _agendar_acao_cookie("remover")
+        st.session_state["_login_erro"] = (
+            _admin_contas.mensagem_conta_bloqueada()
+        )
         return False
     garantir_linha_usuario(usuario_restaurado.id)
     st.session_state.logado = True
@@ -22015,6 +22081,16 @@ if (
 # login, sessão restaurada por cookie e cadastro com sessão imediata.
 if st.session_state.get("user"):
     carregar_perfil_usuario(st.session_state.user)
+    # Conta bloqueada com a sessão já aberta: confere a cada 60s e
+    # derruba a sessão (admin nunca é bloqueado, nem precisa checar).
+    if not usuario_eh_admin():
+        _agora_bloqueio = time.time()
+        if _agora_bloqueio - float(
+            st.session_state.get("_bloqueio_checado_em", 0)
+        ) >= 60:
+            st.session_state["_bloqueio_checado_em"] = _agora_bloqueio
+            if _barrar_se_bloqueada(st.session_state.user):
+                st.rerun()
 
 with st.sidebar:
 
@@ -55401,15 +55477,21 @@ elif st.session_state.pagina == "admin_planos":
                 placeholder="parte do e-mail…",
                 key="_admin_busca_email",
             ).strip()
+            _flash_acao_admin = st.session_state.pop("_admin_acao_flash", None)
+            if _flash_acao_admin:
+                st.success(_flash_acao_admin)
 
             _data_conta_disponivel = True
+            _bloqueio_disponivel = True
 
-            def _consultar_perfis_admin(com_data_conta):
-                _campos_perfis = (
-                    "user_id,email,plano,is_admin,conta_criada_em,criado_em,atualizado_em"
-                    if com_data_conta
-                    else "user_id,email,plano,is_admin,criado_em,atualizado_em"
-                )
+            def _consultar_perfis_admin(com_data_conta, com_bloqueio=True):
+                _campos_lista = ["user_id", "email", "plano", "is_admin"]
+                if com_bloqueio:
+                    _campos_lista.append("bloqueado")
+                if com_data_conta:
+                    _campos_lista.append("conta_criada_em")
+                _campos_lista += ["criado_em", "atualizado_em"]
+                _campos_perfis = ",".join(_campos_lista)
                 _consulta = (
                     supabase.table("perfis_usuario")
                     .select(_campos_perfis)
@@ -55426,15 +55508,22 @@ elif st.session_state.pagina == "admin_planos":
 
             try:
                 try:
-                    _perfis_admin = _consultar_perfis_admin(True)
-                except Exception as _exc_data_conta:
-                    # Banco ainda sem a migração da data real da conta: lista os
-                    # usuários mesmo assim, mas a tela mostra "—" em Desde em vez
-                    # de exibir a data de criação do perfil como se fosse a conta.
-                    if "conta_criada_em" not in str(_exc_data_conta):
+                    _perfis_admin = _consultar_perfis_admin(True, True)
+                except Exception as _exc_consulta_admin:
+                    # Banco ainda sem alguma migração: lista os usuários
+                    # mesmo assim. Sem conta_criada_em, Desde mostra "—"
+                    # em vez de uma data incorreta; sem bloqueado, as
+                    # ações de bloquear/excluir ficam indisponíveis.
+                    _msg_consulta_admin = str(_exc_consulta_admin)
+                    _sem_data = "conta_criada_em" in _msg_consulta_admin
+                    _sem_bloqueio = "bloqueado" in _msg_consulta_admin
+                    if not _sem_data and not _sem_bloqueio:
                         raise
-                    _data_conta_disponivel = False
-                    _perfis_admin = _consultar_perfis_admin(False)
+                    _data_conta_disponivel = not _sem_data
+                    _bloqueio_disponivel = not _sem_bloqueio
+                    _perfis_admin = _consultar_perfis_admin(
+                        _data_conta_disponivel, _bloqueio_disponivel
+                    )
                 _erro_perfis_admin = None
             except Exception as _exc_perfis:
                 _perfis_admin = []
@@ -55445,6 +55534,15 @@ elif st.session_state.pagina == "admin_planos":
             elif not _perfis_admin:
                 st.info("Nenhum usuário encontrado para essa busca.")
             else:
+                if not _bloqueio_disponivel:
+                    st.warning(
+                        "Bloquear e excluir contas ainda não foi ativado no "
+                        "banco. Rode o arquivo "
+                        "supabase/migrations/20261229_bloquear_excluir_contas.sql "
+                        "no SQL Editor do Supabase e recarregue esta página. "
+                        "Até lá, as ações ficam indisponíveis e ninguém é "
+                        "bloqueado."
+                    )
                 if not _data_conta_disponivel:
                     st.warning(
                         "A data real de criação das contas ainda não foi ativada "
@@ -55466,6 +55564,7 @@ elif st.session_state.pagina == "admin_planos":
                             "email": _email_alvo,
                             "plano": _plano_alvo,
                             "is_admin": bool(_perfil_admin.get("is_admin")),
+                            "bloqueado": bool(_perfil_admin.get("bloqueado")),
                         }
                     )
                     _linhas_admin.append(
@@ -55481,6 +55580,7 @@ elif st.session_state.pagina == "admin_planos":
                             ),
                             "plano": _plano_alvo,
                             "is_admin": bool(_perfil_admin.get("is_admin")),
+                            "bloqueado": bool(_perfil_admin.get("bloqueado")),
                         }
                     )
                 # Chave derivada da busca + usuários/valores listados: trocar a
@@ -55491,7 +55591,8 @@ elif st.session_state.pagina == "admin_planos":
                 _assinatura_admin = "\n".join(
                     [_busca_admin]
                     + [
-                        f"{_origem['user_id']}:{_origem['plano']}:{_origem['is_admin']}"
+                        f"{_origem['user_id']}:{_origem['plano']}:"
+                        f"{_origem['is_admin']}:{_origem['bloqueado']}"
                         for _origem in _origem_admin
                     ]
                 )
@@ -55500,7 +55601,9 @@ elif st.session_state.pagina == "admin_planos":
                 ).hexdigest()[:16]
                 st.caption(
                     "Clique na seta da coluna Plano para trocar o plano e marque "
-                    "ou desmarque Admin. E-mail e Desde são somente leitura."
+                    "ou desmarque Admin. E-mail e Desde são somente leitura. "
+                    "Bloquear impede o acesso sem apagar os dados; excluir "
+                    "apaga a conta e os dados, sem volta."
                 )
                 st.markdown(
                     """
@@ -55522,10 +55625,10 @@ elif st.session_state.pagina == "admin_planos":
                 )
                 _registros_editados = []
                 with st.container(key="admin_planilha_usuarios"):
-                    _cabecalho_admin = st.columns([3.4, 1.25, 1.55, 0.95])
+                    _cabecalho_admin = st.columns([3.0, 1.1, 1.4, 0.85, 1.9])
                     for _col_cabecalho, _titulo_cabecalho in zip(
                         _cabecalho_admin,
-                        ["E-mail 🔒", "Desde 🔒", "Plano ▾", "Admin ✎"],
+                        ["E-mail 🔒", "Desde 🔒", "Plano ▾", "Admin ✎", "Ações"],
                     ):
                         with _col_cabecalho:
                             st.markdown(
@@ -55536,11 +55639,18 @@ elif st.session_state.pagina == "admin_planos":
                             )
                     for _linha_admin in _linhas_admin:
                         _uid_linha = _linha_admin["user_id"]
-                        _cols_linha = st.columns([3.4, 1.25, 1.55, 0.95])
+                        _cols_linha = st.columns([3.0, 1.1, 1.4, 0.85, 1.9])
                         with _cols_linha[0]:
                             _rotulo_email = html.escape(_linha_admin["email"])
                             if _uid_linha == _meu_id_admin:
                                 _rotulo_email += " <strong>(você)</strong>"
+                            if _linha_admin.get("bloqueado"):
+                                _rotulo_email += (
+                                    ' <span style="background:#4a1f24;'
+                                    "color:#f28b95;border-radius:999px;"
+                                    "padding:1px 8px;font-size:11px;"
+                                    'font-weight:700">Bloqueado</span>'
+                                )
                             st.markdown(
                                 "<div style=\"padding:9px 4px;overflow-wrap:anywhere;\">"
                                 f"{_rotulo_email}</div>",
@@ -55567,6 +55677,63 @@ elif st.session_state.pagina == "admin_planos":
                                 value=_linha_admin["is_admin"],
                                 key=f"_admin_is_admin_{_chave_tabela_admin}_{_uid_linha}",
                             )
+                        with _cols_linha[4]:
+                            _pode_gerenciar, _motivo_gerenciar = (
+                                _admin_contas.pode_gerenciar_conta(
+                                    _meu_id_admin, _linha_admin
+                                )
+                            )
+                            if not _bloqueio_disponivel:
+                                st.markdown(
+                                    "<div style=\"padding:9px 4px;"
+                                    "color:#98a2b3\">—</div>",
+                                    unsafe_allow_html=True,
+                                )
+                            elif not _pode_gerenciar:
+                                st.markdown(
+                                    "<div style=\"padding:9px 4px;"
+                                    "color:#98a2b3\" title=\""
+                                    + html.escape(_motivo_gerenciar, quote=True)
+                                    + "\">—</div>",
+                                    unsafe_allow_html=True,
+                                )
+                            else:
+                                _col_bloquear, _col_excluir = st.columns(
+                                    [1.05, 0.85]
+                                )
+                                _acao_bloqueio = (
+                                    "desbloquear"
+                                    if _linha_admin.get("bloqueado")
+                                    else "bloquear"
+                                )
+                                with _col_bloquear:
+                                    if st.button(
+                                        "Desbloquear"
+                                        if _acao_bloqueio == "desbloquear"
+                                        else "Bloquear",
+                                        key=f"_admin_{_acao_bloqueio}_{_uid_linha}",
+                                        width="stretch",
+                                    ):
+                                        st.session_state[
+                                            "_admin_acao_pendente"
+                                        ] = {
+                                            "acao": _acao_bloqueio,
+                                            "user_id": _uid_linha,
+                                            "email": _linha_admin["email"],
+                                        }
+                                with _col_excluir:
+                                    if st.button(
+                                        "Excluir",
+                                        key=f"_admin_excluir_{_uid_linha}",
+                                        width="stretch",
+                                    ):
+                                        st.session_state[
+                                            "_admin_acao_pendente"
+                                        ] = {
+                                            "acao": "excluir",
+                                            "user_id": _uid_linha,
+                                            "email": _linha_admin["email"],
+                                        }
                         _registros_editados.append(
                             {
                                 "user_id": _uid_linha,
@@ -55668,6 +55835,146 @@ elif st.session_state.pagina == "admin_planos":
                         else:
                             st.success("Salvo: " + "; ".join(_salvos_admin) + ".")
                             st.rerun()
+
+                # Confirmação explícita de bloquear/desbloquear/excluir.
+                # Excluir exige digitar o e-mail alvo; nada acontece sem
+                # clicar no botão de confirmação deste painel.
+                _acao_pendente = st.session_state.get("_admin_acao_pendente")
+                if _acao_pendente and _bloqueio_disponivel:
+                    _alvo_pendente = next(
+                        (
+                            _linha
+                            for _linha in _linhas_admin
+                            if _linha["user_id"]
+                            == _acao_pendente.get("user_id")
+                        ),
+                        None,
+                    )
+                    if _alvo_pendente is None:
+                        st.session_state.pop("_admin_acao_pendente", None)
+                    else:
+                        _nome_acao = _acao_pendente.get("acao")
+                        _email_pendente = _alvo_pendente["email"]
+                        with st.container(border=True):
+                            if _nome_acao == "bloquear":
+                                st.warning(
+                                    f"Bloquear a conta de **{_email_pendente}**? "
+                                    "A pessoa não conseguirá mais entrar na "
+                                    "plataforma. Os dados ficam guardados e "
+                                    "você pode desbloquear depois."
+                                )
+                            elif _nome_acao == "desbloquear":
+                                st.info(
+                                    f"Desbloquear a conta de "
+                                    f"**{_email_pendente}**? A pessoa volta "
+                                    "a conseguir entrar na plataforma."
+                                )
+                            else:
+                                st.error(
+                                    f"Excluir a conta de **{_email_pendente}**? "
+                                    "Isso apaga a conta e todos os dados "
+                                    "dela (empresa, concorrentes, coletas, "
+                                    "análises e histórico). É definitivo, "
+                                    "sem volta."
+                                )
+                            _confirmacao_ok = True
+                            if _nome_acao == "excluir":
+                                _digitado_excluir = st.text_input(
+                                    "Para confirmar, digite o e-mail da "
+                                    "conta que será excluída:",
+                                    key=(
+                                        "_admin_confirmar_excluir_"
+                                        f"{_alvo_pendente['user_id']}"
+                                    ),
+                                )
+                                _confirmacao_ok = (
+                                    _admin_contas.confirmacao_exclusao_valida(
+                                        _email_pendente, _digitado_excluir
+                                    )
+                                )
+                            _col_confirmar, _col_cancelar = st.columns([1, 1])
+                            with _col_confirmar:
+                                _rotulo_confirmar = {
+                                    "bloquear": "Confirmar bloqueio",
+                                    "desbloquear": "Confirmar desbloqueio",
+                                    "excluir": "Excluir conta definitivamente",
+                                }.get(_nome_acao, "Confirmar")
+                                if st.button(
+                                    _rotulo_confirmar,
+                                    key="_admin_confirmar_acao_conta",
+                                    type="primary",
+                                    disabled=not _confirmacao_ok,
+                                ):
+                                    _pode_confirmar, _motivo_confirmar = (
+                                        _admin_contas.pode_gerenciar_conta(
+                                            _meu_id_admin, _alvo_pendente
+                                        )
+                                    )
+                                    if not _pode_confirmar:
+                                        st.error(_motivo_confirmar)
+                                    else:
+                                        try:
+                                            if _nome_acao == "excluir":
+                                                supabase.rpc(
+                                                    "admin_excluir_usuario",
+                                                    {
+                                                        "p_user_id": (
+                                                            _alvo_pendente[
+                                                                "user_id"
+                                                            ]
+                                                        )
+                                                    },
+                                                ).execute()
+                                                _flash_acao = (
+                                                    f"Conta de {_email_pendente} "
+                                                    "excluída, com os dados."
+                                                )
+                                            else:
+                                                supabase.rpc(
+                                                    "admin_definir_bloqueio",
+                                                    {
+                                                        "p_user_id": (
+                                                            _alvo_pendente[
+                                                                "user_id"
+                                                            ]
+                                                        ),
+                                                        "p_bloquear": (
+                                                            _nome_acao
+                                                            == "bloquear"
+                                                        ),
+                                                    },
+                                                ).execute()
+                                                _flash_acao = (
+                                                    f"Conta de {_email_pendente} "
+                                                    + (
+                                                        "bloqueada."
+                                                        if _nome_acao
+                                                        == "bloquear"
+                                                        else "desbloqueada."
+                                                    )
+                                                )
+                                        except Exception as _exc_acao_conta:
+                                            st.error(
+                                                "Não foi possível concluir: "
+                                                f"{_exc_acao_conta}"
+                                            )
+                                        else:
+                                            st.session_state.pop(
+                                                "_admin_acao_pendente", None
+                                            )
+                                            st.session_state[
+                                                "_admin_acao_flash"
+                                            ] = _flash_acao
+                                            st.rerun()
+                            with _col_cancelar:
+                                if st.button(
+                                    "Cancelar",
+                                    key="_admin_cancelar_acao_conta",
+                                ):
+                                    st.session_state.pop(
+                                        "_admin_acao_pendente", None
+                                    )
+                                    st.rerun()
 
         with _aba_resumo:
             if _erro_perfis_admin is not None:

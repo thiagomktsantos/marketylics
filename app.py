@@ -55547,6 +55547,8 @@ elif st.session_state.pagina == "admin_planos":
         # Cabeçalho padrão das tabelas da Administração: o mesmo
         # escuro da planilha de usuários (fundo #16283f, texto
         # branco, peso 700). Resumo e Uso da plataforma usam o mesmo.
+        # A linha horizontal entre as linhas (#d9dee7) é a mesma
+        # da planilha de usuários; #eef2f7 ficava invisível.
         _estilo_th_admin = (
             "text-align:left;padding:11px 12px;"
             "background:#16283f;color:#ffffff;font-weight:700;"
@@ -55554,7 +55556,7 @@ elif st.session_state.pagina == "admin_planos":
         )
         _estilo_td_admin = (
             "padding:8px 12px;white-space:nowrap;color:#1f2937;"
-            "border-bottom:1px solid #eef2f7"
+            "border-bottom:1px solid #d9dee7"
         )
         # Etiqueta do plano nas mesmas cores do selo do menu.
         _CORES_ETIQUETA_PLANO = {
@@ -56381,7 +56383,6 @@ elif st.session_state.pagina == "admin_planos":
 
                 st.markdown("##### Por usuário")
                 _rotulos_curtos = {
-                    "conta": "Conta",
                     "minha_empresa": "Empresa",
                     "concorrentes": "Concorr.",
                     "coleta_redes": "Redes",
@@ -56418,6 +56419,10 @@ elif st.session_state.pagina == "admin_planos":
                         ),
                     }
                     for _chave, _rotulo in _funil_uso.ETAPAS:
+                        # "Conta" não é coluna aqui (sempre ✓);
+                        # a etapa segue no funil/resumo acima.
+                        if _chave == "conta":
+                            continue
                         _celula = _check(_usuario["etapas"].get(_chave))
                         # Quantidade entre parênteses igual à coluna
                         # Concorrentes: ✓ (12). Zero mantém — e fonte
@@ -56426,10 +56431,10 @@ elif st.session_state.pagina == "admin_planos":
                         if _qtd_etapa:
                             _celula = f"✓ ({_qtd_etapa})"
                         _linha_usuario[_rotulos_curtos[_chave]] = _celula
-                    _linha_usuario["Última etapa"] = _funil_uso.ROTULOS_ETAPAS[
+                    _linha_usuario["Últ. etapa"] = _funil_uso.ROTULOS_ETAPAS[
                         _usuario["ultima_etapa"]
                     ]
-                    _linha_usuario["Última atividade"] = _funil_uso.formatar_data(
+                    _linha_usuario["Últ. atividade"] = _funil_uso.formatar_data(
                         _usuario["ultima_atividade"]
                     )
                     _linhas_usuarios.append(_linha_usuario)

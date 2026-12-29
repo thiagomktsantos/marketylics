@@ -18788,9 +18788,9 @@ if not st.session_state.logado:
                 animation: login-spinner-v221 .72s linear infinite;
                 box-sizing: border-box;
             }
-            section.main .st-key-login_esqueci_senha button,
-            section.main .st-key-login_esqueci_senha button:hover,
-            section.main .st-key-login_esqueci_senha button:focus {
+            section.main div.st-key-login_esqueci_senha div.stButton > button,
+            section.main div.st-key-login_esqueci_senha div.stButton > button:hover,
+            section.main div.st-key-login_esqueci_senha div.stButton > button:focus {
                 background: transparent !important;
                 background-color: transparent !important;
                 color: #1683bd !important;
@@ -18806,9 +18806,9 @@ if not st.session_state.logado:
                 border-radius: 0 !important;
                 outline: none !important;
             }
-            section.main .st-key-login_esqueci_senha button p,
-            section.main .st-key-login_esqueci_senha button span,
-            section.main .st-key-login_esqueci_senha button div {
+            section.main div.st-key-login_esqueci_senha div.stButton > button p,
+            section.main div.st-key-login_esqueci_senha div.stButton > button span,
+            section.main div.st-key-login_esqueci_senha div.stButton > button div {
                 background: transparent !important;
                 color: inherit !important;
                 font-size: inherit !important;
@@ -18816,19 +18816,24 @@ if not st.session_state.logado:
                 padding: 0 !important;
                 margin: 0 !important;
             }
-            section.main .st-key-login_esqueci_senha button:hover {
+            section.main div.st-key-login_esqueci_senha div.stButton > button:hover {
                 color: #0e6f9f !important;
                 text-decoration: underline !important;
             }
-            section.main .st-key-login_esqueci_senha {
+            section.main div.st-key-login_esqueci_senha,
+            section.main div.st-key-login_esqueci_senha div.stButton {
                 display: flex !important;
                 justify-content: center !important;
                 width: 100% !important;
                 background: transparent !important;
+                border: none !important;
+                box-shadow: none !important;
+                padding: 0 !important;
+                text-align: center !important;
             }
-            section.main .st-key-login_voltar_login button,
-            section.main .st-key-login_voltar_login button:hover,
-            section.main .st-key-login_voltar_login button:focus {
+            section.main div.st-key-login_voltar_login div.stButton > button,
+            section.main div.st-key-login_voltar_login div.stButton > button:hover,
+            section.main div.st-key-login_voltar_login div.stButton > button:focus {
                 background: transparent !important;
                 background-color: transparent !important;
                 color: #1683bd !important;
@@ -18844,9 +18849,9 @@ if not st.session_state.logado:
                 border-radius: 0 !important;
                 outline: none !important;
             }
-            section.main .st-key-login_voltar_login button p,
-            section.main .st-key-login_voltar_login button span,
-            section.main .st-key-login_voltar_login button div {
+            section.main div.st-key-login_voltar_login div.stButton > button p,
+            section.main div.st-key-login_voltar_login div.stButton > button span,
+            section.main div.st-key-login_voltar_login div.stButton > button div {
                 background: transparent !important;
                 color: inherit !important;
                 font-size: inherit !important;
@@ -18854,15 +18859,23 @@ if not st.session_state.logado:
                 padding: 0 !important;
                 margin: 0 !important;
             }
-            section.main .st-key-login_voltar_login button:hover {
+            section.main div.st-key-login_voltar_login div.stButton > button:hover {
                 color: #0e6f9f !important;
                 text-decoration: underline !important;
             }
-            section.main .st-key-login_voltar_login {
+            section.main div.st-key-login_voltar_login,
+            section.main div.st-key-login_voltar_login div.stButton {
                 display: flex !important;
                 justify-content: center !important;
+                align-items: center !important;
                 width: 100% !important;
+                margin-left: auto !important;
+                margin-right: auto !important;
                 background: transparent !important;
+                border: none !important;
+                box-shadow: none !important;
+                padding: 0 !important;
+                text-align: center !important;
             }
             section.main .st-key-login_manter_conectado {
                 margin: 3px 0 5px 0 !important;
@@ -18928,26 +18941,26 @@ if not st.session_state.logado:
                 visibility: visible;
                 transform: translateY(0);
             }
-            section.main .st-key-login_reenviar_confirmacao button,
-            section.main .st-key-login_reenviar_confirmacao button:hover,
-            section.main .st-key-login_reenviar_confirmacao button:focus {
+            section.main div.st-key-login_reenviar_confirmacao div.stButton > button,
+            section.main div.st-key-login_reenviar_confirmacao div.stButton > button:hover,
+            section.main div.st-key-login_reenviar_confirmacao div.stButton > button:focus {
                 background: transparent !important;
                 background-color: transparent !important;
-                color: #344054 !important;
+                color: #1683bd !important;
                 border: none !important;
                 box-shadow: none !important;
                 min-height: 24px !important;
                 padding: 0 !important;
                 margin: 7px auto 0 auto !important;
                 width: auto !important;
-                font-size: 12.5px !important;
+                font-size: 13px !important;
                 font-weight: 400 !important;
                 border-radius: 0 !important;
                 outline: none !important;
             }
-            section.main .st-key-login_reenviar_confirmacao button p,
-            section.main .st-key-login_reenviar_confirmacao button span,
-            section.main .st-key-login_reenviar_confirmacao button div {
+            section.main div.st-key-login_reenviar_confirmacao div.stButton > button p,
+            section.main div.st-key-login_reenviar_confirmacao div.stButton > button span,
+            section.main div.st-key-login_reenviar_confirmacao div.stButton > button div {
                 background: transparent !important;
                 color: inherit !important;
                 font-size: inherit !important;
@@ -18955,15 +18968,20 @@ if not st.session_state.logado:
                 padding: 0 !important;
                 margin: 0 !important;
             }
-            section.main .st-key-login_reenviar_confirmacao button:hover {
+            section.main div.st-key-login_reenviar_confirmacao div.stButton > button:hover {
                 color: #1683bd !important;
                 text-decoration: underline !important;
             }
-            section.main .st-key-login_reenviar_confirmacao {
+            section.main div.st-key-login_reenviar_confirmacao,
+            section.main div.st-key-login_reenviar_confirmacao div.stButton {
                 display: flex !important;
                 justify-content: center !important;
                 width: 100% !important;
                 background: transparent !important;
+                border: none !important;
+                box-shadow: none !important;
+                padding: 0 !important;
+                text-align: center !important;
             }
             </style>
             """, unsafe_allow_html=True)
@@ -18983,11 +19001,22 @@ if not st.session_state.logado:
 
             if _login_modo in ("recuperar", "confirmar") and not st.session_state["_login_autenticando"]:
                 _recuperando = _login_modo == "recuperar"
+                # Oculta as abas Já tenho conta/Criar conta: o título vira
+                # uma aba nova ativa, no mesmo estilo da aba ativa do login.
                 st.markdown(
-                    '<div style="text-align:center;margin:6px 0 4px 0">'
-                    '<div style="font-size:19px;font-weight:800;color:#12394b">'
+                    "<style>"
+                    'div[data-testid="stTabs"] > div:first-child { display: none !important; }'
+                    "</style>"
+                    '<div style="display:flex;border-bottom:2px solid #e5e7eb;margin-bottom:14px">'
+                    '<div style="flex:1;text-align:center;padding:12px 0;'
+                    "background-color:#3a9fd6;color:#ffffff;font-size:14px;"
+                    "font-weight:700;font-family:'DM Sans',sans-serif;"
+                    'text-transform:uppercase;line-height:1.2;'
+                    'border-radius:8px 8px 0 0;margin-bottom:-2px">'
                     + ("Recuperar senha" if _recuperando else "Reenviar confirmação")
-                    + '</div><div style="font-size:13.5px;color:#667085;margin-top:4px">'
+                    + '</div><div style="flex:1"></div></div>'
+                    '<div style="text-align:center;margin:6px 0 4px 0">'
+                    '<div style="font-size:13.5px;color:#667085;margin-top:4px">'
                     + (
                         "Digite seu e-mail para receber o link de redefinição de senha."
                         if _recuperando
@@ -19051,6 +19080,91 @@ if not st.session_state.logado:
                 if st.button("Voltar ao login", key="login_voltar_login"):
                     st.session_state["_login_modo"] = "login"
                     st.rerun()
+                # Centraliza o "Voltar ao login" com o mesmo ajuste direto
+                # no DOM usado nos links da tela de login (o CSS sozinho
+                # perdia para o tema global e o link ficava à esquerda).
+                components.html("""
+                <script>
+                (function () {
+                    var doc = window.parent.document;
+
+                    function centralizarVoltarLogin() {
+                        var botoes = Array.from(doc.querySelectorAll(
+                            'div[data-testid="stButton"] button, div.stButton button'
+                        ));
+                        var botao = botoes.find(function (item) {
+                            return (item.innerText || item.textContent || '').trim()
+                                === 'Voltar ao login';
+                        });
+                        if (!botao) return;
+
+                        botao.style.setProperty('background', 'transparent', 'important');
+                        botao.style.setProperty('background-color', 'transparent', 'important');
+                        botao.style.setProperty('background-image', 'none', 'important');
+                        botao.style.setProperty('color', '#1683bd', 'important');
+                        botao.style.setProperty('border', '0', 'important');
+                        botao.style.setProperty('box-shadow', 'none', 'important');
+                        botao.style.setProperty('border-radius', '0', 'important');
+                        botao.style.setProperty('width', 'auto', 'important');
+                        botao.style.setProperty('min-height', '24px', 'important');
+                        botao.style.setProperty('height', 'auto', 'important');
+                        botao.style.setProperty('padding', '0', 'important');
+                        botao.style.setProperty('margin', '10px auto 0 auto', 'important');
+                        botao.style.setProperty('position', 'static', 'important');
+                        botao.style.setProperty('transform', 'none', 'important');
+                        botao.style.setProperty('font-size', '13px', 'important');
+                        botao.style.setProperty('font-weight', '600', 'important');
+                        botao.style.setProperty('text-align', 'center', 'important');
+
+                        botao.querySelectorAll('*').forEach(function (interno) {
+                            interno.style.setProperty('background', 'transparent', 'important');
+                            interno.style.setProperty('background-color', 'transparent', 'important');
+                            interno.style.setProperty('color', 'inherit', 'important');
+                            interno.style.setProperty('font-size', 'inherit', 'important');
+                            interno.style.setProperty('font-weight', 'inherit', 'important');
+                            interno.style.setProperty('padding', '0', 'important');
+                            interno.style.setProperty('margin', '0', 'important');
+                            interno.style.setProperty('text-align', 'center', 'important');
+                        });
+
+                        var caixa = botao.closest(
+                            'div[data-testid="stButton"], div.stButton'
+                        );
+                        if (caixa) {
+                            caixa.style.setProperty('display', 'flex', 'important');
+                            caixa.style.setProperty('justify-content', 'center', 'important');
+                            caixa.style.setProperty('align-items', 'center', 'important');
+                            caixa.style.setProperty('width', '100%', 'important');
+                            caixa.style.setProperty('margin-left', 'auto', 'important');
+                            caixa.style.setProperty('margin-right', 'auto', 'important');
+                            caixa.style.setProperty('background', 'transparent', 'important');
+                            caixa.style.setProperty('border', 'none', 'important');
+                            caixa.style.setProperty('box-shadow', 'none', 'important');
+                            caixa.style.setProperty('padding', '0', 'important');
+                            caixa.style.setProperty('text-align', 'center', 'important');
+                        }
+                        var container = botao.closest('div.st-key-login_voltar_login');
+                        if (container) {
+                            container.style.setProperty('display', 'flex', 'important');
+                            container.style.setProperty('justify-content', 'center', 'important');
+                            container.style.setProperty('width', '100%', 'important');
+                            container.style.setProperty('margin-left', 'auto', 'important');
+                            container.style.setProperty('margin-right', 'auto', 'important');
+                        }
+                    }
+
+                    centralizarVoltarLogin();
+                    setTimeout(centralizarVoltarLogin, 100);
+                    setTimeout(centralizarVoltarLogin, 350);
+                    setTimeout(centralizarVoltarLogin, 800);
+                    setTimeout(centralizarVoltarLogin, 1600);
+                    new MutationObserver(centralizarVoltarLogin).observe(doc.body, {
+                        childList: true,
+                        subtree: true
+                    });
+                })();
+                </script>
+                """, height=0, scrolling=False)
                 submit_login = False
                 email_login = ""
                 senha_login = ""
@@ -19097,7 +19211,7 @@ if not st.session_state.logado:
 
                     function estilizarLinkLogin(texto, alinhamento, peso) {
                         var botoes = Array.from(doc.querySelectorAll(
-                            'div[data-testid="stFormSubmitButton"] button, form button'
+                            'div[data-testid="stFormSubmitButton"] button, div[data-testid="stButton"] button, div.stButton button, form button'
                         ));
                         var botao = botoes.find(function (item) {
                             return (item.innerText || item.textContent || '').trim() === texto;
@@ -19115,14 +19229,9 @@ if not st.session_state.logado:
                         botao.style.setProperty('min-height', '24px', 'important');
                         botao.style.setProperty('height', 'auto', 'important');
                         botao.style.setProperty('padding', '0', 'important');
-                        botao.style.setProperty(
-                            'margin', alinhamento === 'center' ? '0 auto' : '0', 'important'
-                        );
-                        if (alinhamento === 'center') {
-                            botao.style.setProperty('position', 'relative', 'important');
-                            botao.style.setProperty('left', '50%', 'important');
-                            botao.style.setProperty('transform', 'translateX(-50%)', 'important');
-                        }
+                        botao.style.setProperty('margin', '0 auto', 'important');
+                        botao.style.setProperty('position', 'static', 'important');
+                        botao.style.setProperty('transform', 'none', 'important');
                         botao.style.setProperty('font-size', '13px', 'important');
                         botao.style.setProperty('font-weight', peso, 'important');
 
@@ -19136,11 +19245,17 @@ if not st.session_state.logado:
                             interno.style.setProperty('margin', '0', 'important');
                         });
 
-                        var caixa = botao.closest('div[data-testid="stFormSubmitButton"]');
+                        var caixa = botao.closest(
+                            'div[data-testid="stFormSubmitButton"], div[data-testid="stButton"], div.stButton'
+                        );
                         if (caixa) {
                             caixa.style.setProperty('display', 'flex', 'important');
                             caixa.style.setProperty('justify-content', alinhamento, 'important');
+                            caixa.style.setProperty('width', '100%', 'important');
                             caixa.style.setProperty('background', 'transparent', 'important');
+                            caixa.style.setProperty('border', 'none', 'important');
+                            caixa.style.setProperty('box-shadow', 'none', 'important');
+                            caixa.style.setProperty('padding', '0', 'important');
                         }
                     }
 
@@ -19181,7 +19296,7 @@ if not st.session_state.logado:
                     st.session_state["_login_modo"] = "recuperar"
                     st.rerun()
                 if st.button(
-                    "Não recebeu o e-mail de confirmação? Clique aqui",
+                    "Não recebeu o e-mail de confirmação? **Clique aqui**",
                     key="login_reenviar_confirmacao",
                 ):
                     st.session_state["_login_modo"] = "confirmar"

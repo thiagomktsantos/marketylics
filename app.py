@@ -30,6 +30,7 @@ import uso as _uso
 import funil_uso as _funil_uso
 import auth_sessao as _auth_sessao
 import admin_contas as _admin_contas
+import tabelas_admin as _tabelas_admin
 import diagnostico_ui as _diagnostico_ui
 import extensoes_gads as _extensoes_gads
 
@@ -24531,6 +24532,33 @@ def _cotas_mensais_admin_cache(inicio_mes):
     )
 
 
+def _tabela_admin(dados, altura_max=640):
+    """Tabela da Administração no padrão visual único.
+
+    Mesmo desenho da tabela por usuário da aba Uso da plataforma
+    (cabeçalho escuro, linhas horizontais, moldura arredondada),
+    definido em tabelas_admin.py. Aceita lista de dicts ou
+    DataFrame; índice com nome (Dia, Mês) vira a primeira coluna.
+    Substitui o st.dataframe, cujo cabeçalho em canvas não aceita
+    esse estilo.
+    """
+    if hasattr(dados, "to_dict") and hasattr(dados, "columns"):
+        if getattr(dados.index, "name", None):
+            dados = dados.reset_index()
+        registros = dados.to_dict("records")
+    else:
+        registros = list(dados or [])
+    _colunas, _linhas = _tabelas_admin.colunas_e_linhas(registros)
+    if not _colunas:
+        return
+    st.markdown(
+        _tabelas_admin.tabela_html(
+            _colunas, _linhas, altura_max=altura_max, quebrar_texto=True
+        ),
+        unsafe_allow_html=True,
+    )
+
+
 def _render_admin_uso_custos():
     """Página Administração → Uso e custos.
 
@@ -24754,21 +24782,21 @@ div[data-testid="stMetric"] {
             "vêm preenchidos nos formulários de cada aba; é só salvar "
             "uma vez para ficarem registrados no painel."
         )
-        st.dataframe([
+        _tabela_admin([
             {"Fornecedor": "Gemini", "Dados enviados": "199.338 tokens de entrada · 125.353 de saída · 45 solicitações em 90 dias"},
             {"Fornecedor": "Apify", "Dados enviados": "Facebook Ad Library Scraper a partir de US$ 0,75/1.000 anúncios · usage US$ 0,00/US$ 5,00"},
             {"Fornecedor": "RapidAPI", "Dados enviados": "95 chamadas em 7 dias · 37% de erro · 7.920,63 ms de latência média"},
             {"Fornecedor": "Supabase", "Dados enviados": "Egress 0,71/5 GB · banco 80/500 MB · MAU 1/50.000 · logs 0,08/1 GB e 3,53/100 GB"},
             {"Fornecedor": "Cloudflare R2", "Dados enviados": "Bucket 1,01 GB · Classe A 959 · Classe B 39.210 de 1 a 17 dez"},
-        ], use_container_width=True, hide_index=True)
+        ])
         st.markdown("### De onde vem cada dado real")
-        st.dataframe([
+        _tabela_admin([
             {"Fornecedor": "Gemini", "Dado real": "Tokens/solicitações medidos pela plataforma a cada chamada", "Histórico anterior": "Foto que você enviou (a API não expõe uso agregado pela chave)"},
             {"Fornecedor": "Apify", "Dado real": "Usage oficial da conta consultado automaticamente + custo real de cada run", "Histórico anterior": "Foto que você enviou"},
             {"Fornecedor": "RapidAPI", "Dado real": "Chamadas, erros e latência medidos pela plataforma a cada tentativa", "Histórico anterior": "Foto que você enviou (analytics oficial é do console/Enterprise)"},
             {"Fornecedor": "Supabase", "Dado real": "Banco, usuários, atividades e mídias lidos do próprio banco", "Histórico anterior": "Foto que você enviou; egress oficial exige token de leitura opcional"},
             {"Fornecedor": "Cloudflare R2", "Dado real": "Inventário atual do bucket e uploads medidos", "Histórico anterior": "Foto que você enviou; operações oficiais exigem token de leitura opcional"},
-        ], use_container_width=True, hide_index=True)
+        ])
         cols = st.columns(4)
         cols[0].metric(
             "Custo medido/estimado",
@@ -24839,7 +24867,7 @@ div[data-testid="stMetric"] {
                 "Erros": item["erros"],
             })
         if linhas_usuarios:
-            st.dataframe(linhas_usuarios, use_container_width=True, hide_index=True)
+            _tabela_admin(linhas_usuarios)
             st.download_button(
                 "Baixar resumo por usuário (CSV)",
                 data=pd.DataFrame(linhas_usuarios).to_csv(index=False).encode("utf-8"),
@@ -24861,7 +24889,7 @@ div[data-testid="stMetric"] {
             "Erros": item["erros"],
         } for item in resumo["por_fornecedor"]]
         if linhas_fornecedores:
-            st.dataframe(linhas_fornecedores, use_container_width=True, hide_index=True)
+            _tabela_admin(linhas_fornecedores)
         linhas_operacoes = [{
             "Operação": item["chave"],
             "Custo (US$)": round(item["custo_usd"], 6),
@@ -24872,7 +24900,7 @@ div[data-testid="stMetric"] {
             "Erros": item["erros"],
         } for item in resumo["por_operacao"][:50]]
         if linhas_operacoes:
-            st.dataframe(linhas_operacoes, use_container_width=True, hide_index=True)
+            _tabela_admin(linhas_operacoes)
 
         if resumo["por_dia"]:
             st.markdown("### Evolução diária")
@@ -24883,7 +24911,7 @@ div[data-testid="stMetric"] {
                 "Eventos": item["eventos"],
             } for item in resumo["por_dia"]]).set_index("Dia")
             st.line_chart(df_dia[["Custo (US$)", "Eventos"]])
-            st.dataframe(df_dia, use_container_width=True)
+            _tabela_admin(df_dia)
 
     with aba_mensal:
         st.markdown("### Acompanhamento mensal e viabilidade")
@@ -24959,7 +24987,7 @@ div[data-testid="stMetric"] {
             custo_mes_anterior = custo_mes
         df_mensal = pd.DataFrame(linhas_mensais).set_index("Mês")
         st.bar_chart(df_mensal[["Custo (US$)"]])
-        st.dataframe(df_mensal, use_container_width=True)
+        _tabela_admin(df_mensal)
         st.download_button(
             "Baixar acompanhamento mensal (CSV)",
             data=pd.DataFrame(linhas_mensais).to_csv(index=False).encode("utf-8"),
@@ -25070,7 +25098,7 @@ div[data-testid="stMetric"] {
             f"#### Cotas × custo em {_uso.rotulo_mes(mes_referencia)}"
         )
         if linhas_cota_mes:
-            st.dataframe(linhas_cota_mes, use_container_width=True, hide_index=True)
+            _tabela_admin(linhas_cota_mes)
             st.download_button(
                 "Baixar cotas × custo do mês (CSV)",
                 data=pd.DataFrame(linhas_cota_mes).to_csv(index=False).encode("utf-8"),
@@ -25126,7 +25154,7 @@ div[data-testid="stMetric"] {
                 ),
             })
         st.markdown(f"#### Viabilidade por plano em {_uso.rotulo_mes(mes_referencia)}")
-        st.dataframe(linhas_planos_mes, use_container_width=True, hide_index=True)
+        _tabela_admin(linhas_planos_mes)
 
         st.markdown("#### Visão mercadológica: qual plano cada usuário realmente usa")
         st.caption(
@@ -25192,7 +25220,7 @@ div[data-testid="stMetric"] {
             f"{visao_mercado['precisam_upgrade']} / {visao_mercado['cabem_menor']}",
             "usuários fora do plano ideal",
         )
-        st.dataframe([
+        _tabela_admin([
             {
                 "Plano ideal": _planos.PLANO_LABELS.get(linha["plano"], linha["plano"]),
                 "Usuários": linha["usuarios_ideais"],
@@ -25208,8 +25236,8 @@ div[data-testid="stMetric"] {
                 "Receita potencial (R$)": round(linha["receita_potencial_brl"], 2),
             }
             for linha in visao_mercado["planos"]
-        ], use_container_width=True, hide_index=True)
-        st.dataframe([
+        ])
+        _tabela_admin([
             {
                 "Ação de cota": rotulos_acoes_cota[acao],
                 "Uso mediano (p50)": round(dados["p50"], 1),
@@ -25218,7 +25246,7 @@ div[data-testid="stMetric"] {
                 "Maior uso": dados["maximo"],
             }
             for acao, dados in visao_mercado["percentis_uso"].items()
-        ], use_container_width=True, hide_index=True)
+        ])
         st.caption(
             "Como ler: se o p80 de uma ação fica perto da cota de um plano, "
             "esse plano está apertado para quem usa de verdade; se fica muito "
@@ -25227,7 +25255,7 @@ div[data-testid="stMetric"] {
             "custo: compare o maior custo observado com o preço pretendido."
         )
         if visao_mercado["usuarios"]:
-            st.dataframe([
+            _tabela_admin([
                 {
                     "E-mail": linha["email"],
                     "Plano atual": _planos.PLANO_LABELS.get(linha["plano_atual"], linha["plano_atual"]),
@@ -25242,7 +25270,7 @@ div[data-testid="stMetric"] {
                     visao_mercado["usuarios"],
                     key=lambda item: item["custo_usd"], reverse=True,
                 )
-            ], use_container_width=True, hide_index=True)
+            ])
 
     with aba_gemini:
         st.markdown("### Gemini / IA")
@@ -25571,13 +25599,12 @@ div[data-testid="stMetric"] {
                     use_container_width=True,
                 )
                 if resumo_gemini["erros_por_tipo"]:
-                    st.dataframe(
+                    _tabela_admin(
                         [
                             {"Erro": tipo, "Solicitações": quantidade}
                             for tipo, quantidade
                             in resumo_gemini["erros_por_tipo"].items()
                         ],
-                        use_container_width=True, hide_index=True,
                     )
                 else:
                     st.caption(
@@ -25723,9 +25750,8 @@ div[data-testid="stMetric"] {
                 "Custo (US$)": round(_uso._numero(item_dia.get("custo_usd")), 6),
             })
         st.markdown("#### Uso por dia")
-        st.dataframe(
+        _tabela_admin(
             list(reversed(linhas_dia_gemini[:]))[:31],
-            use_container_width=True, hide_index=True,
         )
         st.caption(
             "A tabela mostra os últimos 31 dias da janela escolhida; o "
@@ -25794,7 +25820,7 @@ div[data-testid="stMetric"] {
                     }
                     for dia in dias_grafico_gemini
                 ]).set_index("Dia"))
-            st.dataframe([
+            _tabela_admin([
                 {
                     "Modelo": item["modelo"],
                     "Solicitações": item["solicitacoes"],
@@ -25811,18 +25837,18 @@ div[data-testid="stMetric"] {
                     "Duração média (s)": round(item["duracao_media_s"], 1),
                 }
                 for item in resumo_gemini["por_modelo"]
-            ], use_container_width=True, hide_index=True)
+            ])
             if resumo_gemini["erros_por_tipo"]:
                 st.markdown("#### Erros da API")
-                st.dataframe([
+                _tabela_admin([
                     {
                         "Erro": item["erro"],
                         "Quantidade": item["quantidade"],
                     }
                     for item in resumo_gemini["erros_por_tipo"]
-                ], use_container_width=True, hide_index=True)
+                ])
             st.markdown("#### Custo por operação/análise")
-            st.dataframe([
+            _tabela_admin([
                 {
                     "Operação/análise": item["operacao"],
                     "Solicitações": item["solicitacoes"],
@@ -25832,7 +25858,7 @@ div[data-testid="stMetric"] {
                     "Custo (US$)": round(item["custo_usd"], 6),
                 }
                 for item in resumo_gemini["por_operacao"][:50]
-            ], use_container_width=True, hide_index=True)
+            ])
 
         snapshot_gemini = {}
         snapshot_gemini_quando = ""
@@ -26062,7 +26088,7 @@ div[data-testid="stMetric"] {
                 for dia in dias_grafico_apify
             ]).set_index("Dia")
             st.bar_chart(df_apify)
-            st.dataframe([
+            _tabela_admin([
                 {
                     "Ator": item["ator"],
                     "Runs": item["runs"],
@@ -26079,9 +26105,9 @@ div[data-testid="stMetric"] {
                     "Duração p95 (s)": round(item["duracao_p95_s"]),
                 }
                 for item in resumo_apify["por_ator"]
-            ], use_container_width=True, hide_index=True)
+            ])
             st.markdown("#### Runs recentes")
-            st.dataframe([
+            _tabela_admin([
                 {
                     "Quando": item["quando"],
                     "Ator": item["ator"],
@@ -26095,7 +26121,7 @@ div[data-testid="stMetric"] {
                     "Erro": item["erro"],
                 }
                 for item in resumo_apify["runs_recentes"][:100]
-            ], use_container_width=True, hide_index=True)
+            ])
 
         limite_credito_apify = _uso._numero(
             _secret_uso("APIFY_LIMITE_CREDITO_USD", 5)
@@ -26281,7 +26307,7 @@ div[data-testid="stMetric"] {
                 for dia in dias_grafico
             ]).set_index("Dia")
             st.line_chart(df_rapidapi)
-            st.dataframe([
+            _tabela_admin([
                 {
                     "API": item["api"],
                     "Chamadas": item["chamadas"],
@@ -26296,8 +26322,8 @@ div[data-testid="stMetric"] {
                     ),
                 }
                 for item in resumo_rapidapi["por_api"]
-            ], use_container_width=True, hide_index=True)
-            st.dataframe([
+            ])
+            _tabela_admin([
                 {
                     "Operação / rota": item["operacao"],
                     "Chamadas": item["chamadas"],
@@ -26307,7 +26333,7 @@ div[data-testid="stMetric"] {
                     "Custo (US$)": round(item["custo_usd"], 6),
                 }
                 for item in resumo_rapidapi["por_operacao"][:50]
-            ], use_container_width=True, hide_index=True)
+            ])
 
         limite_rapidapi_mes = _uso._numero(
             _secret_uso("RAPIDAPI_LIMITE_CHAMADAS_MES", 0)
@@ -26526,7 +26552,7 @@ div[data-testid="stMetric"] {
                 "dados que você enviou em 17/12/2026" if foto_supabase_inicial else "snapshot oficial salvo",
             )
             st.markdown("#### Cotas do plano Supabase")
-            st.dataframe(linhas_quota_supabase, use_container_width=True, hide_index=True)
+            _tabela_admin(linhas_quota_supabase)
             if snapshot_supabase:
                 st.caption(
                     f"Snapshot oficial registrado em {snapshot_quando} UTC"
@@ -26620,13 +26646,13 @@ div[data-testid="stMetric"] {
                         )
             tabelas = dados_supabase.get("tabelas") or []
             if tabelas:
-                st.dataframe([{
+                _tabela_admin([{
                     "Tabela": tabela.get("tabela"),
                     "Tamanho total": _uso.formatar_bytes(tabela.get("tabela_bytes", 0)),
                     "Dados": _uso.formatar_bytes(tabela.get("dados_bytes", 0)),
                     "Índices": _uso.formatar_bytes(tabela.get("indices_bytes", 0)),
                     "Linhas estimadas": tabela.get("linhas_estimadas"),
-                } for tabela in tabelas], use_container_width=True, hide_index=True)
+                } for tabela in tabelas])
             st.caption(
                 "Egress e fatura oficial do Supabase não são expostos pela "
                 "API pública de uso; contagens de API e add-ons aparecem na "
@@ -26712,7 +26738,7 @@ div[data-testid="stMetric"] {
             _uso.formatar_usd(cotas_r2["custo_total_usd"]),
             _uso.formatar_brl(cotas_r2["custo_total_usd"], precos),
         )
-        st.dataframe([
+        _tabela_admin([
             {
                 "Métrica": linha["metrica"],
                 "Uso": (
@@ -26735,7 +26761,7 @@ div[data-testid="stMetric"] {
                 ),
             }
             for linha in cotas_r2["linhas"]
-        ], use_container_width=True, hide_index=True)
+        ])
         if snapshot_r2:
             st.caption(
                 "Último snapshot oficial do R2"
@@ -26863,7 +26889,7 @@ div[data-testid="stMetric"] {
                     ),
                 })
             if linhas_r2:
-                st.dataframe(linhas_r2, use_container_width=True, hide_index=True)
+                _tabela_admin(linhas_r2)
             st.caption(
                 "Estimativa de storage usa o tamanho atual e a franquia de "
                 "10 GB; a fatura real usa média do pico diário em GB-month "
@@ -26969,7 +26995,7 @@ div[data-testid="stMetric"] {
                 cols[2].metric("Upload / download", f"{_uso.formatar_bytes(bytes_upload)} / {_uso.formatar_bytes(bytes_download)}")
                 cols[3].metric("Operações estimadas", _uso.formatar_usd(custo_ops))
                 if linhas_ops:
-                    st.dataframe(linhas_ops, use_container_width=True, hide_index=True)
+                    _tabela_admin(linhas_ops)
                 with st.expander("Detalhes retornados pela Cloudflare"):
                     st.json(dados_cf)
             else:
@@ -26979,10 +27005,10 @@ div[data-testid="stMetric"] {
                         st.json(cloudflare_oficial["dados"])
 
         with st.expander("Preços usados nas estimativas e secrets opcionais"):
-            st.dataframe([
+            _tabela_admin([
                 {"Item": chave, "Valor": valor}
                 for chave, valor in precos.items()
-            ], use_container_width=True, hide_index=True)
+            ])
             st.markdown(
                 "Secrets opcionais de preço: `USO_GEMINI_ENTRADA_1M_USD`, "
                 "`USO_GEMINI_CACHE_1M_USD`, `USO_GEMINI_SAIDA_1M_USD`, "
@@ -55661,15 +55687,8 @@ elif st.session_state.pagina == "admin_planos":
         # branco, peso 700). Resumo e Uso da plataforma usam o mesmo.
         # A linha horizontal entre as linhas (#d9dee7) é a mesma
         # da planilha de usuários; #eef2f7 ficava invisível.
-        _estilo_th_admin = (
-            "text-align:left;padding:11px 12px;"
-            "background:#16283f;color:#ffffff;font-weight:700;"
-            "white-space:nowrap"
-        )
-        _estilo_td_admin = (
-            "padding:8px 12px;white-space:nowrap;color:#1f2937;"
-            "border-bottom:1px solid #d9dee7"
-        )
+        _estilo_th_admin = _tabelas_admin.ESTILO_TH
+        _estilo_td_admin = _tabelas_admin.ESTILO_TD
         # Etiqueta do plano nas mesmas cores do selo do menu.
         _CORES_ETIQUETA_PLANO = {
             "free": ("#2a3547", "#8a9bb0"),
@@ -55819,13 +55838,23 @@ elif st.session_state.pagina == "admin_planos":
                 st.markdown(
                     """
                     <style>
+                    .st-key-admin_planilha_usuarios {
+                        border: 1px solid #e6eaf0;
+                        border-radius: 8px;
+                        overflow: hidden;
+                        font-size: 14px;
+                    }
                     .st-key-admin_planilha_usuarios [data-testid="stHorizontalBlock"] {
                         gap: 0 !important;
                         align-items: stretch;
                     }
                     .st-key-admin_planilha_usuarios [data-testid="stColumn"] {
                         border-bottom: 1px solid #d9dee7;
+                        border-right: 1px solid #e6eaf0;
                         padding: 6px 8px;
+                    }
+                    .st-key-admin_planilha_usuarios [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:last-child {
+                        border-right: none;
                     }
                     .st-key-admin_planilha_usuarios [data-testid="stCheckbox"] {
                         padding-top: 8px;
@@ -55839,7 +55868,7 @@ elif st.session_state.pagina == "admin_planos":
                     _cabecalho_admin = st.columns([3.0, 1.1, 1.4, 0.85, 1.9])
                     for _col_cabecalho, _titulo_cabecalho in zip(
                         _cabecalho_admin,
-                        ["E-mail 🔒", "Desde 🔒", "Plano ▾", "Admin ✎", "Ações"],
+                        ["E-mail", "Desde", "Plano ▾", "Admin ✎", "Ações"],
                     ):
                         with _col_cabecalho:
                             st.markdown(
@@ -55863,14 +55892,15 @@ elif st.session_state.pagina == "admin_planos":
                                     'font-weight:700">Bloqueado</span>'
                                 )
                             st.markdown(
-                                "<div style=\"padding:9px 4px;overflow-wrap:anywhere;\">"
+                                "<div style=\"padding:9px 4px;color:#1f2937;"
+                                "overflow-wrap:anywhere;\">"
                                 f"{_rotulo_email}</div>",
                                 unsafe_allow_html=True,
                             )
                         with _cols_linha[1]:
                             st.markdown(
                                 "<div style=\"padding:9px 4px;color:#667085;\">"
-                                f"🔒 {html.escape(_linha_admin['desde'])}</div>",
+                                f"{html.escape(_linha_admin['desde'])}</div>",
                                 unsafe_allow_html=True,
                             )
                         with _cols_linha[2]:

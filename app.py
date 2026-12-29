@@ -55871,7 +55871,7 @@ elif st.session_state.pagina == "admin_planos":
                     _cabecalho_admin = st.columns([3.0, 1.1, 1.4, 0.85, 1.9])
                     for _col_cabecalho, _titulo_cabecalho in zip(
                         _cabecalho_admin,
-                        ["E-mail 🔒", "Desde 🔒", "Plano ▾", "Admin ✎", "Ações"],
+                        ["E-mail", "Desde", "Plano ▾", "Admin ✎", "Ações"],
                     ):
                         with _col_cabecalho:
                             st.markdown(
@@ -55903,7 +55903,7 @@ elif st.session_state.pagina == "admin_planos":
                         with _cols_linha[1]:
                             st.markdown(
                                 "<div style=\"padding:9px 4px;color:#667085;\">"
-                                f"🔒 {html.escape(_linha_admin['desde'])}</div>",
+                                f"{html.escape(_linha_admin['desde'])}</div>",
                                 unsafe_allow_html=True,
                             )
                         with _cols_linha[2]:

@@ -18893,6 +18893,11 @@ if not st.session_state.logado:
                 email_cad  = st.text_input("E-mail", placeholder="seu@email.com", key="cad_email")
                 senha_cad  = st.text_input("Senha", type="password", placeholder="Mínimo 6 caracteres", key="cad_senha")
                 senha_cad2 = st.text_input("Confirmar senha", type="password", placeholder="Repita a senha", key="cad_senha2")
+                aceite_termos_cad = st.checkbox(
+                    "Li e aceito os [Termos de Uso](https://marketylics.com.br/#termos-de-uso) "
+                    "e a [Política de Privacidade](https://marketylics.com.br/#politica-de-privacidade)",
+                    key="cad_aceite_termos",
+                )
                 submit_cad = st.form_submit_button(
                     "Criar conta",
                     width="stretch",
@@ -18900,7 +18905,12 @@ if not st.session_state.logado:
                 )
 
             if submit_cad:
-                if not nome_cad or not email_cad or not senha_cad:
+                if not aceite_termos_cad:
+                    st.warning(
+                        "Para criar a conta, confirme que leu e aceita os "
+                        "Termos de Uso e a Política de Privacidade."
+                    )
+                elif not nome_cad or not email_cad or not senha_cad:
                     st.warning("Preencha todos os campos.")
                 elif senha_cad != senha_cad2:
                     st.error("As senhas não coincidem.")
@@ -18917,8 +18927,8 @@ if not st.session_state.logado:
         st.markdown("""
         <div class="login-footer" style="text-align:center;font-size:11px;color:#696969;margin-top:10px;margin-bottom:0;padding:8px 0 7px;border-top:1px solid #d7dce2">
             🔒 Conexão segura com criptografia SSL &nbsp;·&nbsp;
-            <a href="#" style="color:#3a9fd6;text-decoration:none">Termos de Uso</a> &nbsp;·&nbsp;
-            <a href="#" style="color:#3a9fd6;text-decoration:none">Privacidade</a>
+            <a href="https://marketylics.com.br/#termos-de-uso" target="_blank" rel="noopener noreferrer" style="color:#3a9fd6;text-decoration:none">Termos de Uso</a> &nbsp;·&nbsp;
+            <a href="https://marketylics.com.br/#politica-de-privacidade" target="_blank" rel="noopener noreferrer" style="color:#3a9fd6;text-decoration:none">Privacidade</a>
         </div>
         """, unsafe_allow_html=True)
 

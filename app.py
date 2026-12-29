@@ -21913,17 +21913,32 @@ with st.sidebar:
  
 <style>
 * {{ margin:0; padding:0; box-sizing:border-box; }}
+html, body {{ height: 100%; }}
 body {{
     background: #0d1117;
     font-family: 'DM Sans', sans-serif;
     -webkit-font-smoothing: antialiased;
-    min-height: 100vh;
+    height: 100vh;
+    overflow: hidden;
     display: flex;
     flex-direction: column;
 }}
+/* Navegação rolável: com a seção Administração o conteúdo passa da
+   altura do iframe e empurrava o rodapé (login/Sair) para fora.
+   A logo e o rodapé ficam fixos; só os itens do menu rolam. */
+.menu-scroll {{
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: #1e2a3a transparent;
+}}
+.menu-scroll::-webkit-scrollbar {{ width: 6px; }}
+.menu-scroll::-webkit-scrollbar-thumb {{ background: #1e2a3a; border-radius: 3px; }}
 .logo-wrap {{
     text-align: center;
     padding: 28px 20px 20px;
+    flex-shrink: 0;
 }}
 .logo-wrap img {{ width: 180px; display: block; margin: 0 auto 6px; }}
 .logo-sub {{
@@ -21987,7 +22002,7 @@ body {{
 .footer {{
     border-top: 1px solid #1e2a3a;
     padding: 16px 14px 12px;
-    margin-top: auto;
+    flex-shrink: 0;
 }}
 .footer-email {{
     display: flex; align-items: center; justify-content: space-between;
@@ -22066,6 +22081,7 @@ body {{
     {'<img src="' + logo_white_src + '" />' if logo_white_src else '<div style="font-size:20px;font-weight:700;color:#fff">Marketylics</div>'}
     <div class="logo-sub">Competitive Intelligence</div>
 </div>
+<div class="menu-scroll">
 <div class="sec">
     <span class="sec-dot"></span>
     <span class="sec-label">Dados Principais</span>
@@ -22119,6 +22135,7 @@ body {{
     </a>
 </div>
 {_menu_admin_html}
+</div>
 <div class="footer">
     <div class="footer-email">
         <div class="footer-perfil" onclick="nav('perfil_menu')">
@@ -55137,338 +55154,349 @@ elif st.session_state.pagina == "admin_planos":
                 "recarregue a página."
             )
 
-        # Plano padrão de usuários novos (teste -> lançamento)
-        try:
-            _cfg_res = (
-                supabase.table("config_sistema")
-                .select("valor")
-                .eq("chave", "plano_padrao_novos_usuarios")
-                .limit(1)
-                .execute()
-            )
-            _plano_padrao_atual = _planos.normalizar_plano(
-                ((_cfg_res.data or [{}])[0]).get("valor")
-            )
-        except Exception:
-            _plano_padrao_atual = _plano_padrao_novos_usuarios()
-        _col_cfg1, _col_cfg2 = st.columns([3, 1])
-        with _col_cfg1:
-            _novo_padrao = st.selectbox(
-                "Plano de usuários novos (padrão ao criar conta)",
-                options=list(_planos.PLANOS),
-                index=list(_planos.PLANOS).index(_plano_padrao_atual),
-                format_func=lambda p: _planos.PLANO_LABELS[p],
-                key="_admin_plano_padrao",
-                help="Durante o teste, PRO. No lançamento, troque para FREE "
-                     "(e ajuste também o secret PLANO_PADRAO_NOVOS_USUARIOS).",
-            )
-        with _col_cfg2:
-            st.markdown("<div style='height:28px'></div>", unsafe_allow_html=True)
-            if st.button("Salvar padrão", key="_admin_salvar_padrao"):
-                try:
-                    _cfg_upd = (
-                        supabase.table("config_sistema")
-                        .update({"valor": _novo_padrao})
-                        .eq("chave", "plano_padrao_novos_usuarios")
-                        .execute()
-                    )
-                    if _cfg_upd.data:
-                        st.success(f"Usuários novos agora entram no plano {_planos.PLANO_LABELS[_novo_padrao]}.")
-                    else:
-                        st.error(
-                            "O banco não confirmou a alteração (seu usuário "
-                            "precisa ser admin no banco — is_admin)."
-                        )
-                except Exception as _exc_cfg:
-                    st.error(f"Erro ao salvar o plano padrão: {_exc_cfg}")
+        _aba_usuarios, _aba_resumo, _aba_config = st.tabs(
+            ["Usuários", "Resumo", "Configuração"]
+        )
 
-        st.divider()
+        with _aba_usuarios:
+            _busca_admin = st.text_input(
+                "Buscar usuário por e-mail",
+                placeholder="parte do e-mail…",
+                key="_admin_busca_email",
+            ).strip()
 
-        _busca_admin = st.text_input(
-            "Buscar usuário por e-mail",
-            placeholder="parte do e-mail…",
-            key="_admin_busca_email",
-        ).strip()
+            _data_conta_disponivel = True
 
-        _data_conta_disponivel = True
-
-        def _consultar_perfis_admin(com_data_conta):
-            _campos_perfis = (
-                "user_id,email,plano,is_admin,conta_criada_em,criado_em,atualizado_em"
-                if com_data_conta
-                else "user_id,email,plano,is_admin,criado_em,atualizado_em"
-            )
-            _consulta = (
-                supabase.table("perfis_usuario")
-                .select(_campos_perfis)
-                .order(
-                    "conta_criada_em" if com_data_conta else "criado_em",
-                    desc=False,
+            def _consultar_perfis_admin(com_data_conta):
+                _campos_perfis = (
+                    "user_id,email,plano,is_admin,conta_criada_em,criado_em,atualizado_em"
+                    if com_data_conta
+                    else "user_id,email,plano,is_admin,criado_em,atualizado_em"
                 )
-                .limit(200)
-            )
-            if _busca_admin:
-                _busca_like = _busca_admin.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-                _consulta = _consulta.ilike("email", f"%{_busca_like}%")
-            return _consulta.execute().data or []
+                _consulta = (
+                    supabase.table("perfis_usuario")
+                    .select(_campos_perfis)
+                    .order(
+                        "conta_criada_em" if com_data_conta else "criado_em",
+                        desc=False,
+                    )
+                    .limit(200)
+                )
+                if _busca_admin:
+                    _busca_like = _busca_admin.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+                    _consulta = _consulta.ilike("email", f"%{_busca_like}%")
+                return _consulta.execute().data or []
 
-        try:
             try:
-                _perfis_admin = _consultar_perfis_admin(True)
-            except Exception as _exc_data_conta:
-                # Banco ainda sem a migração da data real da conta: lista os
-                # usuários mesmo assim, mas a tela mostra "—" em Desde em vez
-                # de exibir a data de criação do perfil como se fosse a conta.
-                if "conta_criada_em" not in str(_exc_data_conta):
-                    raise
-                _data_conta_disponivel = False
-                _perfis_admin = _consultar_perfis_admin(False)
-            _erro_perfis_admin = None
-        except Exception as _exc_perfis:
-            _perfis_admin = []
-            _erro_perfis_admin = _exc_perfis
+                try:
+                    _perfis_admin = _consultar_perfis_admin(True)
+                except Exception as _exc_data_conta:
+                    # Banco ainda sem a migração da data real da conta: lista os
+                    # usuários mesmo assim, mas a tela mostra "—" em Desde em vez
+                    # de exibir a data de criação do perfil como se fosse a conta.
+                    if "conta_criada_em" not in str(_exc_data_conta):
+                        raise
+                    _data_conta_disponivel = False
+                    _perfis_admin = _consultar_perfis_admin(False)
+                _erro_perfis_admin = None
+            except Exception as _exc_perfis:
+                _perfis_admin = []
+                _erro_perfis_admin = _exc_perfis
 
-        if _erro_perfis_admin is not None:
-            st.error(f"Erro ao listar usuários: {_erro_perfis_admin}")
-        elif not _perfis_admin:
-            st.info("Nenhum usuário encontrado para essa busca.")
-        else:
-            _contagem_planos = _planos.resumo_contagem_planos(_perfis_admin)
-            _cols_resumo = st.columns(len(_planos.PLANOS))
-            for _col_resumo, _plano_resumo in zip(_cols_resumo, _planos.PLANOS):
-                with _col_resumo:
-                    st.metric(
-                        _planos.PLANO_LABELS[_plano_resumo],
-                        _contagem_planos[_plano_resumo],
+            if _erro_perfis_admin is not None:
+                st.error(f"Erro ao listar usuários: {_erro_perfis_admin}")
+            elif not _perfis_admin:
+                st.info("Nenhum usuário encontrado para essa busca.")
+            else:
+                if not _data_conta_disponivel:
+                    st.warning(
+                        "A data real de criação das contas ainda não foi ativada "
+                        "no banco. Rode o arquivo "
+                        "supabase/migrations/20261217_conta_criada_em.sql no SQL "
+                        "Editor do Supabase e recarregue esta página. Até lá, a "
+                        "coluna Desde mostra — em vez de uma data incorreta."
                     )
-            st.caption("Contagem acima referente aos usuários listados abaixo.")
-            if len(_perfis_admin) >= 200:
-                st.caption("Mostrando os 200 primeiros — refine pela busca de e-mail.")
-
-            st.divider()
-            if not _data_conta_disponivel:
-                st.warning(
-                    "A data real de criação das contas ainda não foi ativada "
-                    "no banco. Rode o arquivo "
-                    "supabase/migrations/20261217_conta_criada_em.sql no SQL "
-                    "Editor do Supabase e recarregue esta página. Até lá, a "
-                    "coluna Desde mostra — em vez de uma data incorreta."
-                )
-            _meu_id_admin = str(st.session_state.user.id) if st.session_state.get("user") else ""
-            _origem_admin = []
-            _linhas_admin = []
-            for _perfil_admin in _perfis_admin:
-                _uid_alvo = str(_perfil_admin.get("user_id") or "")
-                _email_alvo = _perfil_admin.get("email") or "(sem e-mail)"
-                _plano_alvo = _planos.normalizar_plano(_perfil_admin.get("plano"))
-                _origem_admin.append(
-                    {
-                        "user_id": _uid_alvo,
-                        "email": _email_alvo,
-                        "plano": _plano_alvo,
-                        "is_admin": bool(_perfil_admin.get("is_admin")),
-                    }
-                )
-                _linhas_admin.append(
-                    {
-                        "user_id": _uid_alvo,
-                        "email": _email_alvo,
-                        "desde": (
-                            _planos.formatar_data_conta(
-                                _perfil_admin.get("conta_criada_em")
-                            )
-                            if _data_conta_disponivel
-                            else "—"
-                        ),
-                        "plano": _plano_alvo,
-                        "is_admin": bool(_perfil_admin.get("is_admin")),
-                    }
-                )
-            # Chave derivada da busca + usuários/valores listados: trocar a
-            # busca (ou recarregar com valores novos do banco) começa uma
-            # tabela nova, sem misturar edições pendentes de outra lista.
-            import hashlib as _hashlib_admin
-
-            _assinatura_admin = "\n".join(
-                [_busca_admin]
-                + [
-                    f"{_origem['user_id']}:{_origem['plano']}:{_origem['is_admin']}"
-                    for _origem in _origem_admin
-                ]
-            )
-            _chave_tabela_admin = _hashlib_admin.sha1(
-                _assinatura_admin.encode("utf-8")
-            ).hexdigest()[:16]
-            st.caption(
-                "Clique na seta da coluna Plano para trocar o plano e marque "
-                "ou desmarque Admin. E-mail e Desde são somente leitura."
-            )
-            st.markdown(
-                """
-                <style>
-                .st-key-admin_planilha_usuarios [data-testid="stHorizontalBlock"] {
-                    gap: 0 !important;
-                    align-items: stretch;
-                }
-                .st-key-admin_planilha_usuarios [data-testid="stColumn"] {
-                    border-bottom: 1px solid #d9dee7;
-                    padding: 6px 8px;
-                }
-                .st-key-admin_planilha_usuarios [data-testid="stCheckbox"] {
-                    padding-top: 8px;
-                }
-                </style>
-                """,
-                unsafe_allow_html=True,
-            )
-            _registros_editados = []
-            with st.container(key="admin_planilha_usuarios"):
-                _cabecalho_admin = st.columns([3.4, 1.25, 1.55, 0.95])
-                for _col_cabecalho, _titulo_cabecalho in zip(
-                    _cabecalho_admin,
-                    ["E-mail 🔒", "Desde 🔒", "Plano ▾", "Admin ✎"],
-                ):
-                    with _col_cabecalho:
-                        st.markdown(
-                            "<div style=\"background:#16283f;color:#ffffff;"
-                            "font-weight:700;padding:11px 12px;margin:-6px -8px;\">"
-                            f"{_titulo_cabecalho}</div>",
-                            unsafe_allow_html=True,
-                        )
-                for _linha_admin in _linhas_admin:
-                    _uid_linha = _linha_admin["user_id"]
-                    _cols_linha = st.columns([3.4, 1.25, 1.55, 0.95])
-                    with _cols_linha[0]:
-                        _rotulo_email = html.escape(_linha_admin["email"])
-                        if _uid_linha == _meu_id_admin:
-                            _rotulo_email += " <strong>(você)</strong>"
-                        st.markdown(
-                            "<div style=\"padding:9px 4px;overflow-wrap:anywhere;\">"
-                            f"{_rotulo_email}</div>",
-                            unsafe_allow_html=True,
-                        )
-                    with _cols_linha[1]:
-                        st.markdown(
-                            "<div style=\"padding:9px 4px;color:#667085;\">"
-                            f"🔒 {html.escape(_linha_admin['desde'])}</div>",
-                            unsafe_allow_html=True,
-                        )
-                    with _cols_linha[2]:
-                        _plano_editado = st.selectbox(
-                            "Plano",
-                            options=list(_planos.PLANOS),
-                            index=list(_planos.PLANOS).index(_linha_admin["plano"]),
-                            format_func=lambda plano: _planos.PLANO_LABELS[plano],
-                            key=f"_admin_plano_{_chave_tabela_admin}_{_uid_linha}",
-                            label_visibility="collapsed",
-                        )
-                    with _cols_linha[3]:
-                        _admin_editado = st.checkbox(
-                            "Admin",
-                            value=_linha_admin["is_admin"],
-                            key=f"_admin_is_admin_{_chave_tabela_admin}_{_uid_linha}",
-                        )
-                    _registros_editados.append(
+                _meu_id_admin = str(st.session_state.user.id) if st.session_state.get("user") else ""
+                _origem_admin = []
+                _linhas_admin = []
+                for _perfil_admin in _perfis_admin:
+                    _uid_alvo = str(_perfil_admin.get("user_id") or "")
+                    _email_alvo = _perfil_admin.get("email") or "(sem e-mail)"
+                    _plano_alvo = _planos.normalizar_plano(_perfil_admin.get("plano"))
+                    _origem_admin.append(
                         {
-                            "user_id": _uid_linha,
-                            "Plano": _planos.PLANO_LABELS[_plano_editado],
-                            "Admin": bool(_admin_editado),
+                            "user_id": _uid_alvo,
+                            "email": _email_alvo,
+                            "plano": _plano_alvo,
+                            "is_admin": bool(_perfil_admin.get("is_admin")),
                         }
                     )
-            _alteracoes_admin = _planos.alteracoes_perfis_admin(
-                _origem_admin, _registros_editados
-            )
-            _rotulo_salvar_admin = (
-                f"Salvar alterações ({len(_alteracoes_admin)})"
-                if _alteracoes_admin
-                else "Salvar alterações"
-            )
-            if st.button(
-                _rotulo_salvar_admin,
-                key="_admin_salvar_planilha",
-                type="primary",
-                disabled=not _alteracoes_admin,
-            ):
-                _origem_por_id_admin = {
-                    _origem["user_id"]: _origem for _origem in _origem_admin
-                }
-                _removendo_proprio_admin = any(
-                    _alteracao["user_id"] == _meu_id_admin
-                    and _origem_por_id_admin[_meu_id_admin]["is_admin"]
-                    and not _alteracao["is_admin"]
-                    for _alteracao in _alteracoes_admin
+                    _linhas_admin.append(
+                        {
+                            "user_id": _uid_alvo,
+                            "email": _email_alvo,
+                            "desde": (
+                                _planos.formatar_data_conta(
+                                    _perfil_admin.get("conta_criada_em")
+                                )
+                                if _data_conta_disponivel
+                                else "—"
+                            ),
+                            "plano": _plano_alvo,
+                            "is_admin": bool(_perfil_admin.get("is_admin")),
+                        }
+                    )
+                # Chave derivada da busca + usuários/valores listados: trocar a
+                # busca (ou recarregar com valores novos do banco) começa uma
+                # tabela nova, sem misturar edições pendentes de outra lista.
+                import hashlib as _hashlib_admin
+
+                _assinatura_admin = "\n".join(
+                    [_busca_admin]
+                    + [
+                        f"{_origem['user_id']}:{_origem['plano']}:{_origem['is_admin']}"
+                        for _origem in _origem_admin
+                    ]
                 )
-                if _removendo_proprio_admin and not st.session_state.get(
-                    f"_admin_confirmar_remover_{_meu_id_admin}"
+                _chave_tabela_admin = _hashlib_admin.sha1(
+                    _assinatura_admin.encode("utf-8")
+                ).hexdigest()[:16]
+                st.caption(
+                    "Clique na seta da coluna Plano para trocar o plano e marque "
+                    "ou desmarque Admin. E-mail e Desde são somente leitura."
+                )
+                st.markdown(
+                    """
+                    <style>
+                    .st-key-admin_planilha_usuarios [data-testid="stHorizontalBlock"] {
+                        gap: 0 !important;
+                        align-items: stretch;
+                    }
+                    .st-key-admin_planilha_usuarios [data-testid="stColumn"] {
+                        border-bottom: 1px solid #d9dee7;
+                        padding: 6px 8px;
+                    }
+                    .st-key-admin_planilha_usuarios [data-testid="stCheckbox"] {
+                        padding-top: 8px;
+                    }
+                    </style>
+                    """,
+                    unsafe_allow_html=True,
+                )
+                _registros_editados = []
+                with st.container(key="admin_planilha_usuarios"):
+                    _cabecalho_admin = st.columns([3.4, 1.25, 1.55, 0.95])
+                    for _col_cabecalho, _titulo_cabecalho in zip(
+                        _cabecalho_admin,
+                        ["E-mail 🔒", "Desde 🔒", "Plano ▾", "Admin ✎"],
+                    ):
+                        with _col_cabecalho:
+                            st.markdown(
+                                "<div style=\"background:#16283f;color:#ffffff;"
+                                "font-weight:700;padding:11px 12px;margin:-6px -8px;\">"
+                                f"{_titulo_cabecalho}</div>",
+                                unsafe_allow_html=True,
+                            )
+                    for _linha_admin in _linhas_admin:
+                        _uid_linha = _linha_admin["user_id"]
+                        _cols_linha = st.columns([3.4, 1.25, 1.55, 0.95])
+                        with _cols_linha[0]:
+                            _rotulo_email = html.escape(_linha_admin["email"])
+                            if _uid_linha == _meu_id_admin:
+                                _rotulo_email += " <strong>(você)</strong>"
+                            st.markdown(
+                                "<div style=\"padding:9px 4px;overflow-wrap:anywhere;\">"
+                                f"{_rotulo_email}</div>",
+                                unsafe_allow_html=True,
+                            )
+                        with _cols_linha[1]:
+                            st.markdown(
+                                "<div style=\"padding:9px 4px;color:#667085;\">"
+                                f"🔒 {html.escape(_linha_admin['desde'])}</div>",
+                                unsafe_allow_html=True,
+                            )
+                        with _cols_linha[2]:
+                            _plano_editado = st.selectbox(
+                                "Plano",
+                                options=list(_planos.PLANOS),
+                                index=list(_planos.PLANOS).index(_linha_admin["plano"]),
+                                format_func=lambda plano: _planos.PLANO_LABELS[plano],
+                                key=f"_admin_plano_{_chave_tabela_admin}_{_uid_linha}",
+                                label_visibility="collapsed",
+                            )
+                        with _cols_linha[3]:
+                            _admin_editado = st.checkbox(
+                                "Admin",
+                                value=_linha_admin["is_admin"],
+                                key=f"_admin_is_admin_{_chave_tabela_admin}_{_uid_linha}",
+                            )
+                        _registros_editados.append(
+                            {
+                                "user_id": _uid_linha,
+                                "Plano": _planos.PLANO_LABELS[_plano_editado],
+                                "Admin": bool(_admin_editado),
+                            }
+                        )
+                _alteracoes_admin = _planos.alteracoes_perfis_admin(
+                    _origem_admin, _registros_editados
+                )
+                _rotulo_salvar_admin = (
+                    f"Salvar alterações ({len(_alteracoes_admin)})"
+                    if _alteracoes_admin
+                    else "Salvar alterações"
+                )
+                if st.button(
+                    _rotulo_salvar_admin,
+                    key="_admin_salvar_planilha",
+                    type="primary",
+                    disabled=not _alteracoes_admin,
                 ):
-                    st.session_state[f"_admin_confirmar_remover_{_meu_id_admin}"] = True
-                    st.warning(
-                        "Você está removendo o seu próprio acesso de "
-                        "administrador. Clique em Salvar alterações de novo "
-                        "para confirmar. Nenhuma alteração foi gravada ainda."
+                    _origem_por_id_admin = {
+                        _origem["user_id"]: _origem for _origem in _origem_admin
+                    }
+                    _removendo_proprio_admin = any(
+                        _alteracao["user_id"] == _meu_id_admin
+                        and _origem_por_id_admin[_meu_id_admin]["is_admin"]
+                        and not _alteracao["is_admin"]
+                        for _alteracao in _alteracoes_admin
                     )
-                else:
-                    st.session_state.pop(
-                        f"_admin_confirmar_remover_{_meu_id_admin}", None
-                    )
-                    _salvos_admin = []
-                    _erros_admin = []
-                    for _alteracao in _alteracoes_admin:
-                        _uid_alvo = _alteracao["user_id"]
-                        _email_alvo = _alteracao.get("email") or "(sem e-mail)"
-                        _plano_escolhido = _alteracao["plano"]
-                        _admin_escolhido = _alteracao["is_admin"]
-                        # Revalidação em Python antes de gravar: a grade é
-                        # só a interface, quem manda é o valor conferido aqui.
-                        if (
-                            _plano_escolhido not in _planos.PLANOS
-                            or not isinstance(_admin_escolhido, bool)
-                        ):
-                            _erros_admin.append(
-                                f"{_email_alvo}: valor inválido, não gravado."
-                            )
-                            continue
-                        try:
-                            _upd_perfil = (
-                                supabase.table("perfis_usuario")
-                                .update({
-                                    "plano": _plano_escolhido,
-                                    "is_admin": bool(_admin_escolhido),
-                                })
-                                .eq("user_id", _uid_alvo)
-                                .execute()
-                            )
-                            if not _upd_perfil.data:
-                                _erros_admin.append(
-                                    f"{_email_alvo}: o banco não confirmou a "
-                                    "alteração. Confira se o seu usuário é "
-                                    "admin no banco (is_admin)."
-                                )
-                            else:
-                                _registrar_plano_usuario(_uid_alvo, _plano_escolhido)
-                                if _uid_alvo == _meu_id_admin:
-                                    st.session_state.plano_usuario = _plano_escolhido
-                                    st.session_state.is_admin = bool(_admin_escolhido) or _email_eh_admin_bootstrap(
-                                        st.session_state.user.email
-                                    )
-                                    st.session_state["_perfil_db_admin"] = bool(_admin_escolhido)
-                                _salvos_admin.append(
-                                    f"{_email_alvo}: plano {_planos.PLANO_LABELS[_plano_escolhido]}"
-                                    + (", admin" if _admin_escolhido else "")
-                                )
-                        except Exception as _exc_upd_perfil:
-                            _erros_admin.append(
-                                f"Erro ao salvar {_email_alvo}: {_exc_upd_perfil}"
-                            )
-                    if _erros_admin:
-                        # Sem rerun: os erros ficam na tela para corrigir.
-                        if _salvos_admin:
-                            st.success("Salvo: " + "; ".join(_salvos_admin) + ".")
-                        for _erro_admin in _erros_admin:
-                            st.error(_erro_admin)
+                    if _removendo_proprio_admin and not st.session_state.get(
+                        f"_admin_confirmar_remover_{_meu_id_admin}"
+                    ):
+                        st.session_state[f"_admin_confirmar_remover_{_meu_id_admin}"] = True
+                        st.warning(
+                            "Você está removendo o seu próprio acesso de "
+                            "administrador. Clique em Salvar alterações de novo "
+                            "para confirmar. Nenhuma alteração foi gravada ainda."
+                        )
                     else:
-                        st.success("Salvo: " + "; ".join(_salvos_admin) + ".")
-                        st.rerun()
+                        st.session_state.pop(
+                            f"_admin_confirmar_remover_{_meu_id_admin}", None
+                        )
+                        _salvos_admin = []
+                        _erros_admin = []
+                        for _alteracao in _alteracoes_admin:
+                            _uid_alvo = _alteracao["user_id"]
+                            _email_alvo = _alteracao.get("email") or "(sem e-mail)"
+                            _plano_escolhido = _alteracao["plano"]
+                            _admin_escolhido = _alteracao["is_admin"]
+                            # Revalidação em Python antes de gravar: a grade é
+                            # só a interface, quem manda é o valor conferido aqui.
+                            if (
+                                _plano_escolhido not in _planos.PLANOS
+                                or not isinstance(_admin_escolhido, bool)
+                            ):
+                                _erros_admin.append(
+                                    f"{_email_alvo}: valor inválido, não gravado."
+                                )
+                                continue
+                            try:
+                                _upd_perfil = (
+                                    supabase.table("perfis_usuario")
+                                    .update({
+                                        "plano": _plano_escolhido,
+                                        "is_admin": bool(_admin_escolhido),
+                                    })
+                                    .eq("user_id", _uid_alvo)
+                                    .execute()
+                                )
+                                if not _upd_perfil.data:
+                                    _erros_admin.append(
+                                        f"{_email_alvo}: o banco não confirmou a "
+                                        "alteração. Confira se o seu usuário é "
+                                        "admin no banco (is_admin)."
+                                    )
+                                else:
+                                    _registrar_plano_usuario(_uid_alvo, _plano_escolhido)
+                                    if _uid_alvo == _meu_id_admin:
+                                        st.session_state.plano_usuario = _plano_escolhido
+                                        st.session_state.is_admin = bool(_admin_escolhido) or _email_eh_admin_bootstrap(
+                                            st.session_state.user.email
+                                        )
+                                        st.session_state["_perfil_db_admin"] = bool(_admin_escolhido)
+                                    _salvos_admin.append(
+                                        f"{_email_alvo}: plano {_planos.PLANO_LABELS[_plano_escolhido]}"
+                                        + (", admin" if _admin_escolhido else "")
+                                    )
+                            except Exception as _exc_upd_perfil:
+                                _erros_admin.append(
+                                    f"Erro ao salvar {_email_alvo}: {_exc_upd_perfil}"
+                                )
+                        if _erros_admin:
+                            # Sem rerun: os erros ficam na tela para corrigir.
+                            if _salvos_admin:
+                                st.success("Salvo: " + "; ".join(_salvos_admin) + ".")
+                            for _erro_admin in _erros_admin:
+                                st.error(_erro_admin)
+                        else:
+                            st.success("Salvo: " + "; ".join(_salvos_admin) + ".")
+                            st.rerun()
+
+        with _aba_resumo:
+            if _erro_perfis_admin is not None:
+                st.error(f"Erro ao listar usuários: {_erro_perfis_admin}")
+            elif not _perfis_admin:
+                st.info("Nenhum usuário encontrado para essa busca.")
+            else:
+                _contagem_planos = _planos.resumo_contagem_planos(_perfis_admin)
+                _cols_resumo = st.columns(len(_planos.PLANOS))
+                for _col_resumo, _plano_resumo in zip(_cols_resumo, _planos.PLANOS):
+                    with _col_resumo:
+                        st.metric(
+                            _planos.PLANO_LABELS[_plano_resumo],
+                            _contagem_planos[_plano_resumo],
+                        )
+                st.caption("Contagem acima referente aos usuários listados na aba Usuários.")
+                if len(_perfis_admin) >= 200:
+                    st.caption("Mostrando os 200 primeiros — refine pela busca de e-mail.")
+
+
+        with _aba_config:
+            # Plano padrão de usuários novos (teste -> lançamento)
+            try:
+                _cfg_res = (
+                    supabase.table("config_sistema")
+                    .select("valor")
+                    .eq("chave", "plano_padrao_novos_usuarios")
+                    .limit(1)
+                    .execute()
+                )
+                _plano_padrao_atual = _planos.normalizar_plano(
+                    ((_cfg_res.data or [{}])[0]).get("valor")
+                )
+            except Exception:
+                _plano_padrao_atual = _plano_padrao_novos_usuarios()
+            _col_cfg1, _col_cfg2 = st.columns([3, 1])
+            with _col_cfg1:
+                _novo_padrao = st.selectbox(
+                    "Plano de usuários novos (padrão ao criar conta)",
+                    options=list(_planos.PLANOS),
+                    index=list(_planos.PLANOS).index(_plano_padrao_atual),
+                    format_func=lambda p: _planos.PLANO_LABELS[p],
+                    key="_admin_plano_padrao",
+                    help="Durante o teste, PRO. No lançamento, troque para FREE "
+                         "(e ajuste também o secret PLANO_PADRAO_NOVOS_USUARIOS).",
+                )
+            with _col_cfg2:
+                st.markdown("<div style='height:28px'></div>", unsafe_allow_html=True)
+                if st.button("Salvar padrão", key="_admin_salvar_padrao"):
+                    try:
+                        _cfg_upd = (
+                            supabase.table("config_sistema")
+                            .update({"valor": _novo_padrao})
+                            .eq("chave", "plano_padrao_novos_usuarios")
+                            .execute()
+                        )
+                        if _cfg_upd.data:
+                            st.success(f"Usuários novos agora entram no plano {_planos.PLANO_LABELS[_novo_padrao]}.")
+                        else:
+                            st.error(
+                                "O banco não confirmou a alteração (seu usuário "
+                                "precisa ser admin no banco — is_admin)."
+                            )
+                    except Exception as _exc_cfg:
+                        st.error(f"Erro ao salvar o plano padrão: {_exc_cfg}")
+
 
 
 elif st.session_state.pagina == "admin_uso":

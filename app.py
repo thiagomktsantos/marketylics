@@ -18998,11 +18998,22 @@ if not st.session_state.logado:
 
             if _login_modo in ("recuperar", "confirmar") and not st.session_state["_login_autenticando"]:
                 _recuperando = _login_modo == "recuperar"
+                # Oculta as abas Já tenho conta/Criar conta: o título vira
+                # uma aba nova ativa, no mesmo estilo da aba ativa do login.
                 st.markdown(
-                    '<div style="text-align:center;margin:6px 0 4px 0">'
-                    '<div style="font-size:19px;font-weight:800;color:#12394b">'
+                    "<style>"
+                    'div[data-testid="stTabs"] > div:first-child { display: none !important; }'
+                    "</style>"
+                    '<div style="display:flex;border-bottom:2px solid #e5e7eb;margin-bottom:14px">'
+                    '<div style="flex:1;text-align:center;padding:12px 0;'
+                    "background-color:#3a9fd6;color:#ffffff;font-size:14px;"
+                    "font-weight:700;font-family:'DM Sans',sans-serif;"
+                    'text-transform:uppercase;line-height:1.2;'
+                    'border-radius:8px 8px 0 0;margin-bottom:-2px">'
                     + ("Recuperar senha" if _recuperando else "Reenviar confirmação")
-                    + '</div><div style="font-size:13.5px;color:#667085;margin-top:4px">'
+                    + '</div><div style="flex:1"></div></div>'
+                    '<div style="text-align:center;margin:6px 0 4px 0">'
+                    '<div style="font-size:13.5px;color:#667085;margin-top:4px">'
                     + (
                         "Digite seu e-mail para receber o link de redefinição de senha."
                         if _recuperando

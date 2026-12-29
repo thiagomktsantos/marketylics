@@ -18696,6 +18696,10 @@ if not st.session_state.logado:
             .st-key-_login_submit_button_ button p,
             .st-key-_cadastro_submit_button_ button,
             .st-key-_cadastro_submit_button_ button p,
+            .st-key-_recuperar_submit_button_ button,
+            .st-key-_recuperar_submit_button_ button p,
+            .st-key-_confirmar_submit_button_ button,
+            .st-key-_confirmar_submit_button_ button p,
             .st-key-login_submit_button button,
             .st-key-login_submit_button button p {
                 font-size: 17px !important;
@@ -18751,6 +18755,44 @@ if not st.session_state.logado:
                 text-decoration: underline !important;
             }
             section.main .st-key-login_esqueci_senha {
+                display: flex !important;
+                justify-content: center !important;
+                width: 100% !important;
+                background: transparent !important;
+            }
+            section.main .st-key-login_voltar_login button,
+            section.main .st-key-login_voltar_login button:hover,
+            section.main .st-key-login_voltar_login button:focus {
+                background: transparent !important;
+                background-color: transparent !important;
+                color: #1683bd !important;
+                border: none !important;
+                box-shadow: none !important;
+                min-height: 24px !important;
+                padding: 0 !important;
+                margin: 10px auto 0 auto !important;
+                width: auto !important;
+                font-size: 13px !important;
+                font-weight: 600 !important;
+                text-decoration: none !important;
+                border-radius: 0 !important;
+                outline: none !important;
+            }
+            section.main .st-key-login_voltar_login button p,
+            section.main .st-key-login_voltar_login button span,
+            section.main .st-key-login_voltar_login button div {
+                background: transparent !important;
+                color: inherit !important;
+                font-size: inherit !important;
+                font-weight: inherit !important;
+                padding: 0 !important;
+                margin: 0 !important;
+            }
+            section.main .st-key-login_voltar_login button:hover {
+                color: #0e6f9f !important;
+                text-decoration: underline !important;
+            }
+            section.main .st-key-login_voltar_login {
                 display: flex !important;
                 justify-content: center !important;
                 width: 100% !important;
@@ -18860,169 +18902,224 @@ if not st.session_state.logado:
             </style>
             """, unsafe_allow_html=True)
 
-            st.markdown('<div class="login-form-anchor"></div>', unsafe_allow_html=True)
-
-            with st.form("form_login"):
-                email_login = st.text_input(
-                    "E-mail",
-                    placeholder="seu@email.com",
-                    key="_login_email_input",
-                    disabled=st.session_state["_login_autenticando"],
-                )
-                senha_login = st.text_input(
-                    "Senha",
-                    type="password",
-                    placeholder="••••••••",
-                    key="_login_senha_input",
-                    disabled=st.session_state["_login_autenticando"],
-                )
-                manter_conectado = st.checkbox(
-                    "Continuar conectado neste navegador",
-                    value=True,
-                    key="_login_manter_conectado",
-                    disabled=st.session_state["_login_autenticando"],
-                )
-                _alerta_campos_login = st.empty()
-                submit_login = st.form_submit_button(
-                    "Autenticando..." if st.session_state["_login_autenticando"] else "Entrar",
-                    width="stretch",
-                    disabled=st.session_state["_login_autenticando"],
-                    key="_login_submit_button_",
-                )
-
-            # O tema global do app reaplica o gradiente em todo botão do Streamlit.
-            # Ajuste direto no DOM garante que estas duas ações mantenham apenas
-            # aparência de link, sem interferir no submit do formulário.
-            components.html("""
-            <script>
-            (function () {
-                var doc = window.parent.document;
-
-                function estilizarLinkLogin(texto, alinhamento, peso) {
-                    var botoes = Array.from(doc.querySelectorAll(
-                        'div[data-testid="stFormSubmitButton"] button, form button'
-                    ));
-                    var botao = botoes.find(function (item) {
-                        return (item.innerText || item.textContent || '').trim() === texto;
-                    });
-                    if (!botao) return;
-
-                    botao.style.setProperty('background', 'transparent', 'important');
-                    botao.style.setProperty('background-color', 'transparent', 'important');
-                    botao.style.setProperty('background-image', 'none', 'important');
-                    botao.style.setProperty('color', '#1683bd', 'important');
-                    botao.style.setProperty('border', '0', 'important');
-                    botao.style.setProperty('box-shadow', 'none', 'important');
-                    botao.style.setProperty('border-radius', '0', 'important');
-                    botao.style.setProperty('width', 'auto', 'important');
-                    botao.style.setProperty('min-height', '24px', 'important');
-                    botao.style.setProperty('height', 'auto', 'important');
-                    botao.style.setProperty('padding', '0', 'important');
-                    botao.style.setProperty(
-                        'margin', alinhamento === 'center' ? '0 auto' : '0', 'important'
-                    );
-                    if (alinhamento === 'center') {
-                        botao.style.setProperty('position', 'relative', 'important');
-                        botao.style.setProperty('left', '50%', 'important');
-                        botao.style.setProperty('transform', 'translateX(-50%)', 'important');
-                    }
-                    botao.style.setProperty('font-size', '13px', 'important');
-                    botao.style.setProperty('font-weight', peso, 'important');
-
-                    botao.querySelectorAll('*').forEach(function (interno) {
-                        interno.style.setProperty('background', 'transparent', 'important');
-                        interno.style.setProperty('background-color', 'transparent', 'important');
-                        interno.style.setProperty('color', 'inherit', 'important');
-                        interno.style.setProperty('font-size', 'inherit', 'important');
-                        interno.style.setProperty('font-weight', 'inherit', 'important');
-                        interno.style.setProperty('padding', '0', 'important');
-                        interno.style.setProperty('margin', '0', 'important');
-                    });
-
-                    var caixa = botao.closest('div[data-testid="stFormSubmitButton"]');
-                    if (caixa) {
-                        caixa.style.setProperty('display', 'flex', 'important');
-                        caixa.style.setProperty('justify-content', alinhamento, 'important');
-                        caixa.style.setProperty('background', 'transparent', 'important');
-                    }
-                }
-
-                function aplicar() {
-                    estilizarLinkLogin('Esqueci minha senha', 'center', '600');
-                    estilizarLinkLogin(
-                        'Não recebeu o e-mail de confirmação? Clique aqui',
-                        'center',
-                        '400'
-                    );
-
-                    var botaoEntrar = Array.from(doc.querySelectorAll('form button')).find(
-                        function (item) {
-                            var texto = (item.innerText || item.textContent || '').trim();
-                            return texto === 'Entrar' || texto === 'Autenticando...';
-                        }
-                    );
-                    var formulario = botaoEntrar ? botaoEntrar.closest('form') : null;
-                    if (formulario) {
-                        formulario.style.setProperty('margin-top', '-22px', 'important');
-                    }
-                }
-
-                aplicar();
-                setTimeout(aplicar, 100);
-                setTimeout(aplicar, 350);
-                setTimeout(aplicar, 800);
-                setTimeout(aplicar, 1600);
-                new MutationObserver(aplicar).observe(doc.body, {
-                    childList: true,
-                    subtree: true
-                });
-            })();
-            </script>
-            """, height=0, scrolling=False)
-
-            st.markdown("""
-            <div class="login-links-reais">
-                <a class="login-esqueceu" href="?auth_action=recuperar">Esqueci minha senha</a><br>
-                <a href="?auth_action=confirmar">Não recebeu o e-mail de confirmação? <strong>Clique aqui</strong></a>
-            </div>
-            """, unsafe_allow_html=True)
-
+            # Recuperação de senha / reenvio de confirmação: tela própria só
+            # com o campo de e-mail, sem o formulário de login. O link antigo
+            # ?auth_action=... continua funcionando e abre direto esse modo.
             _acao_auth_login = st.query_params.get("auth_action")
+            if _acao_auth_login in ("recuperar", "confirmar"):
+                st.session_state["_login_modo"] = _acao_auth_login
             if _acao_auth_login:
                 try:
                     del st.query_params["auth_action"]
                 except Exception:
                     pass
+            _login_modo = st.session_state.get("_login_modo", "login")
 
-            if _acao_auth_login == "recuperar":
-                _email_recuperacao = (email_login or "").strip()
-                if not _email_recuperacao:
-                    st.warning("Digite seu e-mail para recuperar a senha.")
-                elif "@" not in _email_recuperacao:
-                    st.warning("Digite um endereço de e-mail válido.")
-                else:
-                    _ok_recuperacao, _erro_recuperacao = enviar_recuperacao_senha(_email_recuperacao)
-                    if _ok_recuperacao:
-                        st.success(
-                            "Se o e-mail estiver cadastrado, você receberá as instruções para redefinir sua senha."
+            if _login_modo in ("recuperar", "confirmar") and not st.session_state["_login_autenticando"]:
+                _recuperando = _login_modo == "recuperar"
+                st.markdown(
+                    '<div style="text-align:center;margin:6px 0 4px 0">'
+                    '<div style="font-size:19px;font-weight:800;color:#12394b">'
+                    + ("Recuperar senha" if _recuperando else "Reenviar confirmação")
+                    + '</div><div style="font-size:13.5px;color:#667085;margin-top:4px">'
+                    + (
+                        "Digite seu e-mail para receber o link de redefinição de senha."
+                        if _recuperando
+                        else "Digite seu e-mail para receber um novo link de confirmação de cadastro."
+                    )
+                    + "</div></div>",
+                    unsafe_allow_html=True,
+                )
+                _chave_email_modo = (
+                    "_recuperar_email_input" if _recuperando else "_confirmar_email_input"
+                )
+                if _chave_email_modo not in st.session_state:
+                    st.session_state[_chave_email_modo] = (
+                        st.session_state.get("_login_email_input", "") or ""
+                    )
+                with st.form(
+                    "form_recuperar_senha" if _recuperando else "form_reenviar_confirmacao"
+                ):
+                    _email_modo = st.text_input(
+                        "E-mail",
+                        placeholder="seu@email.com",
+                        key=_chave_email_modo,
+                    )
+                    _enviar_modo = st.form_submit_button(
+                        "Enviar link de recuperação"
+                        if _recuperando
+                        else "Reenviar e-mail de confirmação",
+                        width="stretch",
+                        key=(
+                            "_recuperar_submit_button_"
+                            if _recuperando
+                            else "_confirmar_submit_button_"
+                        ),
+                    )
+                if _enviar_modo:
+                    _email_modo = (_email_modo or "").strip()
+                    if not _email_modo:
+                        st.warning(
+                            "Digite seu e-mail para recuperar a senha."
+                            if _recuperando
+                            else "Digite seu e-mail para reenviar a confirmação."
                         )
+                    elif "@" not in _email_modo:
+                        st.warning("Digite um endereço de e-mail válido.")
+                    elif _recuperando:
+                        _ok_modo, _erro_modo = enviar_recuperacao_senha(_email_modo)
+                        if _ok_modo:
+                            st.success(
+                                "Se o e-mail estiver cadastrado, você receberá as instruções para redefinir sua senha."
+                            )
+                        else:
+                            st.error(_erro_modo)
                     else:
-                        st.error(_erro_recuperacao)
+                        _ok_modo, _erro_modo = reenviar_confirmacao_email(_email_modo)
+                        if _ok_modo:
+                            st.success(
+                                "Se o cadastro estiver pendente, um novo e-mail de confirmação será enviado."
+                            )
+                        else:
+                            st.error(_erro_modo)
+                if st.button("Voltar ao login", key="login_voltar_login"):
+                    st.session_state["_login_modo"] = "login"
+                    st.rerun()
+                submit_login = False
+                email_login = ""
+                senha_login = ""
+                manter_conectado = True
+                _alerta_campos_login = None
+            else:
+                st.markdown('<div class="login-form-anchor"></div>', unsafe_allow_html=True)
 
-            if _acao_auth_login == "confirmar":
-                _email_confirmacao = (email_login or "").strip()
-                if not _email_confirmacao:
-                    st.warning("Digite seu e-mail para reenviar a confirmação.")
-                elif "@" not in _email_confirmacao:
-                    st.warning("Digite um endereço de e-mail válido.")
-                else:
-                    _ok_confirmacao, _erro_confirmacao = reenviar_confirmacao_email(_email_confirmacao)
-                    if _ok_confirmacao:
-                        st.success(
-                            "Se o cadastro estiver pendente, um novo e-mail de confirmação será enviado."
-                        )
-                    else:
-                        st.error(_erro_confirmacao)
+                with st.form("form_login"):
+                    email_login = st.text_input(
+                        "E-mail",
+                        placeholder="seu@email.com",
+                        key="_login_email_input",
+                        disabled=st.session_state["_login_autenticando"],
+                    )
+                    senha_login = st.text_input(
+                        "Senha",
+                        type="password",
+                        placeholder="••••••••",
+                        key="_login_senha_input",
+                        disabled=st.session_state["_login_autenticando"],
+                    )
+                    manter_conectado = st.checkbox(
+                        "Continuar conectado neste navegador",
+                        value=True,
+                        key="_login_manter_conectado",
+                        disabled=st.session_state["_login_autenticando"],
+                    )
+                    _alerta_campos_login = st.empty()
+                    submit_login = st.form_submit_button(
+                        "Autenticando..." if st.session_state["_login_autenticando"] else "Entrar",
+                        width="stretch",
+                        disabled=st.session_state["_login_autenticando"],
+                        key="_login_submit_button_",
+                    )
+
+                # O tema global do app reaplica o gradiente em todo botão do Streamlit.
+                # Ajuste direto no DOM garante que estas duas ações mantenham apenas
+                # aparência de link, sem interferir no submit do formulário.
+                components.html("""
+                <script>
+                (function () {
+                    var doc = window.parent.document;
+
+                    function estilizarLinkLogin(texto, alinhamento, peso) {
+                        var botoes = Array.from(doc.querySelectorAll(
+                            'div[data-testid="stFormSubmitButton"] button, form button'
+                        ));
+                        var botao = botoes.find(function (item) {
+                            return (item.innerText || item.textContent || '').trim() === texto;
+                        });
+                        if (!botao) return;
+
+                        botao.style.setProperty('background', 'transparent', 'important');
+                        botao.style.setProperty('background-color', 'transparent', 'important');
+                        botao.style.setProperty('background-image', 'none', 'important');
+                        botao.style.setProperty('color', '#1683bd', 'important');
+                        botao.style.setProperty('border', '0', 'important');
+                        botao.style.setProperty('box-shadow', 'none', 'important');
+                        botao.style.setProperty('border-radius', '0', 'important');
+                        botao.style.setProperty('width', 'auto', 'important');
+                        botao.style.setProperty('min-height', '24px', 'important');
+                        botao.style.setProperty('height', 'auto', 'important');
+                        botao.style.setProperty('padding', '0', 'important');
+                        botao.style.setProperty(
+                            'margin', alinhamento === 'center' ? '0 auto' : '0', 'important'
+                        );
+                        if (alinhamento === 'center') {
+                            botao.style.setProperty('position', 'relative', 'important');
+                            botao.style.setProperty('left', '50%', 'important');
+                            botao.style.setProperty('transform', 'translateX(-50%)', 'important');
+                        }
+                        botao.style.setProperty('font-size', '13px', 'important');
+                        botao.style.setProperty('font-weight', peso, 'important');
+
+                        botao.querySelectorAll('*').forEach(function (interno) {
+                            interno.style.setProperty('background', 'transparent', 'important');
+                            interno.style.setProperty('background-color', 'transparent', 'important');
+                            interno.style.setProperty('color', 'inherit', 'important');
+                            interno.style.setProperty('font-size', 'inherit', 'important');
+                            interno.style.setProperty('font-weight', 'inherit', 'important');
+                            interno.style.setProperty('padding', '0', 'important');
+                            interno.style.setProperty('margin', '0', 'important');
+                        });
+
+                        var caixa = botao.closest('div[data-testid="stFormSubmitButton"]');
+                        if (caixa) {
+                            caixa.style.setProperty('display', 'flex', 'important');
+                            caixa.style.setProperty('justify-content', alinhamento, 'important');
+                            caixa.style.setProperty('background', 'transparent', 'important');
+                        }
+                    }
+
+                    function aplicar() {
+                        estilizarLinkLogin('Esqueci minha senha', 'center', '600');
+                        estilizarLinkLogin(
+                            'Não recebeu o e-mail de confirmação? Clique aqui',
+                            'center',
+                            '400'
+                        );
+
+                        var botaoEntrar = Array.from(doc.querySelectorAll('form button')).find(
+                            function (item) {
+                                var texto = (item.innerText || item.textContent || '').trim();
+                                return texto === 'Entrar' || texto === 'Autenticando...';
+                            }
+                        );
+                        var formulario = botaoEntrar ? botaoEntrar.closest('form') : null;
+                        if (formulario) {
+                            formulario.style.setProperty('margin-top', '-22px', 'important');
+                        }
+                    }
+
+                    aplicar();
+                    setTimeout(aplicar, 100);
+                    setTimeout(aplicar, 350);
+                    setTimeout(aplicar, 800);
+                    setTimeout(aplicar, 1600);
+                    new MutationObserver(aplicar).observe(doc.body, {
+                        childList: true,
+                        subtree: true
+                    });
+                })();
+                </script>
+                """, height=0, scrolling=False)
+
+                if st.button("Esqueci minha senha", key="login_esqueci_senha"):
+                    st.session_state["_login_modo"] = "recuperar"
+                    st.rerun()
+                if st.button(
+                    "Não recebeu o e-mail de confirmação? Clique aqui",
+                    key="login_reenviar_confirmacao",
+                ):
+                    st.session_state["_login_modo"] = "confirmar"
+                    st.rerun()
 
             if (not st.session_state["_login_autenticando"]) and st.session_state.get("_login_erro"):
                 st.error(st.session_state.pop("_login_erro"))

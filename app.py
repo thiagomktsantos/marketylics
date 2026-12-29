@@ -27,6 +27,7 @@ import httpx
 # Regras puras dos planos (limites/cotas) — módulo testável isolado.
 import planos as _planos
 import uso as _uso
+import funil_uso as _funil_uso
 import diagnostico_ui as _diagnostico_ui
 
 # ---- Relatório em PDF: a mesma análise da plataforma, formatada ----
@@ -1320,6 +1321,37 @@ def registrar_evento_uso(**kwargs):
                 flush=True,
             )
         return False
+
+
+def _botao_registro_exportacao_pdf(tela):
+    """Botão oculto clicado pelo JS do download de PDF das análises.
+
+    O download é feito no navegador (blob a partir do base64), sem
+    passar pelo servidor. Para a Administração saber quem exportou PDF
+    (funil de uso), o clique em "Baixar PDF" também clica neste botão
+    oculto — mesmo padrão dos botões btn_rm_analise_* — e aqui gravamos
+    um evento leve em uso_eventos (admin lê todos; sem SQL novo).
+    Registrar é best effort: nunca quebra o download.
+    """
+    chave = f"_btn_exportacao_pdf_{tela}"
+    st.markdown(
+        f"<style>.st-key-{chave} {{ display: none !important; }}"
+        f".stElementContainer:has(.st-key-{chave}) "
+        "{ display: none !important; height: 0 !important; "
+        "margin: 0 !important; padding: 0 !important; }</style>",
+        unsafe_allow_html=True,
+    )
+    if st.button(f"_exportacao_pdf_{tela}_", key=chave):
+        registrar_evento_uso(
+            fornecedor="local",
+            servico="relatorio_pdf",
+            operacao="exportacao_pdf",
+            quantidade=1,
+            unidade="pdf",
+            custo_fonte="sem_custo",
+            status="sucesso",
+            metadados={"tela": tela},
+        )
 
 
 def _custo_cpu_local_usd(duracao_ms):
@@ -32452,6 +32484,7 @@ html, body {{ background:transparent; font-family:'DM Sans',sans-serif; overflow
         relatorios_sites_raw      = {str(i): _ocultar_abertura_especialista(a.get("relatorio")) for i, a in enumerate(analises)}
         relatorios_sites_raw_json = _json_sites.dumps(relatorios_sites_raw, ensure_ascii=False)
         relatorios_sites_pdf_json = _pdfs_relatorios_json(relatorios_sites_raw, "Confronto de Sites", {str(i): _titulo_relatorio_analise(a, "Confronto de Sites", _minha_empresa_analises()) for i, a in enumerate(analises)}, _json_sites.dumps, analises)
+        _botao_registro_exportacao_pdf("sites")
 
         if lista_sites_ativa:
             lista_sites_rev = list(reversed(lista_sites_ativa))
@@ -33061,6 +33094,7 @@ html, body {{ background:transparent; font-family:'DM Sans',sans-serif; overflow
                     a.download = dl.dataset.filename + '.txt';
                 }}
                 a.click();
+                if (pdfB64) {{ try {{ var _bp = window.parent.document.querySelector('.st-key-_btn_exportacao_pdf_sites button'); if (_bp) _bp.click(); }} catch (e) {{}} }}
                 return;
             }}
             var ex = e.target.closest('.btn-del');
@@ -39113,6 +39147,7 @@ setTimeout(syncHeightTabs, 800);
         relatorios_raw_ads  = {str(i): _texto_exportavel_analise_ads(a) for i, a in enumerate(analises_ads)}
         relatorios_raw_json = _json_analises.dumps(relatorios_raw_ads, ensure_ascii=False)
         relatorios_pdf_json = _pdfs_relatorios_json(relatorios_raw_ads, "Meta Ads", {str(i): _titulo_relatorio_analise(a, "Meta Ads", _minha_empresa_analises()) for i, a in enumerate(analises_ads)}, _json_analises.dumps, analises_ads)
+        _botao_registro_exportacao_pdf("meta_ads")
  
         if lista_ads_ativa:
             lista_rev_ads      = list(reversed(lista_ads_ativa))
@@ -40227,6 +40262,7 @@ document.addEventListener('click', function(e) {{
             a.download = dl.dataset.filename + '.txt';
         }}
         a.click();
+        if (pdfB64) {{ try {{ var _bp = window.parent.document.querySelector('.st-key-_btn_exportacao_pdf_meta_ads button'); if (_bp) _bp.click(); }} catch (e) {{}} }}
         return;
     }}
  
@@ -47239,6 +47275,7 @@ setTimeout(syncHeightTabs, 800);
         relatorios_raw_ads  = {str(i): _texto_exportavel_analise_ads(a) for i, a in enumerate(analises_ads)}
         relatorios_raw_json = _json_analises.dumps(relatorios_raw_ads, ensure_ascii=False)
         relatorios_pdf_json = _pdfs_relatorios_json(relatorios_raw_ads, "Google Ads", {str(i): _titulo_relatorio_analise(a, "Google Ads", _minha_empresa_analises()) for i, a in enumerate(analises_ads)}, _json_analises.dumps, analises_ads)
+        _botao_registro_exportacao_pdf("google_ads")
  
         if lista_gads_ativa:
             import re as _re_titulo_gads
@@ -48242,6 +48279,7 @@ document.addEventListener('click', function(e) {{
             a.download = dl.dataset.filename + '.txt';
         }}
         a.click();
+        if (pdfB64) {{ try {{ var _bp = window.parent.document.querySelector('.st-key-_btn_exportacao_pdf_google_ads button'); if (_bp) _bp.click(); }} catch (e) {{}} }}
         return;
     }}
  
@@ -48908,6 +48946,7 @@ setHeight(false);
         relatorios_raw_ins = {str(i): _ocultar_abertura_especialista(a.get("relatorio")) for i, a in enumerate(historico)}
         relatorios_raw_ins_json = _json_ins.dumps(relatorios_raw_ins, ensure_ascii=False)
         relatorios_pdf_ins_json = _pdfs_relatorios_json(relatorios_raw_ins, "Oportunidades", {str(i): _titulo_relatorio_analise(a, "Oportunidades", _minha_empresa_analises()) for i, a in enumerate(historico)}, _json_ins.dumps, historico)
+        _botao_registro_exportacao_pdf("oportunidades")
 
         cards_ins_html = ""
         first_item = historico_rev[0] if historico_rev else None
@@ -49334,6 +49373,7 @@ document.addEventListener('click', function(e) {{
             a.download = dl.dataset.filename + '.txt';
         }}
         a.click();
+        if (pdfB64) {{ try {{ var _bp = window.parent.document.querySelector('.st-key-_btn_exportacao_pdf_oportunidades button'); if (_bp) _bp.click(); }} catch (e) {{}} }}
         return;
     }}
 
@@ -52960,6 +53000,7 @@ setTimeout(syncHeightTabs, 800);
         relatorios_raw        = {str(i): _ocultar_abertura_especialista(a.get("relatorio"))                     for i, a in enumerate(analises_redes)}
         relatorios_raw_json   = _json_redes.dumps(relatorios_raw, ensure_ascii=False)
         relatorios_pdf_json   = _pdfs_relatorios_json(relatorios_raw, "Redes Sociais", {str(i): _titulo_relatorio_analise(a, "Redes Sociais", _minha_empresa_analises()) for i, a in enumerate(analises_redes)}, _json_redes.dumps, analises_redes)
+        _botao_registro_exportacao_pdf("redes_sociais")
 
         if lista_ativa:
             lista_rev      = list(reversed(lista_ativa))
@@ -53389,6 +53430,7 @@ document.addEventListener('click', function(e) {{
             a.download = dl.dataset.filename + '.txt';
         }}
         a.click();
+        if (pdfB64) {{ try {{ var _bp = window.parent.document.querySelector('.st-key-_btn_exportacao_pdf_redes_sociais button'); if (_bp) _bp.click(); }} catch (e) {{}} }}
         return;
     }}
 
@@ -55154,8 +55196,8 @@ elif st.session_state.pagina == "admin_planos":
                 "recarregue a página."
             )
 
-        _aba_usuarios, _aba_resumo, _aba_config = st.tabs(
-            ["Usuários", "Resumo", "Configuração"]
+        _aba_usuarios, _aba_resumo, _aba_config, _aba_uso_plataforma = st.tabs(
+            ["Usuários", "Resumo", "Configuração", "Uso da plataforma"]
         )
 
         with _aba_usuarios:
@@ -55496,7 +55538,264 @@ elif st.session_state.pagina == "admin_planos":
                             )
                     except Exception as _exc_cfg:
                         st.error(f"Erro ao salvar o plano padrão: {_exc_cfg}")
+        with _aba_uso_plataforma:
+            # Funil de uso: etapas por usuário e onde param. Atualiza
+            # sozinho a cada 30s via st.fragment — recarregar a página
+            # no Streamlit pede login de novo, então nada de F5 nem de
+            # rerun da página inteira; só este bloco reroda.
+            @st.fragment(run_every="30s")
+            def _render_funil_uso_plataforma():
+                _col_atualiza, _col_botao_atualiza = st.columns([5, 1])
+                with _col_atualiza:
+                    st.caption(
+                        "Etapas de uso por usuário e onde param. "
+                        "Atualiza sozinho a cada 30 segundos, sem "
+                        "recarregar a página (última atualização às "
+                        f"{_agora_usuario().strftime('%H:%M:%S')}). "
+                        "Respeita a busca de e-mail da aba Usuários."
+                    )
+                with _col_botao_atualiza:
+                    if st.button("Atualizar", key="_admin_funil_atualizar"):
+                        st.rerun(scope="fragment")
 
+                _busca_funil = str(
+                    st.session_state.get("_admin_busca_email") or ""
+                ).strip()
+
+                def _consultar_perfis_funil(com_data_conta):
+                    _campos = (
+                        "user_id,email,plano,conta_criada_em"
+                        if com_data_conta
+                        else "user_id,email,plano"
+                    )
+                    _consulta = (
+                        supabase.table("perfis_usuario")
+                        .select(_campos)
+                        .order(
+                            "conta_criada_em" if com_data_conta else "criado_em",
+                            desc=False,
+                        )
+                        .limit(200)
+                    )
+                    if _busca_funil:
+                        _like = (
+                            _busca_funil.replace("\\", "\\\\")
+                            .replace("%", "\\%")
+                            .replace("_", "\\_")
+                        )
+                        _consulta = _consulta.ilike("email", f"%{_like}%")
+                    return _consulta.execute().data or []
+
+                try:
+                    try:
+                        _perfis_funil = _consultar_perfis_funil(True)
+                    except Exception as _exc_funil_data:
+                        if "conta_criada_em" not in str(_exc_funil_data):
+                            raise
+                        _perfis_funil = _consultar_perfis_funil(False)
+                except Exception as _exc_funil_perfis:
+                    st.error(f"Erro ao listar usuários: {_exc_funil_perfis}")
+                    return
+                if not _perfis_funil:
+                    st.info("Nenhum usuário encontrado para essa busca.")
+                    return
+
+                _ids_funil = [
+                    str(_p.get("user_id"))
+                    for _p in _perfis_funil
+                    if _p.get("user_id")
+                ]
+
+                def _consultar_paginado(montar_consulta, teto=20000):
+                    """Busca em páginas de 1000 (limite padrão do PostgREST)."""
+                    _linhas = []
+                    _inicio = 0
+                    while len(_linhas) < teto:
+                        _lote = (
+                            montar_consulta()
+                            .range(_inicio, _inicio + 999)
+                            .execute()
+                            .data
+                            or []
+                        )
+                        _linhas.extend(_lote)
+                        if len(_lote) < 1000:
+                            break
+                        _inicio += 1000
+                    return _linhas
+
+                # Minha Empresa / concorrentes: estado atual salvo.
+                _ci_por_usuario = None
+                try:
+                    _ci_por_usuario = {}
+                    for _i in range(0, len(_ids_funil), 100):
+                        _lote_ids = _ids_funil[_i:_i + 100]
+                        _res_ci = (
+                            supabase.table("ci_dados")
+                            .select("user_id,minha_empresa,concorrentes")
+                            .in_("user_id", _lote_ids)
+                            .execute()
+                        )
+                        for _linha_ci in _res_ci.data or []:
+                            _ci_por_usuario[str(_linha_ci.get("user_id"))] = _linha_ci
+                except Exception:
+                    _ci_por_usuario = None
+
+                # Coletas e análises: histórico de atividades concluídas.
+                _atividades_funil = None
+                try:
+                    _atividades_funil = _consultar_paginado(
+                        lambda: supabase.table("atividades")
+                        .select("user_id,tipo,status,criado_em")
+                        .in_("tipo", list(_funil_uso.TIPOS_ATIVIDADES_FUNIL))
+                        .in_("user_id", _ids_funil)
+                        .order("criado_em", desc=True)
+                    )
+                except Exception:
+                    _atividades_funil = None
+
+                # PDF: evento gravado a partir desta versão (antes não
+                # havia registro de exportação).
+                _pdfs_funil = None
+                try:
+                    _pdfs_funil = _consultar_paginado(
+                        lambda: supabase.table("uso_eventos")
+                        .select("user_id,criado_em")
+                        .eq("operacao", "exportacao_pdf")
+                        .in_("user_id", _ids_funil)
+                        .order("criado_em", desc=True),
+                        teto=5000,
+                    )
+                except Exception:
+                    _pdfs_funil = None
+
+                _funil = _funil_uso.montar_funil(
+                    _perfis_funil, _ci_por_usuario, _atividades_funil, _pdfs_funil
+                )
+
+                if not _funil["fontes"]["ci_dados"]:
+                    st.warning(
+                        "Não consegui ler Minha Empresa/concorrentes dos "
+                        "usuários (ci_dados) — essas etapas aparecem como "
+                        "? em vez de um zero inventado. Pode ser a "
+                        "permissão de leitura do admin no banco (RLS)."
+                    )
+                if not _funil["fontes"]["atividades"]:
+                    st.warning(
+                        "Não consegui ler o histórico de atividades — as "
+                        "etapas de coleta e análise aparecem como ?. Pode "
+                        "ser a permissão de leitura do admin no banco (RLS)."
+                    )
+                if not _funil["fontes"]["pdf"]:
+                    st.warning(
+                        "Não consegui ler os eventos de exportação de PDF "
+                        "(uso_eventos) — essa etapa aparece como ?."
+                    )
+
+                st.markdown("##### Funil — quantos chegaram em cada etapa")
+                _linhas_resumo = []
+                for _linha in _funil["resumo"]:
+                    _linhas_resumo.append(
+                        {
+                            "Etapa": _linha["rotulo"],
+                            "Usuários": (
+                                _linha["usuarios"]
+                                if _linha["conhecidos"]
+                                else None
+                            ),
+                            "% do total": (
+                                round(_linha["pct_total"])
+                                if _linha["pct_total"] is not None
+                                else None
+                            ),
+                            "% da etapa anterior": (
+                                f"{_linha['pct_anterior']:.0f}%"
+                                if _linha["pct_anterior"] is not None
+                                else "—"
+                            ),
+                            "Pararam aqui": _linha["pararam"],
+                        }
+                    )
+                st.dataframe(
+                    pd.DataFrame(_linhas_resumo),
+                    hide_index=True,
+                    use_container_width=True,
+                    column_config={
+                        "% do total": st.column_config.ProgressColumn(
+                            "% do total", min_value=0, max_value=100,
+                            format="%d%%",
+                        ),
+                    },
+                )
+                st.caption(
+                    f"{_funil['total_usuarios']} usuário(s) na lista. "
+                    "“Pararam aqui” = última etapa alcançada. As coletas "
+                    "são canais independentes: dá para coletar Meta Ads "
+                    "sem ter coletado Redes sociais, por exemplo."
+                )
+
+                st.markdown("##### Por usuário")
+                _rotulos_curtos = {
+                    "conta": "Conta",
+                    "minha_empresa": "Empresa",
+                    "concorrentes": "Concorr.",
+                    "coleta_redes": "Redes",
+                    "coleta_meta_ads": "Meta",
+                    "coleta_google_ads": "Google",
+                    "coleta_sites_seo": "Sites/SEO",
+                    "analise_ia": "Análise IA",
+                    "exportacao_pdf": "PDF",
+                }
+
+                def _check(valor):
+                    if valor is None:
+                        return "?"
+                    return "✓" if valor else "—"
+
+                _linhas_usuarios = []
+                for _usuario in _funil["usuarios"]:
+                    _linha_usuario = {
+                        "E-mail": _usuario["email"],
+                        "Plano": _planos.PLANO_LABELS[
+                            _planos.normalizar_plano(_usuario["plano"])
+                        ],
+                        "Desde": _planos.formatar_data_conta(
+                            _usuario["conta_criada_em"]
+                        ),
+                    }
+                    for _chave, _rotulo in _funil_uso.ETAPAS:
+                        _celula = _check(_usuario["etapas"].get(_chave))
+                        if (
+                            _chave == "concorrentes"
+                            and _usuario["qtd_concorrentes"]
+                        ):
+                            _celula = f"✓ ({_usuario['qtd_concorrentes']})"
+                        _linha_usuario[_rotulos_curtos[_chave]] = _celula
+                    _linha_usuario["Última etapa"] = _funil_uso.ROTULOS_ETAPAS[
+                        _usuario["ultima_etapa"]
+                    ]
+                    _linha_usuario["Última atividade"] = _funil_uso.formatar_data(
+                        _usuario["ultima_atividade"]
+                    )
+                    _linhas_usuarios.append(_linha_usuario)
+                st.dataframe(
+                    pd.DataFrame(_linhas_usuarios),
+                    hide_index=True,
+                    use_container_width=True,
+                )
+                st.caption(
+                    "Fontes: conta/plano de perfis_usuario; Empresa e "
+                    "Concorr. do cadastro salvo hoje (apagar o cadastro "
+                    "desmarca); coletas e análise do histórico de "
+                    "atividades concluídas; PDF registrado a partir "
+                    "desta versão — exportações anteriores não aparecem. "
+                    "“Última atividade” é a mais recente entre coletas, "
+                    "análises e exportações de PDF registradas."
+                )
+                if len(_perfis_funil) >= 200:
+                    st.caption("Mostrando os 200 primeiros — refine pela busca de e-mail.")
+
+            _render_funil_uso_plataforma()
 
 
 elif st.session_state.pagina == "admin_uso":

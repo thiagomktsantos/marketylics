@@ -56047,9 +56047,13 @@ elif st.session_state.pagina == "admin_planos":
                             st.success("Salvo: " + "; ".join(_salvos_admin) + ".")
                             st.rerun()
 
-                # Confirmação explícita de bloquear/desbloquear/excluir.
-                # Excluir exige digitar o e-mail alvo; nada acontece sem
-                # clicar no botão de confirmação deste painel.
+                # Confirmação de bloquear/desbloquear/excluir em MODAL, no
+                # mesmo formato do modal de limpar cache das páginas de Ads
+                # (overlay escuro, caixa azul-marinho, ícone de alerta e dois
+                # botões lado a lado). Excluir exige digitar o e-mail alvo
+                # dentro do modal; nada acontece sem confirmar nele. Os
+                # botões-fantasma abaixo executam a ação no servidor, com a
+                # mesma revalidação de pode_gerenciar_conta de antes.
                 _acao_pendente = st.session_state.get("_admin_acao_pendente")
                 if _acao_pendente and _bloqueio_disponivel:
                     _alvo_pendente = next(
@@ -56066,126 +56070,277 @@ elif st.session_state.pagina == "admin_planos":
                     else:
                         _nome_acao = _acao_pendente.get("acao")
                         _email_pendente = _alvo_pendente["email"]
-                        with st.container(border=True):
-                            if _nome_acao == "bloquear":
-                                st.warning(
-                                    f"Bloquear a conta de **{_email_pendente}**? "
+                        with st.container(key="_ghost_wrap_admin_conta"):
+                            if st.button(
+                                "_confirmar_acao_conta_",
+                                key="_btn_confirmar_acao_conta",
+                            ):
+                                _pode_confirmar, _motivo_confirmar = (
+                                    _admin_contas.pode_gerenciar_conta(
+                                        _meu_id_admin, _alvo_pendente
+                                    )
+                                )
+                                if not _pode_confirmar:
+                                    st.session_state.pop(
+                                        "_admin_acao_pendente", None
+                                    )
+                                    st.error(_motivo_confirmar)
+                                else:
+                                    try:
+                                        if _nome_acao == "excluir":
+                                            supabase.rpc(
+                                                "admin_excluir_usuario",
+                                                {
+                                                    "p_user_id": (
+                                                        _alvo_pendente[
+                                                            "user_id"
+                                                        ]
+                                                    )
+                                                },
+                                            ).execute()
+                                            _flash_acao = (
+                                                f"Conta de {_email_pendente} "
+                                                "excluída, com os dados."
+                                            )
+                                        else:
+                                            supabase.rpc(
+                                                "admin_definir_bloqueio",
+                                                {
+                                                    "p_user_id": (
+                                                        _alvo_pendente[
+                                                            "user_id"
+                                                        ]
+                                                    ),
+                                                    "p_bloquear": (
+                                                        _nome_acao
+                                                        == "bloquear"
+                                                    ),
+                                                },
+                                            ).execute()
+                                            _flash_acao = (
+                                                f"Conta de {_email_pendente} "
+                                                + (
+                                                    "bloqueada."
+                                                    if _nome_acao
+                                                    == "bloquear"
+                                                    else "desbloqueada."
+                                                )
+                                            )
+                                    except Exception as _exc_acao_conta:
+                                        st.session_state.pop(
+                                            "_admin_acao_pendente", None
+                                        )
+                                        st.error(
+                                            "Não foi possível concluir: "
+                                            f"{_exc_acao_conta}"
+                                        )
+                                    else:
+                                        st.session_state.pop(
+                                            "_admin_acao_pendente", None
+                                        )
+                                        st.session_state[
+                                            "_admin_acao_flash"
+                                        ] = _flash_acao
+                                        st.rerun()
+                            if st.button(
+                                "_cancelar_acao_conta_",
+                                key="_btn_cancelar_acao_conta",
+                            ):
+                                st.session_state.pop(
+                                    "_admin_acao_pendente", None
+                                )
+                                st.rerun()
+                        st.markdown(
+                            """
+                            <style>
+                            .st-key-_ghost_wrap_admin_conta {
+                                position: fixed !important;
+                                left: -10000px !important;
+                                top: -10000px !important;
+                                width: 1px !important;
+                                height: 1px !important;
+                                overflow: hidden !important;
+                                opacity: 0 !important;
+                                pointer-events: none !important;
+                            }
+                            </style>
+                            """,
+                            unsafe_allow_html=True,
+                        )
+                        _cfg_modal_conta = {
+                            "bloquear": {
+                                "titulo": "🔒 Bloquear conta",
+                                "mensagem": (
+                                    f"Bloquear a conta de {_email_pendente}? "
                                     "A pessoa não conseguirá mais entrar na "
                                     "plataforma. Os dados ficam guardados e "
                                     "você pode desbloquear depois."
-                                )
-                            elif _nome_acao == "desbloquear":
-                                st.info(
+                                ),
+                                "cor": "#f59e0b",
+                                "label": "Confirmar bloqueio",
+                                "exigeEmail": False,
+                            },
+                            "desbloquear": {
+                                "titulo": "🔓 Desbloquear conta",
+                                "mensagem": (
                                     f"Desbloquear a conta de "
-                                    f"**{_email_pendente}**? A pessoa volta "
-                                    "a conseguir entrar na plataforma."
-                                )
-                            else:
-                                st.error(
-                                    f"Excluir a conta de **{_email_pendente}**? "
+                                    f"{_email_pendente}? A pessoa volta a "
+                                    "conseguir entrar na plataforma."
+                                ),
+                                "cor": "#22c55e",
+                                "label": "Confirmar desbloqueio",
+                                "exigeEmail": False,
+                            },
+                            "excluir": {
+                                "titulo": "🗑️ Excluir conta",
+                                "mensagem": (
+                                    f"Excluir a conta de {_email_pendente}? "
                                     "Isso apaga a conta e todos os dados "
                                     "dela (empresa, concorrentes, coletas, "
                                     "análises e histórico). É definitivo, "
                                     "sem volta."
-                                )
-                            _confirmacao_ok = True
-                            if _nome_acao == "excluir":
-                                _digitado_excluir = st.text_input(
-                                    "Para confirmar, digite o e-mail da "
-                                    "conta que será excluída:",
-                                    key=(
-                                        "_admin_confirmar_excluir_"
-                                        f"{_alvo_pendente['user_id']}"
-                                    ),
-                                )
-                                _confirmacao_ok = (
-                                    _admin_contas.confirmacao_exclusao_valida(
-                                        _email_pendente, _digitado_excluir
-                                    )
-                                )
-                            _col_confirmar, _col_cancelar = st.columns([1, 1])
-                            with _col_confirmar:
-                                _rotulo_confirmar = {
-                                    "bloquear": "Confirmar bloqueio",
-                                    "desbloquear": "Confirmar desbloqueio",
-                                    "excluir": "Excluir conta definitivamente",
-                                }.get(_nome_acao, "Confirmar")
-                                if st.button(
-                                    _rotulo_confirmar,
-                                    key="_admin_confirmar_acao_conta",
-                                    type="primary",
-                                    disabled=not _confirmacao_ok,
-                                ):
-                                    _pode_confirmar, _motivo_confirmar = (
-                                        _admin_contas.pode_gerenciar_conta(
-                                            _meu_id_admin, _alvo_pendente
-                                        )
-                                    )
-                                    if not _pode_confirmar:
-                                        st.error(_motivo_confirmar)
-                                    else:
-                                        try:
-                                            if _nome_acao == "excluir":
-                                                supabase.rpc(
-                                                    "admin_excluir_usuario",
-                                                    {
-                                                        "p_user_id": (
-                                                            _alvo_pendente[
-                                                                "user_id"
-                                                            ]
-                                                        )
-                                                    },
-                                                ).execute()
-                                                _flash_acao = (
-                                                    f"Conta de {_email_pendente} "
-                                                    "excluída, com os dados."
-                                                )
-                                            else:
-                                                supabase.rpc(
-                                                    "admin_definir_bloqueio",
-                                                    {
-                                                        "p_user_id": (
-                                                            _alvo_pendente[
-                                                                "user_id"
-                                                            ]
-                                                        ),
-                                                        "p_bloquear": (
-                                                            _nome_acao
-                                                            == "bloquear"
-                                                        ),
-                                                    },
-                                                ).execute()
-                                                _flash_acao = (
-                                                    f"Conta de {_email_pendente} "
-                                                    + (
-                                                        "bloqueada."
-                                                        if _nome_acao
-                                                        == "bloquear"
-                                                        else "desbloqueada."
-                                                    )
-                                                )
-                                        except Exception as _exc_acao_conta:
-                                            st.error(
-                                                "Não foi possível concluir: "
-                                                f"{_exc_acao_conta}"
-                                            )
-                                        else:
-                                            st.session_state.pop(
-                                                "_admin_acao_pendente", None
-                                            )
-                                            st.session_state[
-                                                "_admin_acao_flash"
-                                            ] = _flash_acao
-                                            st.rerun()
-                            with _col_cancelar:
-                                if st.button(
-                                    "Cancelar",
-                                    key="_admin_cancelar_acao_conta",
-                                ):
-                                    st.session_state.pop(
-                                        "_admin_acao_pendente", None
-                                    )
-                                    st.rerun()
+                                ),
+                                "cor": "#ef4444",
+                                "label": "Excluir conta definitivamente",
+                                "exigeEmail": True,
+                            },
+                        }.get(_nome_acao)
+                        if _cfg_modal_conta:
+                            _cfg_modal_conta["email"] = _email_pendente
+                            components.html(
+                                f"""
+                                <script>
+                                // Mesmo modelo visual do modal de limpar
+                                // cache: overlay escuro, caixa azul-marinho,
+                                // ícone de alerta e dois botões lado a lado.
+                                (function() {{
+                                    var CFG = {json.dumps(_cfg_modal_conta)};
+                                    var doc = window.parent.document;
+                                    var old = doc.getElementById(
+                                        'confirm_modal_overlay'
+                                    );
+                                    if (old) old.remove();
+
+                                    function triggerGhost(seletor, tentativas) {{
+                                        tentativas = tentativas || 0;
+                                        var el = doc.querySelector(seletor);
+                                        if (el) {{ el.click(); return; }}
+                                        if (tentativas < 20) {{
+                                            setTimeout(function() {{
+                                                triggerGhost(
+                                                    seletor, tentativas + 1
+                                                );
+                                            }}, 100);
+                                        }}
+                                    }}
+                                    function fechar(cancelando) {{
+                                        ov.remove();
+                                        doc.removeEventListener(
+                                            'keydown', escFn
+                                        );
+                                        if (cancelando) {{
+                                            triggerGhost(
+                                                '.st-key-_btn_cancelar_'
+                                                + 'acao_conta button'
+                                            );
+                                        }}
+                                    }}
+
+                                    var ov = doc.createElement('div');
+                                    ov.id = 'confirm_modal_overlay';
+                                    ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.72);z-index:999999;display:flex;align-items:center;justify-content:center;padding:24px;';
+                                    ov.onclick = function(e) {{
+                                        if (e.target === ov) fechar(true);
+                                    }};
+
+                                    var box = doc.createElement('div');
+                                    box.style.cssText = 'background:#0e2a47;border-radius:20px;padding:32px;width:min(95vw,460px);box-shadow:0 20px 60px rgba(0,0,0,0.5);border:1px solid #1e3a5f;font-family:DM Sans,sans-serif;';
+
+                                    var icone = doc.createElement('div');
+                                    icone.style.cssText = 'width:52px;height:52px;border-radius:50%;background:' + CFG.cor + '22;border:2px solid ' + CFG.cor + ';display:flex;align-items:center;justify-content:center;font-size:24px;margin:0 auto 20px;';
+                                    icone.textContent = '⚠️';
+
+                                    var tit = doc.createElement('div');
+                                    tit.style.cssText = 'font-size:18px;font-weight:800;color:#f1f5f9;text-align:center;margin-bottom:10px;';
+                                    tit.textContent = CFG.titulo;
+
+                                    var msg = doc.createElement('div');
+                                    msg.style.cssText = 'font-size:14px;color:#94a3b8;text-align:center;line-height:1.6;margin-bottom:28px;';
+                                    msg.textContent = CFG.mensagem;
+
+                                    box.appendChild(icone);
+                                    box.appendChild(tit);
+                                    box.appendChild(msg);
+
+                                    var inputEmail = null;
+                                    if (CFG.exigeEmail) {{
+                                        msg.style.marginBottom = '18px';
+                                        var rotulo = doc.createElement('div');
+                                        rotulo.style.cssText = 'font-size:13px;font-weight:700;color:#cbd5e1;margin-bottom:8px;';
+                                        rotulo.textContent = 'Para confirmar, digite o e-mail da conta que será excluída:';
+                                        inputEmail = doc.createElement('input');
+                                        inputEmail.type = 'text';
+                                        inputEmail.autocomplete = 'off';
+                                        inputEmail.style.cssText = 'width:100%;box-sizing:border-box;padding:12px;border-radius:10px;border:1.5px solid #1e3a5f;background:#0e1e35;color:#f1f5f9;font-size:14px;font-family:DM Sans,sans-serif;margin-bottom:24px;outline:none;';
+                                        box.appendChild(rotulo);
+                                        box.appendChild(inputEmail);
+                                    }}
+
+                                    var btnsRow = doc.createElement('div');
+                                    btnsRow.style.cssText = 'display:grid;grid-template-columns:1fr 1fr;gap:12px;';
+
+                                    var cancelBtn = doc.createElement('button');
+                                    cancelBtn.textContent = 'Cancelar';
+                                    cancelBtn.style.cssText = 'padding:12px;border-radius:10px;border:1.5px solid #1e3a5f;background:#0e1e35;color:#94a3b8;font-size:14px;font-weight:700;cursor:pointer;font-family:DM Sans,sans-serif;';
+                                    cancelBtn.onclick = function() {{
+                                        fechar(true);
+                                    }};
+
+                                    var confirmBtn = doc.createElement('button');
+                                    confirmBtn.textContent = CFG.label;
+                                    confirmBtn.style.cssText = 'padding:12px;border-radius:10px;border:none;background:' + CFG.cor + ';color:#fff;font-size:14px;font-weight:700;cursor:pointer;font-family:DM Sans,sans-serif;';
+                                    confirmBtn.onclick = function() {{
+                                        fechar(false);
+                                        triggerGhost(
+                                            '.st-key-_btn_confirmar_'
+                                            + 'acao_conta button'
+                                        );
+                                    }};
+
+                                    if (inputEmail) {{
+                                        var atualizarConfirmar = function() {{
+                                            var ok = inputEmail.value
+                                                .trim().toLowerCase()
+                                                === CFG.email
+                                                    .trim().toLowerCase();
+                                            confirmBtn.disabled = !ok;
+                                            confirmBtn.style.opacity = ok
+                                                ? '1' : '0.45';
+                                            confirmBtn.style.pointerEvents = ok
+                                                ? 'auto' : 'none';
+                                        }};
+                                        inputEmail.addEventListener(
+                                            'input', atualizarConfirmar
+                                        );
+                                        atualizarConfirmar();
+                                    }}
+
+                                    btnsRow.appendChild(cancelBtn);
+                                    btnsRow.appendChild(confirmBtn);
+                                    box.appendChild(btnsRow);
+                                    ov.appendChild(box);
+                                    doc.body.appendChild(ov);
+                                    if (inputEmail) inputEmail.focus();
+
+                                    var escFn = function(e) {{
+                                        if (e.key === 'Escape') fechar(true);
+                                    }};
+                                    doc.addEventListener('keydown', escFn);
+                                }})();
+                                </script>
+                                """,
+                                height=0,
+                            )
 
         with _aba_resumo:
             if _erro_perfis_admin is not None:

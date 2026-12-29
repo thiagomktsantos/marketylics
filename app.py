@@ -28,6 +28,7 @@ import httpx
 import planos as _planos
 import uso as _uso
 import funil_uso as _funil_uso
+import auth_sessao as _auth_sessao
 import diagnostico_ui as _diagnostico_ui
 
 # ---- Relatório em PDF: a mesma análise da plataforma, formatada ----
@@ -1598,8 +1599,24 @@ def _supabase_resiliente(fn, *, operacao: str = "supabase", tentativas: int = 4,
             if _erro_supabase_jwt_expirado(exc) and not _refresh_tentado:
                 _refresh_tentado = True
                 try:
-                    supabase.auth.refresh_session()
+                    _sessao_renovada = supabase.auth.refresh_session()
                     print(f"[SUPABASE-AUTH] sessão renovada em {operacao!r}", flush=True)
+                    # Refresh token rotacionou: agenda a gravação do novo
+                    # valor no cookie (renderizado no topo do próximo rerun),
+                    # senão o F5 reutilizaria o token antigo já usado.
+                    try:
+                        if st.session_state.get("_auth_persistir"):
+                            _novo_refresh_resiliente = getattr(
+                                getattr(_sessao_renovada, "session", None),
+                                "refresh_token", None,
+                            ) or getattr(_sessao_renovada, "refresh_token", None)
+                            if _novo_refresh_resiliente:
+                                st.session_state["_auth_cookie_action"] = {
+                                    "acao": "salvar",
+                                    "token": _novo_refresh_resiliente,
+                                }
+                    except Exception:
+                        pass
                     with _recurso_api_io():
                         return fn()
                 except Exception as refresh_exc:
@@ -16881,67 +16898,225 @@ if "user" not in st.session_state:
 
 # Mantém o acesso entre visitas somente quando o usuário escolheu essa opção.
 # O cookie guarda apenas o refresh token do Supabase e é removido no logout.
-if not st.session_state.get("_auth_cookie_verificado"):
-    st.session_state["_auth_cookie_verificado"] = True
-    try:
-        _refresh_persistido = st.context.cookies.get("marketylics_refresh")
-    except Exception:
-        _refresh_persistido = None
-    if _refresh_persistido and not st.session_state.logado:
-        try:
-            _sessao_restaurada = supabase.auth.refresh_session(_refresh_persistido)
-            _usuario_restaurado = getattr(_sessao_restaurada, "user", None)
-            if _usuario_restaurado:
-                garantir_linha_usuario(_usuario_restaurado.id)
-                st.session_state.logado = True
-                st.session_state.user = _usuario_restaurado
-                st.session_state["_auth_persistir"] = True
-                _novo_refresh = getattr(
-                    getattr(_sessao_restaurada, "session", None), "refresh_token", None
-                ) or getattr(_sessao_restaurada, "refresh_token", None)
-                if _novo_refresh:
-                    st.session_state["_auth_cookie_action"] = {
-                        "acao": "salvar", "token": _novo_refresh
-                    }
-                _dados_restaurados = carregar_dados_usuario(_usuario_restaurado.id)
-                _empresa_restaurada = _dados_restaurados.get("minha_empresa") or {
-                    "nome": "", "setor": "Marketing", "tipo": "",
-                    "estado": "", "cidade": "", "instagram": "@",
-                    "fb_page": "", "site": "", "servicos": [],
-                    "ads_id": "", "ads_page_pic": ""
-                }
-                _empresa_restaurada.setdefault("ads_id", "")
-                _empresa_restaurada.setdefault("ads_page_pic", "")
-                st.session_state.dados = {
-                    "minha_empresa": _empresa_restaurada,
-                    "concorrentes": _dados_restaurados.get("concorrentes", []),
-                }
-                st.session_state.metricas_redes = _dados_restaurados.get("metricas_redes", {})
-                st.session_state.ads_cache = _dados_restaurados.get("ads_cache", {})
-                st.session_state.analises_salvas = _dados_restaurados.get("analises_salvas", [])
-                st.session_state.redes_analises_salvas = _dados_restaurados.get("redes_analises_salvas", [])
-                st.session_state.ads_analises_salvas = _dados_restaurados.get("ads_analises_salvas", [])
-                st.session_state.seo_cache = _dados_restaurados.get("seo_cache", {})
-        except Exception:
-            st.session_state["_auth_cookie_action"] = {"acao": "remover"}
+#
+# A leitura/gravação do cookie é feita no navegador, por um componente v2
+# invisível: no Streamlit Community Cloud o proxy filtra os cookies do
+# handshake e st.context.cookies sempre vem vazio, então ler só pelo
+# servidor fazia todo F5 pedir login de novo. st.context.cookies continua
+# como caminho rápido opcional (funciona local/fora do Cloud).
 
-_auth_cookie_action = st.session_state.pop("_auth_cookie_action", None)
-if _auth_cookie_action:
-    _acao_cookie = _auth_cookie_action.get("acao")
-    _token_cookie = json.dumps(_auth_cookie_action.get("token", ""))
-    if _acao_cookie == "salvar":
-        components.html(f"""
-        <script>
-        document.cookie = 'marketylics_refresh=' + encodeURIComponent({_token_cookie}) +
-            '; Max-Age=2592000; Path=/; SameSite=Lax; Secure';
-        </script>
-        """, height=0, scrolling=False)
-    elif _acao_cookie == "remover":
-        components.html("""
-        <script>
-        document.cookie = 'marketylics_refresh=; Max-Age=0; Path=/; SameSite=Lax; Secure';
-        </script>
-        """, height=0, scrolling=False)
+def _componente_cookie_auth(acao, token="", acao_id=0):
+    """Componente invisível que lê/grava/remove o cookie no navegador.
+
+    Com acao="ler", devolve {"token": ..., "lido": True} quando o JS
+    responde (antes disso, o default com lido=False). Com "salvar"/
+    "remover", executa a ação uma vez por acao_id. Retorna None se a
+    versão do Streamlit não tiver componentes v2.
+    """
+    if not hasattr(st.components, "v2"):
+        return None
+    componente = st.components.v2.component(
+        "auth_cookie",
+        html="<span></span>",
+        css=":host { display: block; height: 0; overflow: hidden; }",
+        js=r"""
+            export default function ({ parentElement, data, setStateValue }) {
+                const estado = parentElement.__authCookie ?? {
+                    ultimoId: -1,
+                    leituraEnviada: false,
+                };
+                parentElement.__authCookie = estado;
+                const acao = data?.acao || "nenhuma";
+                const id = data?.id || 0;
+                if (id !== estado.ultimoId) {
+                    estado.ultimoId = id;
+                    if (acao === "salvar" && data.token) {
+                        document.cookie =
+                            "marketylics_refresh=" +
+                            encodeURIComponent(data.token) +
+                            "; Max-Age=2592000; Path=/; SameSite=Lax; Secure";
+                    } else if (acao === "remover") {
+                        document.cookie =
+                            "marketylics_refresh=; Max-Age=0; Path=/; " +
+                            "SameSite=Lax; Secure";
+                    }
+                }
+                if (acao === "ler" && !estado.leituraEnviada) {
+                    estado.leituraEnviada = true;
+                    const achado = document.cookie.match(
+                        /(?:^|; )marketylics_refresh=([^;]*)/
+                    );
+                    let token = "";
+                    if (achado) {
+                        try {
+                            token = decodeURIComponent(achado[1]);
+                        } catch (e) {
+                            token = achado[1];
+                        }
+                    }
+                    setStateValue("cookie", { token: token, lido: true });
+                }
+            }
+        """,
+    )
+    resultado = componente(
+        key="auth_cookie_comp",
+        data={"acao": acao, "token": token, "id": acao_id},
+        default={"cookie": {"token": "", "lido": False}},
+        on_cookie_change=lambda: None,
+    )
+    return getattr(resultado, "cookie", None)
+
+
+def _agendar_acao_cookie(acao, token=""):
+    # Id por relógio: continua único mesmo depois do logout limpar a
+    # sessão (um contador zerado repetiria o id e o JS ignoraria a ação).
+    seq = max(
+        int(time.time() * 1000),
+        int(st.session_state.get("_auth_cookie_action_seq", 0)) + 1,
+    )
+    st.session_state["_auth_cookie_action_seq"] = seq
+    st.session_state["_auth_cookie_action"] = {
+        "acao": acao, "token": token, "id": seq,
+    }
+    if acao == "salvar" and token:
+        st.session_state["_auth_refresh_atual"] = token
+
+
+def _tentar_restaurar_sessao(refresh_token):
+    """Restaura a sessão a partir do refresh token do cookie.
+
+    Só agenda a remoção do cookie se o token for inválido/revogado;
+    falha transitória mantém o cookie para a próxima visita.
+    Retorna True se entrou.
+    """
+    try:
+        sessao_restaurada = supabase.auth.refresh_session(refresh_token)
+    except Exception as exc:
+        if _auth_sessao.classificar_erro_refresh(exc) == "invalido":
+            _agendar_acao_cookie("remover")
+        return False
+    usuario_restaurado = getattr(sessao_restaurada, "user", None)
+    if not usuario_restaurado:
+        _agendar_acao_cookie("remover")
+        return False
+    garantir_linha_usuario(usuario_restaurado.id)
+    st.session_state.logado = True
+    st.session_state.user = usuario_restaurado
+    st.session_state["_auth_persistir"] = True
+    novo_refresh = getattr(
+        getattr(sessao_restaurada, "session", None), "refresh_token", None
+    ) or getattr(sessao_restaurada, "refresh_token", None)
+    if novo_refresh:
+        # O token rotacionou na restauração: grava o novo no cookie.
+        _agendar_acao_cookie("salvar", novo_refresh)
+    dados_restaurados = carregar_dados_usuario(usuario_restaurado.id)
+    empresa_restaurada = dados_restaurados.get("minha_empresa") or {
+        "nome": "", "setor": "Marketing", "tipo": "",
+        "estado": "", "cidade": "", "instagram": "@",
+        "fb_page": "", "site": "", "servicos": [],
+        "ads_id": "", "ads_page_pic": ""
+    }
+    empresa_restaurada.setdefault("ads_id", "")
+    empresa_restaurada.setdefault("ads_page_pic", "")
+    st.session_state.dados = {
+        "minha_empresa": empresa_restaurada,
+        "concorrentes": dados_restaurados.get("concorrentes", []),
+    }
+    st.session_state.metricas_redes = dados_restaurados.get("metricas_redes", {})
+    st.session_state.ads_cache = dados_restaurados.get("ads_cache", {})
+    st.session_state.analises_salvas = dados_restaurados.get("analises_salvas", [])
+    st.session_state.redes_analises_salvas = dados_restaurados.get("redes_analises_salvas", [])
+    st.session_state.ads_analises_salvas = dados_restaurados.get("ads_analises_salvas", [])
+    st.session_state.seo_cache = dados_restaurados.get("seo_cache", {})
+    return True
+
+
+_componente_cookie_renderizado = False
+if not st.session_state.logado and not st.session_state.get("_auth_cookie_verificado"):
+    # Caminho rápido opcional: cookie visível para o servidor (local).
+    try:
+        _refresh_rapido = st.context.cookies.get("marketylics_refresh")
+    except Exception:
+        _refresh_rapido = None
+    if _refresh_rapido:
+        st.session_state["_auth_cookie_verificado"] = True
+        _tentar_restaurar_sessao(_refresh_rapido)
+    else:
+        # Caminho principal no Community Cloud: ler o cookie no navegador.
+        _leitura_cookie = _componente_cookie_auth("ler")
+        _componente_cookie_renderizado = _leitura_cookie is not None
+        if _leitura_cookie is None:
+            # Sem componentes v2 não há como ler o cookie: segue p/ login.
+            st.session_state["_auth_cookie_verificado"] = True
+        elif _leitura_cookie.get("lido"):
+            st.session_state["_auth_cookie_verificado"] = True
+            _token_cookie_lido = _leitura_cookie.get("token") or ""
+            if _token_cookie_lido:
+                _tentar_restaurar_sessao(_token_cookie_lido)
+                if st.session_state.get("_auth_cookie_action"):
+                    # O componente já foi renderizado neste run (leitura);
+                    # o próximo run grava/remove o cookie e mostra a tela
+                    # certa, sem piscar o formulário de login.
+                    st.rerun()
+        else:
+            # Aguardando o JS responder: estado neutro, sem formulário.
+            _aguardando_desde = st.session_state.setdefault(
+                "_auth_cookie_aguardando_desde", time.time()
+            )
+            if time.time() - _aguardando_desde > 3:
+                st.session_state["_auth_cookie_verificado"] = True
+            else:
+                with st.spinner("Verificando sessão..."):
+                    time.sleep(0.3)
+                st.rerun()
+
+# Token rotacionado durante a sessão (ex.: renovação automática do
+# Supabase): atualiza o cookie para o F5 não reutilizar token já usado.
+if st.session_state.logado and st.session_state.get("_auth_persistir"):
+    try:
+        _sessao_corrente = supabase.auth.get_session()
+        _refresh_corrente = getattr(_sessao_corrente, "refresh_token", None)
+    except Exception:
+        _refresh_corrente = None
+    if _refresh_corrente and _refresh_corrente != st.session_state.get(
+        "_auth_refresh_atual"
+    ):
+        _agendar_acao_cookie("salvar", _refresh_corrente)
+
+# Executa a ação de cookie pendente (login, logout, rotação, remoção).
+_auth_cookie_action = st.session_state.get("_auth_cookie_action")
+if _auth_cookie_action and not _componente_cookie_renderizado:
+    if not _auth_cookie_action.get("id"):
+        _agendar_acao_cookie(
+            _auth_cookie_action.get("acao", ""),
+            _auth_cookie_action.get("token", ""),
+        )
+        _auth_cookie_action = st.session_state["_auth_cookie_action"]
+    elif _auth_cookie_action.get("acao") == "salvar" and _auth_cookie_action.get("token"):
+        st.session_state["_auth_refresh_atual"] = _auth_cookie_action["token"]
+    _resultado_acao_cookie = _componente_cookie_auth(
+        _auth_cookie_action.get("acao", ""),
+        _auth_cookie_action.get("token", ""),
+        _auth_cookie_action.get("id", 0),
+    )
+    if _resultado_acao_cookie is None:
+        # Fallback sem componentes v2: grava/remove via iframe clássico.
+        if _auth_cookie_action.get("acao") == "salvar":
+            _token_cookie_html = json.dumps(_auth_cookie_action.get("token", ""))
+            components.html(f"""
+            <script>
+            document.cookie = 'marketylics_refresh=' + encodeURIComponent({_token_cookie_html}) +
+                '; Max-Age=2592000; Path=/; SameSite=Lax; Secure';
+            </script>
+            """, height=0, scrolling=False)
+        elif _auth_cookie_action.get("acao") == "remover":
+            components.html("""
+            <script>
+            document.cookie = 'marketylics_refresh=; Max-Age=0; Path=/; SameSite=Lax; Secure';
+            </script>
+            """, height=0, scrolling=False)
+
 if "auth_tab" not in st.session_state:
     st.session_state.auth_tab = "login"
 if "dados" not in st.session_state:

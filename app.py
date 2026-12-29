@@ -55371,6 +55371,26 @@ elif st.session_state.pagina == "admin_planos":
                 "recarregue a página."
             )
 
+        # Cabeçalho padrão das tabelas da Administração: o mesmo
+        # escuro da planilha de usuários (fundo #16283f, texto
+        # branco, peso 700). Resumo e Uso da plataforma usam o mesmo.
+        _estilo_th_admin = (
+            "text-align:left;padding:11px 12px;"
+            "background:#16283f;color:#ffffff;font-weight:700;"
+            "white-space:nowrap"
+        )
+        _estilo_td_admin = (
+            "padding:8px 12px;white-space:nowrap;color:#1f2937;"
+            "border-bottom:1px solid #eef2f7"
+        )
+        # Etiqueta do plano nas mesmas cores do selo do menu.
+        _CORES_ETIQUETA_PLANO = {
+            "free": ("#2a3547", "#8a9bb0"),
+            "starter": ("#1d3a52", "#5ab3ec"),
+            "pro": ("#1d4a3a", "#4fd694"),
+            "agencia": ("#4a2f5c", "#c98fed"),
+        }
+
         _aba_usuarios, _aba_resumo, _aba_config, _aba_uso_plataforma = st.tabs(
             ["Usuários", "Resumo", "Configuração", "Uso da plataforma"]
         )
@@ -55656,13 +55676,32 @@ elif st.session_state.pagina == "admin_planos":
                 st.info("Nenhum usuário encontrado para essa busca.")
             else:
                 _contagem_planos = _planos.resumo_contagem_planos(_perfis_admin)
-                _cols_resumo = st.columns(len(_planos.PLANOS))
-                for _col_resumo, _plano_resumo in zip(_cols_resumo, _planos.PLANOS):
-                    with _col_resumo:
-                        st.metric(
-                            _planos.PLANO_LABELS[_plano_resumo],
-                            _contagem_planos[_plano_resumo],
-                        )
+                _cabecalho_resumo = "".join(
+                    f'<th style="{_estilo_th_admin}">'
+                    f"{html.escape(_coluna)}</th>"
+                    for _coluna in ("Plano", "Usuários")
+                )
+                _corpo_resumo = []
+                for _plano_resumo in _planos.PLANOS:
+                    _corpo_resumo.append(
+                        "<tr>"
+                        f'<td style="{_estilo_td_admin}">'
+                        f"{html.escape(_planos.PLANO_LABELS[_plano_resumo])}"
+                        f"</td>"
+                        f'<td style="{_estilo_td_admin}">'
+                        f"{html.escape(str(_contagem_planos[_plano_resumo]))}"
+                        f"</td></tr>"
+                    )
+                st.markdown(
+                    '<div style="overflow:auto;border:1px solid #e6eaf0;'
+                    'border-radius:8px">'
+                    '<table style="width:100%;border-collapse:collapse;'
+                    'font-size:14px">'
+                    f"<thead><tr>{_cabecalho_resumo}</tr></thead>"
+                    f"<tbody>{''.join(_corpo_resumo)}</tbody>"
+                    "</table></div>",
+                    unsafe_allow_html=True,
+                )
                 st.caption("Contagem acima referente aos usuários listados na aba Usuários.")
                 if len(_perfis_admin) >= 200:
                     st.caption("Mostrando os 200 primeiros — refine pela busca de e-mail.")
@@ -55868,39 +55907,66 @@ elif st.session_state.pagina == "admin_planos":
                     )
 
                 st.markdown("##### Funil — quantos chegaram em cada etapa")
-                _linhas_resumo = []
-                for _linha in _funil["resumo"]:
-                    _linhas_resumo.append(
-                        {
-                            "Etapa": _linha["rotulo"],
-                            "Usuários": (
-                                _linha["usuarios"]
-                                if _linha["conhecidos"]
-                                else None
-                            ),
-                            "% do total": (
-                                round(_linha["pct_total"])
-                                if _linha["pct_total"] is not None
-                                else None
-                            ),
-                            "% da etapa anterior": (
-                                f"{_linha['pct_anterior']:.0f}%"
-                                if _linha["pct_anterior"] is not None
-                                else "—"
-                            ),
-                            "Pararam aqui": _linha["pararam"],
-                        }
+                # Cabeçalho padrão da Administração (definido antes
+                # das abas). O st.dataframe desenha o cabeçalho em
+                # canvas e não aceita esse estilo, então o funil
+                # também é HTML.
+                _cabecalho_funil = "".join(
+                    f'<th style="{_estilo_th_admin}">'
+                    f"{html.escape(_coluna)}</th>"
+                    for _coluna in (
+                        "Etapa", "Usuários", "% do total",
+                        "% da etapa anterior", "Pararam aqui",
                     )
-                st.dataframe(
-                    pd.DataFrame(_linhas_resumo),
-                    hide_index=True,
-                    use_container_width=True,
-                    column_config={
-                        "% do total": st.column_config.ProgressColumn(
-                            "% do total", min_value=0, max_value=100,
-                            format="%d%%",
-                        ),
-                    },
+                )
+                _corpo_funil = []
+                for _linha in _funil["resumo"]:
+                    _usuarios_funil = (
+                        str(_linha["usuarios"])
+                        if _linha["conhecidos"]
+                        else "—"
+                    )
+                    if _linha["pct_total"] is not None:
+                        _pct_total = round(_linha["pct_total"])
+                        _celula_pct = (
+                            '<span style="display:inline-block;'
+                            'width:110px;height:8px;border-radius:4px;'
+                            'background:#e6eaf0;vertical-align:middle;'
+                            'margin-right:8px">'
+                            '<span style="display:block;height:8px;'
+                            'border-radius:4px;background:#2563eb;'
+                            f'width:{max(0, min(100, _pct_total))}%">'
+                            f"</span></span>{_pct_total}%"
+                        )
+                    else:
+                        _celula_pct = "—"
+                    _pct_anterior = (
+                        f"{_linha['pct_anterior']:.0f}%"
+                        if _linha["pct_anterior"] is not None
+                        else "—"
+                    )
+                    _corpo_funil.append(
+                        "<tr>"
+                        f'<td style="{_estilo_td_admin}">'
+                        f"{html.escape(str(_linha['rotulo']))}</td>"
+                        f'<td style="{_estilo_td_admin}">'
+                        f"{html.escape(_usuarios_funil)}</td>"
+                        f'<td style="{_estilo_td_admin}">{_celula_pct}</td>'
+                        f'<td style="{_estilo_td_admin}">'
+                        f"{html.escape(_pct_anterior)}</td>"
+                        f'<td style="{_estilo_td_admin}">'
+                        f"{html.escape(str(_linha['pararam']))}</td>"
+                        "</tr>"
+                    )
+                st.markdown(
+                    '<div style="overflow:auto;border:1px solid #e6eaf0;'
+                    'border-radius:8px">'
+                    '<table style="width:100%;border-collapse:collapse;'
+                    'font-size:14px">'
+                    f"<thead><tr>{_cabecalho_funil}</tr></thead>"
+                    f"<tbody>{''.join(_corpo_funil)}</tbody>"
+                    "</table></div>",
+                    unsafe_allow_html=True,
                 )
                 st.caption(
                     f"{_funil['total_usuarios']} usuário(s) na lista. "
@@ -55927,15 +55993,24 @@ elif st.session_state.pagina == "admin_planos":
                         return "?"
                     return "✓" if valor else "—"
 
+                # Etiqueta do plano (cores definidas antes das abas):
+                # o st.dataframe não renderiza badge, então a tabela
+                # por usuário é HTML, na mesma ordem da consulta
+                # (conta mais antiga primeiro) e com rolagem própria.
+
                 _linhas_usuarios = []
                 for _usuario in _funil["usuarios"]:
+                    _plano_chave = _planos.normalizar_plano(_usuario["plano"])
+                    # Plano e Desde não são colunas (já estão na aba
+                    # Usuários): vão no tooltip do e-mail.
                     _linha_usuario = {
-                        "E-mail": _usuario["email"],
-                        "Plano": _planos.PLANO_LABELS[
-                            _planos.normalizar_plano(_usuario["plano"])
-                        ],
-                        "Desde": _planos.formatar_data_conta(
-                            _usuario["conta_criada_em"]
+                        "E-mail": (
+                            _usuario["email"],
+                            _plano_chave,
+                            _planos.PLANO_LABELS[_plano_chave],
+                            _planos.formatar_data_conta(
+                                _usuario["conta_criada_em"]
+                            ),
                         ),
                     }
                     for _chave, _rotulo in _funil_uso.ETAPAS:
@@ -55953,12 +56028,94 @@ elif st.session_state.pagina == "admin_planos":
                         _usuario["ultima_atividade"]
                     )
                     _linhas_usuarios.append(_linha_usuario)
-                st.dataframe(
-                    pd.DataFrame(_linhas_usuarios),
-                    hide_index=True,
-                    use_container_width=True,
+
+                _colunas_usuarios = (
+                    list(_linhas_usuarios[0]) if _linhas_usuarios else []
+                )
+                # Mesmo cabeçalho padrão da tabela do funil e da
+                # planilha de usuários, fixo ao rolar a lista.
+                _estilo_th = _estilo_th_admin + ";position:sticky;top:0"
+                _estilo_td = _estilo_td_admin
+                _cabecalho_usuarios = "".join(
+                    f'<th style="{_estilo_th}">{html.escape(_coluna)}</th>'
+                    for _coluna in _colunas_usuarios
+                )
+                _corpo_usuarios = []
+                for _linha_usuario in _linhas_usuarios:
+                    _celulas = []
+                    for _coluna in _colunas_usuarios:
+                        _valor = _linha_usuario[_coluna]
+                        if _coluna == "E-mail":
+                            _fundo_plano, _cor_plano = (
+                                _CORES_ETIQUETA_PLANO.get(
+                                    _valor[1],
+                                    _CORES_ETIQUETA_PLANO["free"],
+                                )
+                            )
+                            _celulas.append(
+                                f'<td style="{_estilo_td}">'
+                                f'<span class="mk-user-tip" tabindex="0">'
+                                f"{html.escape(str(_valor[0]))}"
+                                f'<span class="mk-user-tip-box">'
+                                f'<span style="display:inline-block;'
+                                f"background:{_fundo_plano};"
+                                f"color:{_cor_plano};font-size:10px;"
+                                f"font-weight:700;letter-spacing:0.5px;"
+                                f'padding:2px 8px;border-radius:20px">'
+                                f"{html.escape(_valor[2])}</span>"
+                                f"<span>Desde "
+                                f"{html.escape(str(_valor[3]))}</span>"
+                                f"</span></span></td>"
+                            )
+                        elif _coluna in _rotulos_curtos.values():
+                            _cor_check = (
+                                "#16a34a"
+                                if str(_valor).startswith("✓")
+                                else (
+                                    "#d97706"
+                                    if _valor == "?"
+                                    else "#9ca3af"
+                                )
+                            )
+                            _celulas.append(
+                                f'<td style="{_estilo_td};text-align:center;'
+                                f'font-weight:700;color:{_cor_check}">'
+                                f"{html.escape(str(_valor))}</td>"
+                            )
+                        else:
+                            _celulas.append(
+                                f'<td style="{_estilo_td}">'
+                                f"{html.escape(str(_valor))}</td>"
+                            )
+                    _corpo_usuarios.append(
+                        "<tr>" + "".join(_celulas) + "</tr>"
+                    )
+                st.markdown(
+                    "<style>"
+                    ".mk-user-tip{position:relative;cursor:help;"
+                    "border-bottom:1px dotted #9ca3af;outline:none}"
+                    ".mk-user-tip-box{display:none;position:absolute;"
+                    "left:0;top:calc(100% + 6px);z-index:50;"
+                    "align-items:center;gap:8px;white-space:nowrap;"
+                    "background:#1a2e4a;color:#fff;font-size:12px;"
+                    "padding:8px 10px;border-radius:8px;"
+                    "box-shadow:0 8px 24px rgba(26,46,74,.35)}"
+                    ".mk-user-tip:hover .mk-user-tip-box,"
+                    ".mk-user-tip:focus .mk-user-tip-box,"
+                    ".mk-user-tip:focus-within .mk-user-tip-box"
+                    "{display:inline-flex}"
+                    "</style>"
+                    '<div style="overflow:auto;max-height:640px;'
+                    'border:1px solid #e6eaf0;border-radius:8px">'
+                    '<table style="width:100%;border-collapse:collapse;'
+                    'font-size:14px">'
+                    f"<thead><tr>{_cabecalho_usuarios}</tr></thead>"
+                    f"<tbody>{''.join(_corpo_usuarios)}</tbody>"
+                    "</table></div>",
+                    unsafe_allow_html=True,
                 )
                 st.caption(
+                    "Plano e desde ao passar o mouse sobre o e-mail. "
                     "Fontes: conta/plano de perfis_usuario; Empresa e "
                     "Concorr. do cadastro salvo hoje (apagar o cadastro "
                     "desmarca); coletas e análise do histórico de "

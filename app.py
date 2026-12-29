@@ -55371,6 +55371,26 @@ elif st.session_state.pagina == "admin_planos":
                 "recarregue a página."
             )
 
+        # Cabeçalho padrão das tabelas da Administração: o mesmo
+        # escuro da planilha de usuários (fundo #16283f, texto
+        # branco, peso 700). Resumo e Uso da plataforma usam o mesmo.
+        _estilo_th_admin = (
+            "text-align:left;padding:11px 12px;"
+            "background:#16283f;color:#ffffff;font-weight:700;"
+            "white-space:nowrap"
+        )
+        _estilo_td_admin = (
+            "padding:8px 12px;white-space:nowrap;color:#1f2937;"
+            "border-bottom:1px solid #eef2f7"
+        )
+        # Etiqueta do plano nas mesmas cores do selo do menu.
+        _CORES_ETIQUETA_PLANO = {
+            "free": ("#2a3547", "#8a9bb0"),
+            "starter": ("#1d3a52", "#5ab3ec"),
+            "pro": ("#1d4a3a", "#4fd694"),
+            "agencia": ("#4a2f5c", "#c98fed"),
+        }
+
         _aba_usuarios, _aba_resumo, _aba_config, _aba_uso_plataforma = st.tabs(
             ["Usuários", "Resumo", "Configuração", "Uso da plataforma"]
         )
@@ -55656,13 +55676,40 @@ elif st.session_state.pagina == "admin_planos":
                 st.info("Nenhum usuário encontrado para essa busca.")
             else:
                 _contagem_planos = _planos.resumo_contagem_planos(_perfis_admin)
-                _cols_resumo = st.columns(len(_planos.PLANOS))
-                for _col_resumo, _plano_resumo in zip(_cols_resumo, _planos.PLANOS):
-                    with _col_resumo:
-                        st.metric(
-                            _planos.PLANO_LABELS[_plano_resumo],
-                            _contagem_planos[_plano_resumo],
-                        )
+                _cabecalho_resumo = "".join(
+                    f'<th style="{_estilo_th_admin}">'
+                    f"{html.escape(_coluna)}</th>"
+                    for _coluna in ("Plano", "Usuários")
+                )
+                _corpo_resumo = []
+                for _plano_resumo in _planos.PLANOS:
+                    _fundo_plano, _cor_plano = _CORES_ETIQUETA_PLANO.get(
+                        _plano_resumo, _CORES_ETIQUETA_PLANO["free"]
+                    )
+                    _corpo_resumo.append(
+                        "<tr>"
+                        f'<td style="{_estilo_td_admin}">'
+                        f'<span style="display:inline-block;'
+                        f"background:{_fundo_plano};color:{_cor_plano};"
+                        f"font-size:10px;font-weight:700;"
+                        f"letter-spacing:0.5px;padding:2px 8px;"
+                        f'border-radius:20px">'
+                        f"{html.escape(_planos.PLANO_LABELS[_plano_resumo])}"
+                        f"</span></td>"
+                        f'<td style="{_estilo_td_admin}">'
+                        f"{html.escape(str(_contagem_planos[_plano_resumo]))}"
+                        f"</td></tr>"
+                    )
+                st.markdown(
+                    '<div style="overflow:auto;border:1px solid #e6eaf0;'
+                    'border-radius:8px">'
+                    '<table style="width:100%;border-collapse:collapse;'
+                    'font-size:14px">'
+                    f"<thead><tr>{_cabecalho_resumo}</tr></thead>"
+                    f"<tbody>{''.join(_corpo_resumo)}</tbody>"
+                    "</table></div>",
+                    unsafe_allow_html=True,
+                )
                 st.caption("Contagem acima referente aos usuários listados na aba Usuários.")
                 if len(_perfis_admin) >= 200:
                     st.caption("Mostrando os 200 primeiros — refine pela busca de e-mail.")
@@ -55868,20 +55915,10 @@ elif st.session_state.pagina == "admin_planos":
                     )
 
                 st.markdown("##### Funil — quantos chegaram em cada etapa")
-                # Cabeçalho padrão da Administração: o mesmo escuro da
-                # planilha de usuários (fundo #16283f, texto branco,
-                # peso 700). Vale para as duas tabelas desta aba; o
-                # st.dataframe desenha o cabeçalho em canvas e não
-                # aceita esse estilo, então o funil também é HTML.
-                _estilo_th_admin = (
-                    "text-align:left;padding:11px 12px;"
-                    "background:#16283f;color:#ffffff;font-weight:700;"
-                    "white-space:nowrap"
-                )
-                _estilo_td_admin = (
-                    "padding:8px 12px;white-space:nowrap;color:#1f2937;"
-                    "border-bottom:1px solid #eef2f7"
-                )
+                # Cabeçalho padrão da Administração (definido antes
+                # das abas). O st.dataframe desenha o cabeçalho em
+                # canvas e não aceita esse estilo, então o funil
+                # também é HTML.
                 _cabecalho_funil = "".join(
                     f'<th style="{_estilo_th_admin}">'
                     f"{html.escape(_coluna)}</th>"
@@ -55964,16 +56001,10 @@ elif st.session_state.pagina == "admin_planos":
                         return "?"
                     return "✓" if valor else "—"
 
-                # Etiqueta do plano nas mesmas cores do selo do menu
-                # (rodapé): o st.dataframe não renderiza badge, então a
-                # tabela por usuário é HTML, na mesma ordem da consulta
+                # Etiqueta do plano (cores definidas antes das abas):
+                # o st.dataframe não renderiza badge, então a tabela
+                # por usuário é HTML, na mesma ordem da consulta
                 # (conta mais antiga primeiro) e com rolagem própria.
-                _CORES_ETIQUETA_PLANO = {
-                    "free": ("#2a3547", "#8a9bb0"),
-                    "starter": ("#1d3a52", "#5ab3ec"),
-                    "pro": ("#1d4a3a", "#4fd694"),
-                    "agencia": ("#4a2f5c", "#c98fed"),
-                }
 
                 _linhas_usuarios = []
                 for _usuario in _funil["usuarios"]:

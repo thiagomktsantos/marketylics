@@ -21913,17 +21913,32 @@ with st.sidebar:
  
 <style>
 * {{ margin:0; padding:0; box-sizing:border-box; }}
+html, body {{ height: 100%; }}
 body {{
     background: #0d1117;
     font-family: 'DM Sans', sans-serif;
     -webkit-font-smoothing: antialiased;
-    min-height: 100vh;
+    height: 100vh;
+    overflow: hidden;
     display: flex;
     flex-direction: column;
 }}
+/* Navegação rolável: com a seção Administração o conteúdo passa da
+   altura do iframe e empurrava o rodapé (login/Sair) para fora.
+   A logo e o rodapé ficam fixos; só os itens do menu rolam. */
+.menu-scroll {{
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: #1e2a3a transparent;
+}}
+.menu-scroll::-webkit-scrollbar {{ width: 6px; }}
+.menu-scroll::-webkit-scrollbar-thumb {{ background: #1e2a3a; border-radius: 3px; }}
 .logo-wrap {{
     text-align: center;
     padding: 28px 20px 20px;
+    flex-shrink: 0;
 }}
 .logo-wrap img {{ width: 180px; display: block; margin: 0 auto 6px; }}
 .logo-sub {{
@@ -21987,7 +22002,7 @@ body {{
 .footer {{
     border-top: 1px solid #1e2a3a;
     padding: 16px 14px 12px;
-    margin-top: auto;
+    flex-shrink: 0;
 }}
 .footer-email {{
     display: flex; align-items: center; justify-content: space-between;
@@ -22066,6 +22081,7 @@ body {{
     {'<img src="' + logo_white_src + '" />' if logo_white_src else '<div style="font-size:20px;font-weight:700;color:#fff">Marketylics</div>'}
     <div class="logo-sub">Competitive Intelligence</div>
 </div>
+<div class="menu-scroll">
 <div class="sec">
     <span class="sec-dot"></span>
     <span class="sec-label">Dados Principais</span>
@@ -22119,6 +22135,7 @@ body {{
     </a>
 </div>
 {_menu_admin_html}
+</div>
 <div class="footer">
     <div class="footer-email">
         <div class="footer-perfil" onclick="nav('perfil_menu')">

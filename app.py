@@ -55941,14 +55941,16 @@ elif st.session_state.pagina == "admin_planos":
                 _linhas_usuarios = []
                 for _usuario in _funil["usuarios"]:
                     _plano_chave = _planos.normalizar_plano(_usuario["plano"])
+                    # Plano e Desde não são colunas (já estão na aba
+                    # Usuários): vão no tooltip do e-mail.
                     _linha_usuario = {
-                        "E-mail": _usuario["email"],
-                        "Plano": (
+                        "E-mail": (
+                            _usuario["email"],
                             _plano_chave,
                             _planos.PLANO_LABELS[_plano_chave],
-                        ),
-                        "Desde": _planos.formatar_data_conta(
-                            _usuario["conta_criada_em"]
+                            _planos.formatar_data_conta(
+                                _usuario["conta_criada_em"]
+                            ),
                         ),
                     }
                     for _chave, _rotulo in _funil_uso.ETAPAS:
@@ -55988,21 +55990,27 @@ elif st.session_state.pagina == "admin_planos":
                     _celulas = []
                     for _coluna in _colunas_usuarios:
                         _valor = _linha_usuario[_coluna]
-                        if _coluna == "Plano":
+                        if _coluna == "E-mail":
                             _fundo_plano, _cor_plano = (
                                 _CORES_ETIQUETA_PLANO.get(
-                                    _valor[0],
+                                    _valor[1],
                                     _CORES_ETIQUETA_PLANO["free"],
                                 )
                             )
                             _celulas.append(
                                 f'<td style="{_estilo_td}">'
+                                f'<span class="mk-user-tip" tabindex="0">'
+                                f"{html.escape(str(_valor[0]))}"
+                                f'<span class="mk-user-tip-box">'
                                 f'<span style="display:inline-block;'
                                 f"background:{_fundo_plano};"
                                 f"color:{_cor_plano};font-size:10px;"
                                 f"font-weight:700;letter-spacing:0.5px;"
                                 f'padding:2px 8px;border-radius:20px">'
-                                f"{html.escape(_valor[1])}</span></td>"
+                                f"{html.escape(_valor[2])}</span>"
+                                f"<span>Desde "
+                                f"{html.escape(str(_valor[3]))}</span>"
+                                f"</span></span></td>"
                             )
                         elif _coluna in _rotulos_curtos.values():
                             _cor_check = (
@@ -56028,6 +56036,20 @@ elif st.session_state.pagina == "admin_planos":
                         "<tr>" + "".join(_celulas) + "</tr>"
                     )
                 st.markdown(
+                    "<style>"
+                    ".mk-user-tip{position:relative;cursor:help;"
+                    "border-bottom:1px dotted #9ca3af;outline:none}"
+                    ".mk-user-tip-box{display:none;position:absolute;"
+                    "left:0;top:calc(100% + 6px);z-index:50;"
+                    "align-items:center;gap:8px;white-space:nowrap;"
+                    "background:#1a2e4a;color:#fff;font-size:12px;"
+                    "padding:8px 10px;border-radius:8px;"
+                    "box-shadow:0 8px 24px rgba(26,46,74,.35)}"
+                    ".mk-user-tip:hover .mk-user-tip-box,"
+                    ".mk-user-tip:focus .mk-user-tip-box,"
+                    ".mk-user-tip:focus-within .mk-user-tip-box"
+                    "{display:inline-flex}"
+                    "</style>"
                     '<div style="overflow:auto;max-height:640px;'
                     'border:1px solid #e6eaf0;border-radius:8px">'
                     '<table style="width:100%;border-collapse:collapse;'
@@ -56038,6 +56060,7 @@ elif st.session_state.pagina == "admin_planos":
                     unsafe_allow_html=True,
                 )
                 st.caption(
+                    "Plano e desde ao passar o mouse sobre o e-mail. "
                     "Fontes: conta/plano de perfis_usuario; Empresa e "
                     "Concorr. do cadastro salvo hoje (apagar o cadastro "
                     "desmarca); coletas e análise do histórico de "

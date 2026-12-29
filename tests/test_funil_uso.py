@@ -42,17 +42,28 @@ class TestFunilUso(unittest.TestCase):
         atividades = [
             {"user_id": "u1", "tipo": "coleta_redes", "status": "concluido",
              "criado_em": "2026-12-21T09:00:00+00:00"},
+            {"user_id": "u1", "tipo": "coleta_redes", "status": "concluido",
+             "criado_em": "2026-12-21T15:00:00+00:00"},
+            {"user_id": "u1", "tipo": "coleta_redes", "status": "erro",
+             "criado_em": "2026-12-21T18:00:00+00:00"},
             {"user_id": "u1", "tipo": "coleta_ads", "status": "concluido_com_erro",
              "criado_em": "2026-12-22T09:00:00+00:00"},
             {"user_id": "u1", "tipo": "analise_ia", "status": "concluido",
              "criado_em": "2026-12-23T09:00:00+00:00"},
+            {"user_id": "u1", "tipo": "analise_ia", "status": "concluido",
+             "criado_em": "2026-12-23T11:00:00+00:00"},
+            {"user_id": "u1", "tipo": "analise_ia", "status": "concluido",
+             "criado_em": "2026-12-23T13:00:00+00:00"},
             # Coleta que falhou não conta como etapa.
             {"user_id": "u2", "tipo": "coleta_ads_google", "status": "erro",
              "criado_em": "2026-12-22T10:00:00+00:00"},
             {"user_id": "u2", "tipo": "coleta_seo", "status": "em_andamento",
              "criado_em": "2026-12-24T10:00:00+00:00"},
         ]
-        pdfs = [{"user_id": "u1", "criado_em": "2026-12-25T09:00:00+00:00"}]
+        pdfs = [
+            {"user_id": "u1", "criado_em": "2026-12-25T09:00:00+00:00"},
+            {"user_id": "u1", "criado_em": "2026-12-25T10:00:00+00:00"},
+        ]
 
         funil = funil_uso.montar_funil(perfis, ci, atividades, pdfs)
         self.assertEqual(funil["total_usuarios"], 3)
@@ -65,6 +76,24 @@ class TestFunilUso(unittest.TestCase):
         self.assertFalse(u1["etapas"]["coleta_sites_seo"])
         self.assertTrue(u1["etapas"]["exportacao_pdf"])
         self.assertEqual(u1["qtd_concorrentes"], 2)
+        # Quantidades entre parênteses: só concluídas contam (a coleta
+        # de redes com erro fica fora); zero nas etapas não feitas.
+        self.assertEqual(
+            u1["quantidades"],
+            {
+                "concorrentes": 2,
+                "coleta_redes": 2,
+                "coleta_meta_ads": 1,
+                "coleta_google_ads": 0,
+                "coleta_sites_seo": 0,
+                "analise_ia": 3,
+                "exportacao_pdf": 2,
+            },
+        )
+        self.assertEqual(u2["quantidades"]["coleta_google_ads"], 0)
+        self.assertEqual(u2["quantidades"]["coleta_sites_seo"], 0)
+        self.assertEqual(u2["quantidades"]["exportacao_pdf"], 0)
+        self.assertEqual(u3["quantidades"]["concorrentes"], 0)
         self.assertEqual(u1["ultima_etapa"], "exportacao_pdf")
         self.assertEqual(u1["ultima_atividade"], "2026-12-25")
 
@@ -95,6 +124,10 @@ class TestFunilUso(unittest.TestCase):
         self.assertIsNone(usuario["etapas"]["coleta_redes"])
         self.assertIsNone(usuario["etapas"]["exportacao_pdf"])
         self.assertIsNone(usuario["qtd_concorrentes"])
+        # Fonte indisponível: quantidade desconhecida, não zero.
+        self.assertTrue(
+            all(qtd is None for qtd in usuario["quantidades"].values())
+        )
         self.assertEqual(usuario["ultima_etapa"], "conta")
         resumo = {linha["chave"]: linha for linha in funil["resumo"]}
         self.assertEqual(resumo["coleta_redes"]["conhecidos"], 0)

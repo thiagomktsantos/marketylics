@@ -18,6 +18,12 @@ Etapas, na ordem, cada uma com check próprio. As coletas são canais
 independentes (a pessoa pode coletar Meta sem coletar Redes), então o
 funil não exige sequência: "última etapa" é a etapa mais avançada
 alcançada e "pararam aqui" conta quem não passou dela.
+
+Além do check, cada usuário traz ``quantidades``: quantas vezes fez
+cada etapa contável (concorrentes cadastrados, coletas/análises
+concluídas por canal e exportações de PDF), para a tabela mostrar
+"✓ (12)" igual à coluna Concorrentes. Quantidade ``None`` = fonte
+indisponível ("?"); zero = nunca fez ("—").
 """
 
 ETAPAS = (
@@ -112,8 +118,8 @@ def montar_funil(perfis, ci_por_usuario, atividades, exportacoes_pdf):
     """
     perfis = [p for p in (perfis or []) if isinstance(p, dict)]
 
-    # atividades: {user_id: {tipo: True}} só concluídas + última data.
-    tipos_por_usuario = {}
+    # atividades: {user_id: {tipo: quantidade}} só concluídas + última data.
+    contagens_por_usuario = {}
     ultima_atividade = {}
     if atividades is not None:
         for atividade in atividades or []:
@@ -126,11 +132,11 @@ def montar_funil(perfis, ci_por_usuario, atividades, exportacoes_pdf):
             if data and data > ultima_atividade.get(uid, ""):
                 ultima_atividade[uid] = data
             if _texto(atividade.get("status")) in STATUS_CONCLUIDOS:
-                tipos_por_usuario.setdefault(uid, set()).add(
-                    _texto(atividade.get("tipo"))
-                )
+                contagens = contagens_por_usuario.setdefault(uid, {})
+                tipo = _texto(atividade.get("tipo"))
+                contagens[tipo] = contagens.get(tipo, 0) + 1
 
-    pdf_por_usuario = set()
+    pdf_por_usuario = {}
     if exportacoes_pdf is not None:
         for evento in exportacoes_pdf or []:
             if not isinstance(evento, dict):
@@ -138,7 +144,7 @@ def montar_funil(perfis, ci_por_usuario, atividades, exportacoes_pdf):
             uid = _texto(evento.get("user_id"))
             if not uid:
                 continue
-            pdf_por_usuario.add(uid)
+            pdf_por_usuario[uid] = pdf_por_usuario.get(uid, 0) + 1
             data = _data_iso(evento.get("criado_em"))
             if data and data > ultima_atividade.get(uid, ""):
                 ultima_atividade[uid] = data
@@ -158,13 +164,22 @@ def montar_funil(perfis, ci_por_usuario, atividades, exportacoes_pdf):
             qtd_concorrentes = quantidade_concorrentes(ci.get("concorrentes"))
             etapas["concorrentes"] = qtd_concorrentes >= 1
 
-        tipos_usuario = tipos_por_usuario.get(uid, set())
+        contagens_usuario = contagens_por_usuario.get(uid, {})
+        quantidades = {"concorrentes": qtd_concorrentes}
         for etapa, tipo in TIPO_ATIVIDADE_POR_ETAPA.items():
-            etapas[etapa] = None if atividades is None else tipo in tipos_usuario
+            if atividades is None:
+                etapas[etapa] = None
+                quantidades[etapa] = None
+            else:
+                quantidades[etapa] = contagens_usuario.get(tipo, 0)
+                etapas[etapa] = quantidades[etapa] >= 1
 
-        etapas["exportacao_pdf"] = (
-            None if exportacoes_pdf is None else uid in pdf_por_usuario
-        )
+        if exportacoes_pdf is None:
+            etapas["exportacao_pdf"] = None
+            quantidades["exportacao_pdf"] = None
+        else:
+            quantidades["exportacao_pdf"] = pdf_por_usuario.get(uid, 0)
+            etapas["exportacao_pdf"] = quantidades["exportacao_pdf"] >= 1
 
         # Última etapa alcançada = a mais avançada com check conhecido.
         ultima_etapa = "conta"
@@ -179,6 +194,7 @@ def montar_funil(perfis, ci_por_usuario, atividades, exportacoes_pdf):
                 "plano": _texto(perfil.get("plano")),
                 "conta_criada_em": perfil.get("conta_criada_em"),
                 "etapas": etapas,
+                "quantidades": quantidades,
                 "qtd_concorrentes": qtd_concorrentes,
                 "ultima_etapa": ultima_etapa,
                 "ultima_atividade": ultima_atividade.get(uid, ""),

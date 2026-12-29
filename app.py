@@ -18990,6 +18990,53 @@ if not st.session_state.logado:
                 padding: 0 !important;
                 text-align: center !important;
             }
+            /* Espaçamento/alinhamento originais dos links do login (antes
+               do PR #42 eles eram um bloco HTML centralizado com
+               margin-top:-28px e 7px entre as linhas). Como botões do
+               Streamlit, cada um vira um elemento separado e o gap do
+               bloco vertical (form -> iframe -> botão -> botão) afastava
+               os links do Entrar e um do outro, alinhados à esquerda.
+               As margens negativas abaixo cancelam esse gap extra e o
+               flex centraliza, reproduzindo o bloco original. */
+            section.main [data-testid="stElementContainer"]:has(.st-key-login_esqueci_senha),
+            section.main [data-testid="stElementContainer"]:has(.st-key-login_reenviar_confirmacao) {
+                display: flex !important;
+                justify-content: center !important;
+                width: 100% !important;
+                text-align: center !important;
+            }
+            section.main [data-testid="stElementContainer"]:has(.st-key-login_esqueci_senha) {
+                margin-top: -42px !important;
+            }
+            section.main [data-testid="stElementContainer"]:has(.st-key-login_reenviar_confirmacao) {
+                margin-top: -22px !important;
+            }
+            section.main div.st-key-login_esqueci_senha,
+            section.main div.st-key-login_reenviar_confirmacao,
+            section.main div.st-key-login_esqueci_senha div[data-testid="stButton"],
+            section.main div.st-key-login_reenviar_confirmacao div[data-testid="stButton"] {
+                display: flex !important;
+                justify-content: center !important;
+                width: 100% !important;
+                text-align: center !important;
+            }
+            section.main div.st-key-login_esqueci_senha div[data-testid="stButton"] > button,
+            section.main div.st-key-login_reenviar_confirmacao div[data-testid="stButton"] > button {
+                background: transparent !important;
+                background-color: transparent !important;
+                color: #1683bd !important;
+                border: none !important;
+                box-shadow: none !important;
+                min-height: 24px !important;
+                padding: 0 !important;
+                width: auto !important;
+                margin-left: auto !important;
+                margin-right: auto !important;
+                font-size: 13px !important;
+                text-align: center !important;
+                border-radius: 0 !important;
+                outline: none !important;
+            }
             </style>
             """, unsafe_allow_html=True)
 
@@ -19272,6 +19319,33 @@ if not st.session_state.logado:
                             'Não recebeu o e-mail de confirmação? Clique aqui',
                             'center',
                             '400'
+                        );
+
+                        // Reproduz o bloco original de links (centralizado,
+                        // junto do Entrar): cancela o gap que o Streamlit
+                        // põe entre form, iframe e cada botão-link.
+                        [['login_esqueci_senha', '-42px'],
+                         ['login_reenviar_confirmacao', '-22px']].forEach(
+                            function (par) {
+                                var chave = doc.querySelector(
+                                    'div.st-key-' + par[0]
+                                );
+                                if (!chave) return;
+                                chave.style.setProperty('display', 'flex', 'important');
+                                chave.style.setProperty('justify-content', 'center', 'important');
+                                chave.style.setProperty('width', '100%', 'important');
+                                chave.style.setProperty('text-align', 'center', 'important');
+                                var elemento = chave.closest(
+                                    'div[data-testid="stElementContainer"]'
+                                );
+                                if (elemento) {
+                                    elemento.style.setProperty('display', 'flex', 'important');
+                                    elemento.style.setProperty('justify-content', 'center', 'important');
+                                    elemento.style.setProperty('width', '100%', 'important');
+                                    elemento.style.setProperty('margin-top', par[1], 'important');
+                                    elemento.style.setProperty('text-align', 'center', 'important');
+                                }
+                            }
                         );
 
                         var botaoEntrar = Array.from(doc.querySelectorAll('form button')).find(

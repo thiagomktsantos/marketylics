@@ -141,3 +141,35 @@ class TestDecidirEsperaMemoria(unittest.TestCase):
             self.assertNotIn("MB", texto)
             self.assertNotIn("2346", texto)
             self.assertNotIn("3009", texto)
+
+
+class TestGuardaPai(unittest.TestCase):
+    def test_caso_da_queda_pai_critico_sem_worker(self):
+        # Log de 30/12/2026 20:46 UTC: fila do OCR aguardando com o pai
+        # em 2.293,7 MB (worker nunca subiu); 10s depois o pai estava em
+        # 2.538,7 MB e o processo morreu sem traceback. Antes, na mesma
+        # sessão, o pai bateu 2.816,3 MB sem ação pesada rodando.
+        for rss in (2293.7, 2538.7, 2816.3):
+            self.assertEqual(ocr_memoria.decidir_guarda_pai(rss), "critico")
+            self.assertFalse(ocr_memoria.pode_iniciar_job_background(rss))
+            self.assertEqual(
+                ocr_memoria.intervalo_otimizacao_fila_seg(rss), 10
+            )
+
+    def test_limiares_e_faixas(self):
+        self.assertEqual(ocr_memoria.limiares_pai_mb(), (1700.0, 2200.0))
+        self.assertEqual(ocr_memoria.decidir_guarda_pai(420.0), "ok")
+        self.assertEqual(ocr_memoria.decidir_guarda_pai(1699.9), "ok")
+        self.assertEqual(ocr_memoria.decidir_guarda_pai(1700.0), "otimizar")
+        self.assertEqual(ocr_memoria.decidir_guarda_pai(2199.9), "otimizar")
+        self.assertEqual(ocr_memoria.decidir_guarda_pai(2200.0), "critico")
+        self.assertTrue(ocr_memoria.pode_iniciar_job_background(1900.0))
+        self.assertEqual(
+            ocr_memoria.intervalo_otimizacao_fila_seg(1900.0),
+            ocr_memoria.ESPERA_MEMORIA_OTIMIZAR_A_CADA_SEG,
+        )
+
+    def test_rss_desconhecido_nao_dispara(self):
+        self.assertEqual(ocr_memoria.decidir_guarda_pai(0), "ok")
+        self.assertEqual(ocr_memoria.decidir_guarda_pai(None), "ok")
+        self.assertTrue(ocr_memoria.pode_iniciar_job_background(0))

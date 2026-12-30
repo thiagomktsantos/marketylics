@@ -16,8 +16,27 @@ class TestPodeIniciarWorker(unittest.TestCase):
         self.assertEqual(motivo, "")
 
     def test_limite_exato_libera_e_acima_bloqueia(self):
-        self.assertTrue(ocr_memoria.pode_iniciar_worker(1900.0)[0])
-        self.assertFalse(ocr_memoria.pode_iniciar_worker(1900.1)[0])
+        # Limite 2.750 - reserva do worker 1.250 = pai até 1.500 MB.
+        self.assertTrue(ocr_memoria.pode_iniciar_worker(1500.0)[0])
+        self.assertFalse(ocr_memoria.pode_iniciar_worker(1500.1)[0])
+
+    def test_caso_refazer_espera_em_vez_de_matar_no_meio(self):
+        # Refazer de 30/12/2026: pai em 1.591 MB foi liberado com a
+        # reserva antiga (700) e o worker, que bateu 1.106 MB ao carregar
+        # o modelo, foi encerrado pelo monitor (total 2.689 MB) sem
+        # processar o anúncio. Com a reserva realista, esse pai espera
+        # na fila otimizando; já o total observado não corta mais.
+        self.assertFalse(ocr_memoria.pode_iniciar_worker(1591.0)[0])
+        self.assertEqual(
+            ocr_memoria.decidir_espera_memoria(1591.0, decorrido_seg=0),
+            "esperar",
+        )
+        self.assertFalse(
+            ocr_memoria.total_acima_do_limite(1583.4, 1106.0, 0.0)
+        )
+        self.assertFalse(
+            ocr_memoria.total_acima_do_limite(1504.3, 1171.1, 0.0)
+        )
 
     def test_rss_desconhecido_nao_bloqueia(self):
         self.assertTrue(ocr_memoria.pode_iniciar_worker(0)[0])
@@ -25,7 +44,7 @@ class TestPodeIniciarWorker(unittest.TestCase):
 
     def test_limite_configuravel(self):
         self.assertTrue(
-            ocr_memoria.pode_iniciar_worker(2346.0, limite_total_mb=3400)[0]
+            ocr_memoria.pode_iniciar_worker(2346.0, limite_total_mb=3700)[0]
         )
         # Valor inválido cai no padrão.
         self.assertFalse(
@@ -37,8 +56,8 @@ class TestTotalAcimaDoLimite(unittest.TestCase):
     def test_caso_da_queda_corta_antes(self):
         # Última linha do log: pai 2.486 + filho 523 = 3.009 MB.
         self.assertTrue(ocr_memoria.total_acima_do_limite(2486.3, 523.2, 0.0))
-        # Já cortaria bem antes, ao cruzar 2.600 MB.
-        self.assertTrue(ocr_memoria.total_acima_do_limite(2346.0, 344.4, 0.0))
+        # Já cortaria bem antes, ao cruzar 2.750 MB.
+        self.assertTrue(ocr_memoria.total_acima_do_limite(2346.0, 500.0, 0.0))
 
     def test_total_normal_nao_corta(self):
         self.assertFalse(ocr_memoria.total_acima_do_limite(1200.0, 625.0, 0.0))
@@ -65,9 +84,9 @@ class TestDecidirEsperaMemoria(unittest.TestCase):
         )
 
     def test_apos_otimizar_e_baixar_libera(self):
-        # Memória baixou para caber pai + reserva (700) no limite (2.600).
+        # Memória baixou para caber pai + reserva (1.250) no limite (2.750).
         self.assertEqual(
-            ocr_memoria.decidir_espera_memoria(1900.0, decorrido_seg=120),
+            ocr_memoria.decidir_espera_memoria(1500.0, decorrido_seg=120),
             "liberar",
         )
         self.assertEqual(

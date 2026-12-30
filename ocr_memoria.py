@@ -9,16 +9,24 @@ O caminho interno do EasyOCR já tinha trava (recusa iniciar com RSS alto);
 o worker externo, não. Este módulo concentra a decisão, pura e testável:
 
 - antes de iniciar: só sobe o worker se pai + reserva do worker couber no
-  limite total (o worker observado chegou a ~625 MB; reserva padrão 700 MB);
+  limite total. A reserva inicial de 700 MB (worker observado em ~625 MB)
+  ficou curta: no Refazer de 30/12/2026 o worker bateu 1.106–1.171 MB ao
+  carregar o modelo de reconhecimento, e o monitor encerrou o OCR três
+  vezes (totais de 2.641–2.689 MB) antes de processar qualquer anúncio.
+  Reserva padrão agora é 1.250 MB;
 - durante: se pai + filho + netos passar do limite, o worker é encerrado e o
   erro vira aviso na atividade, com os resultados já entregues preservados.
 
-O limite padrão (2.600 MB) fica abaixo do ponto de morte observado
-(~3.009 MB) com folga para o pico de um rerun do Streamlit.
+O limite padrão era 2.600 MB, abaixo do ponto de morte observado
+(~3.009 MB). Como os totais de 2.641–2.689 MB do Refazer não derrubaram
+o app (quem encerrou foi o próprio monitor), o limite subiu para
+2.750 MB: continua abaixo da morte observada, com folga para o pico de
+um rerun do Streamlit, e a reserva maior faz a fila esperar/otimizar
+antes de subir o worker em vez de matar o OCR no meio da inicialização.
 """
 
-LIMITE_RSS_TOTAL_PADRAO_MB = 2600
-RESERVA_WORKER_PADRAO_MB = 700
+LIMITE_RSS_TOTAL_PADRAO_MB = 2750
+RESERVA_WORKER_PADRAO_MB = 1250
 
 
 def _numero_positivo(valor, padrao):

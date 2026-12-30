@@ -6191,6 +6191,14 @@ def _aguardar_memoria_livre(descricao: str, reserva_mb=None, atividade_ids=()):
     )
     _inicio = time.monotonic()
     _ultima_otimizacao = None
+    # Perto do teto, otimiza antes de liberar (não só enquanto espera):
+    # no Refazer de 30/12/2026 o pai foi liberado pesado e cresceu
+    # durante a inicialização do worker, que acabou encerrado pelo
+    # monitor sem processar o anúncio.
+    _rss_inicial = _rss_processo_mb()
+    if _rss_inicial > 0 and (_rss_inicial + _reserva) > (_limite - 250):
+        _otimizar_memoria_app(f"fila antes de liberar: {descricao}")
+        _ultima_otimizacao = time.monotonic()
     while True:
         _decorrido = time.monotonic() - _inicio
         _rss = _rss_processo_mb()
@@ -12752,7 +12760,7 @@ def _executar_lote_ocr_isolado(empresa: str, itens: list, on_resultado=None, ati
     _env["OPENBLAS_NUM_THREADS"] = "1"
     _env["NUMEXPR_NUM_THREADS"] = "1"
     _env["PYTHONUNBUFFERED"] = "1"
-    _env["MALLOC_ARENA_MAX"] = "2"
+    _env["MALLOC_ARENA_MAX"] = "1"
     _env["MALLOC_TRIM_THRESHOLD_"] = "131072"
 
     _cmd = [

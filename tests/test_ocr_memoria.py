@@ -101,11 +101,24 @@ class TestDecidirEsperaMemoria(unittest.TestCase):
         )
 
     def test_mensagens_da_espera(self):
+        # Memória é detalhe interno: o usuário vê só o status genérico da
+        # fila, sem números; os MB ficam no log.
         aguardando = ocr_memoria.mensagem_aguardando_memoria(
             2346.0, decorrido_seg=120
         )
-        self.assertIn("Na fila aguardando memória", aguardando)
-        self.assertIn("2.346".replace(".", "") , aguardando.replace(".", ""))
+        self.assertEqual(
+            aguardando,
+            "Aguardando a vez na fila global de processamento.",
+        )
         esgotada = ocr_memoria.mensagem_espera_memoria_esgotada(2346.0)
-        self.assertIn("aguardando memória por 15 min", esgotada)
         self.assertIn("Refazer", esgotada)
+        for texto in (
+            aguardando,
+            esgotada,
+            ocr_memoria.mensagem_memoria_alta(2346.0),
+            ocr_memoria.mensagem_interrompido_por_memoria(3009.0),
+        ):
+            self.assertNotIn("memória", texto.lower())
+            self.assertNotIn("MB", texto)
+            self.assertNotIn("2346", texto)
+            self.assertNotIn("3009", texto)

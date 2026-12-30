@@ -1,9 +1,10 @@
 """Padrão visual único das tabelas da Administração.
 
 O mesmo desenho da tabela por usuário da aba Uso da plataforma:
-cabeçalho escuro (#16283f, texto branco, peso 700), células com
-padding 8px 12px, linha horizontal #d9dee7 entre as linhas e
-moldura externa #e6eaf0 com cantos arredondados.
+cabeçalho escuro (#16283f, texto branco, peso 700) com divisória
+branca sutil entre as colunas, células com padding 8px 12px,
+linha horizontal #d9dee7 entre as linhas e moldura externa
+#e6eaf0 com cantos arredondados.
 
 Módulo puro (sem Streamlit) para poder ser testado isolado. O
 ``st.dataframe`` desenha o cabeçalho em canvas e não aceita esse
@@ -12,11 +13,17 @@ estilo, então as tabelas da Administração são HTML gerado aqui.
 
 import html
 
-ESTILO_TH = (
+# Divisória branca sutil entre as colunas do cabeçalho escuro;
+# sem ela o cabeçalho vira um bloco contínuo e as colunas somem.
+DIVISORIA_TH = "border-right:1px solid rgba(255,255,255,0.28)"
+_ESTILO_TH_BASE = (
     "text-align:left;padding:11px 12px;"
     "background:#16283f;color:#ffffff;font-weight:700;"
     "white-space:nowrap"
 )
+ESTILO_TH = _ESTILO_TH_BASE + ";" + DIVISORIA_TH
+# Última coluna não leva divisória: a moldura externa já fecha a tabela.
+ESTILO_TH_ULTIMA = _ESTILO_TH_BASE
 ESTILO_TD = (
     "padding:8px 12px;white-space:nowrap;color:#1f2937;"
     "border-bottom:1px solid #d9dee7"
@@ -44,15 +51,19 @@ def tabela_html(colunas, linhas, altura_max=None, quebrar_texto=False):
     ``quebrar_texto`` deixa células de texto longo quebrarem de
     linha (Uso e custos) em vez de rolarem na horizontal.
     """
-    estilo_th = ESTILO_TH + (";position:sticky;top:0" if altura_max else "")
+    fixo = ";position:sticky;top:0" if altura_max else ""
+    estilo_th = ESTILO_TH + fixo
+    estilo_th_ultima = ESTILO_TH_ULTIMA + fixo
     estilo_td = ESTILO_TD
     if quebrar_texto:
         estilo_td = estilo_td.replace(
             "white-space:nowrap", "white-space:normal;overflow-wrap:anywhere"
         )
     cabecalho = "".join(
-        f'<th style="{estilo_th}">{html.escape(str(coluna))}</th>'
-        for coluna in colunas
+        f'<th style="'
+        f'{estilo_th_ultima if indice == len(colunas) - 1 else estilo_th}'
+        f'">{html.escape(str(coluna))}</th>'
+        for indice, coluna in enumerate(colunas)
     )
     corpo = []
     for linha in linhas:

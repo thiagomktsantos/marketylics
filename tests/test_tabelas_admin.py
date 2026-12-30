@@ -19,6 +19,19 @@ class TestTabelasAdmin(unittest.TestCase):
         self.assertIn("<th", html_tabela)
         self.assertIn("a@exemplo.com", html_tabela)
 
+    def test_divisoria_branca_entre_colunas_do_cabecalho(self):
+        html_tabela = tabelas_admin.tabela_html(
+            ["Plano", "Usuários", "Extra"],
+            [["FREE", 1, 2]],
+        )
+        # Divisória entre as colunas, não na última (a moldura fecha).
+        self.assertEqual(
+            html_tabela.count("border-right:1px solid rgba(255,255,255,0.28)"),
+            2,
+        )
+        self.assertIn("border-right", tabelas_admin.ESTILO_TH)
+        self.assertNotIn("border-right", tabelas_admin.ESTILO_TH_ULTIMA)
+
     def test_escapa_valores_e_vazio_vira_traco(self):
         html_tabela = tabelas_admin.tabela_html(
             ["<b>Coluna</b>"],

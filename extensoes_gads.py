@@ -16,7 +16,14 @@ Aqui cada sitelink volta a ser um item inteiro:
   que o pós-processamento do OCR já usava;
 - item em texto no formato legado ``"título — descrição"`` continua
   valendo só o título, exceto quando o lado esquerdo é um fragmento
-  ``"Dia N"`` — nesse caso o texto inteiro é o título do sitelink.
+  ``"Dia N"`` — nesse caso o texto inteiro é o título do sitelink;
+- fragmento genérico (ex.: ``"BTS"`` + ``"World Tour Arirang"``) só é
+  tratado como metade quando a extensão inteira
+  (``"BTS - World Tour Arirang"``) existe na mesma lista ou em outro
+  anúncio da amostra: aí as duas metades do mesmo anúncio viram o item
+  inteiro (ou somem, se o inteiro já está na lista). Sem o inteiro
+  conhecido, nada é juntado — duas extensões distintas e legítimas
+  nunca viram uma só por palpite.
 """
 
 import re
@@ -24,6 +31,9 @@ import re
 _FRAGMENTO_DIA = re.compile(r"(?i)dia\s+\d{1,2}")
 _TRAVESSAO_FINAL = re.compile(r"\s*[-–—]\s*$")
 _TRAVESSAO_INICIAL = re.compile(r"^\s*[-–—]\s*")
+# Separador no meio do título inteiro: hífen/travessão cercado de espaços
+# ("BTS - World Tour Arirang", "Iron Maiden – Tour 2026").
+_SEPARADOR_MEIO = re.compile(r"\s+[-–—]\s+")
 
 
 def _texto(valor) -> str:
@@ -53,6 +63,91 @@ def _fragmento_incompleto(titulo: str) -> bool:
         _FRAGMENTO_DIA.fullmatch(titulo)
         or _TRAVESSAO_FINAL.search(titulo)
     )
+
+
+def _chave(titulo: str) -> str:
+    return _texto(titulo).casefold()
+
+
+def _metades(titulo: str):
+    """(esquerda, direita) de um título inteiro com separador no meio,
+    ou None quando o título não tem separador cercado de espaços."""
+    partes = _SEPARADOR_MEIO.split(_texto(titulo), maxsplit=1)
+    if len(partes) == 2 and partes[0] and partes[1]:
+        return partes[0], partes[1]
+    return None
+
+
+def _inteiros_conhecidos(titulos) -> dict:
+    """{(chave_esquerda, chave_direita): título inteiro} dos títulos
+    que já vêm inteiros, com separador no meio."""
+    inteiros = {}
+    for titulo in titulos or []:
+        metades = _metades(titulo)
+        if metades:
+            inteiros.setdefault(
+                (_chave(metades[0]), _chave(metades[1])), _texto(titulo)
+            )
+    return inteiros
+
+
+def _consolidar_titulos(titulos, inteiros) -> list:
+    """Junta as duas metades de um sitelink dentro da lista de um anúncio.
+
+    Só age quando o título inteiro é conhecido (``inteiros``) e as duas
+    metades estão na mesma lista: elas viram o item inteiro na posição
+    da primeira metade — ou somem, se o inteiro já está na lista.
+    Metade sozinha, ou par sem inteiro conhecido, fica como está.
+    """
+    titulos = list(titulos or [])
+    if not inteiros:
+        return titulos
+    mudou = True
+    while mudou:
+        mudou = False
+        for (chave_esq, chave_dir), inteiro in inteiros.items():
+            idx_esq = next(
+                (i for i, t in enumerate(titulos) if _chave(t) == chave_esq),
+                None,
+            )
+            idx_dir = next(
+                (i for i, t in enumerate(titulos)
+                 if i != idx_esq and _chave(t) == chave_dir),
+                None,
+            )
+            if idx_esq is None or idx_dir is None:
+                continue
+            inteiro_na_lista = any(
+                _chave(t) == _chave(inteiro) for t in titulos
+            )
+            primeiro = min(idx_esq, idx_dir)
+            titulos = [
+                t for i, t in enumerate(titulos)
+                if i not in (idx_esq, idx_dir)
+            ]
+            if not inteiro_na_lista:
+                titulos.insert(primeiro, inteiro)
+            mudou = True
+            break
+    return titulos
+
+
+def consolidar_fragmentos(listas_de_titulos) -> list:
+    """Consolida os títulos de extensões de vários anúncios.
+
+    ``listas_de_titulos`` é uma lista por anúncio. Os títulos inteiros
+    de toda a amostra servem de referência: num anúncio que salvou as
+    duas metades separadas (``"BTS"`` + ``"World Tour Arirang"``), elas
+    viram a extensão inteira que outro anúncio salvou completa
+    (``"BTS - World Tour Arirang"``), em vez de contar como duas
+    extensões distintas. Sem inteiro conhecido na amostra, nenhuma
+    lista muda.
+    """
+    listas = [list(lista or []) for lista in listas_de_titulos or []]
+    inteiros = _inteiros_conhecidos(
+        titulo for lista in listas for titulo in lista
+    )
+    return [_consolidar_titulos(lista, inteiros) for lista in listas]
 
 
 def normalizar_sitelinks(sitelinks) -> list:
@@ -86,7 +181,29 @@ def normalizar_sitelinks(sitelinks) -> list:
                 continue
         normalizados.append(atual)
         indice += 1
-    return normalizados
+
+    # Metades genéricas com o inteiro na mesma lista ("BTS" +
+    # "World Tour Arirang" + "BTS - World Tour Arirang"): as metades
+    # somem e fica só o item inteiro.
+    titulos = [item["titulo"] for item in normalizados]
+    consolidados = _consolidar_titulos(
+        titulos, _inteiros_conhecidos(titulos)
+    )
+    if consolidados == titulos:
+        return normalizados
+    restantes = list(normalizados)
+    resultado = []
+    for titulo in consolidados:
+        posicao = next(
+            (i for i, item in enumerate(restantes)
+             if _chave(item["titulo"]) == _chave(titulo)),
+            None,
+        )
+        if posicao is None:
+            resultado.append({"titulo": titulo, "descricao": ""})
+        else:
+            resultado.append(restantes.pop(posicao))
+    return resultado
 
 
 def titulos_extensoes(sitelinks) -> list:

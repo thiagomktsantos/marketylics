@@ -84,6 +84,60 @@ class TestExtensoesGads(unittest.TestCase):
             ["Dia 5", "Dia 11"],
         )
 
+    def test_fragmentos_genericos_juntam_com_inteiro_na_amostra(self):
+        # Caso real do Dashboard: um anúncio salvou as metades separadas
+        # ("BTS" + "World Tour Arirang") e outro salvou a extensão
+        # inteira. As metades viram o item inteiro, sem contar dobrado.
+        listas = [
+            ["BTS", "World Tour Arirang", "5 Seconds of Summer"],
+            ["BTS - World Tour Arirang", "5 Seconds of Summer"],
+        ]
+        self.assertEqual(
+            extensoes_gads.consolidar_fragmentos(listas),
+            [
+                ["BTS - World Tour Arirang", "5 Seconds of Summer"],
+                ["BTS - World Tour Arirang", "5 Seconds of Summer"],
+            ],
+        )
+
+    def test_metades_com_inteiro_na_mesma_lista_somem(self):
+        sitelinks = [
+            {"titulo": "BTS", "descricao": ""},
+            {"titulo": "World Tour Arirang", "descricao": ""},
+            {"titulo": "BTS - World Tour Arirang", "descricao": ""},
+            {"titulo": "5 Seconds of Summer", "descricao": ""},
+        ]
+        self.assertEqual(
+            extensoes_gads.titulos_extensoes(sitelinks),
+            ["BTS - World Tour Arirang", "5 Seconds of Summer"],
+        )
+
+    def test_sem_inteiro_conhecido_nao_junta(self):
+        # Sem a extensão inteira na amostra, "BTS" e "World Tour
+        # Arirang" podem ser extensões legítimas distintas: não junta.
+        listas = [["BTS", "World Tour Arirang"], ["Vendedor Verificado"]]
+        self.assertEqual(
+            extensoes_gads.consolidar_fragmentos(listas), listas
+        )
+
+    def test_metade_sozinha_nao_some(self):
+        # Só uma metade no anúncio, mesmo com o inteiro em outro:
+        # pode ser extensão legítima ("BTS"), fica como está.
+        listas = [["BTS"], ["BTS - World Tour Arirang"]]
+        self.assertEqual(
+            extensoes_gads.consolidar_fragmentos(listas), listas
+        )
+
+    def test_inteiro_com_travessao_longo_reconhece_metades(self):
+        listas = [
+            ["Iron Maiden", "Tour 2026"],
+            ["Iron Maiden – Tour 2026"],
+        ]
+        self.assertEqual(
+            extensoes_gads.consolidar_fragmentos(listas),
+            [["Iron Maiden – Tour 2026"], ["Iron Maiden – Tour 2026"]],
+        )
+
     def test_vazio_e_formatos_alternativos(self):
         self.assertEqual(extensoes_gads.titulos_extensoes(None), [])
         self.assertEqual(extensoes_gads.titulos_extensoes([]), [])

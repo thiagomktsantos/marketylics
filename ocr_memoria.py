@@ -208,6 +208,26 @@ def decidir_guarda_pai(rss_pai_mb, limite_total_mb=None):
     return "ok"
 
 
+def pode_otimizar_guarda_pai(decisao, decorrido_seg):
+    """Throttle da guarda do pai entre reruns.
+
+    "otimizar" respeita o intervalo de 30s para não limpar cache em todo
+    rerun. "critico" NÃO espera: na queda de 30/12/2026 20:54 (-03) o
+    pai saiu de 1.392,9 MB para 2.871,0 MB em ~32s de reruns (~200 MB
+    por rerun copiando os JSONs de anúncios); com throttle no crítico,
+    a próxima otimização só viria depois da morte do processo.
+    """
+    if decisao == "critico":
+        return True
+    if decisao != "otimizar":
+        return False
+    try:
+        decorrido = float(decorrido_seg)
+    except (TypeError, ValueError):
+        return True
+    return decorrido >= GUARDA_PAI_INTERVALO_OTIMIZAR_SEG
+
+
 def pode_iniciar_job_background(rss_pai_mb, limite_total_mb=None):
     """Job de fundo adiável (manifesto, limpeza) só inicia fora do crítico.
 

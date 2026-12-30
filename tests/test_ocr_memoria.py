@@ -173,3 +173,23 @@ class TestGuardaPai(unittest.TestCase):
         self.assertEqual(ocr_memoria.decidir_guarda_pai(0), "ok")
         self.assertEqual(ocr_memoria.decidir_guarda_pai(None), "ok")
         self.assertTrue(ocr_memoria.pode_iniciar_job_background(0))
+
+
+class TestGuardaPaiThrottle(unittest.TestCase):
+    def test_critico_nao_espera_throttle(self):
+        # Queda de 30/12/2026 20:54 (-03): pai de 1.392,9 MB a
+        # 2.871,0 MB em ~32s de reruns, sem nova atuacao da guarda
+        # apos a primeira (1.931,1 -> 938,4 MB). No critico, otimiza
+        # mesmo que a ultima otimizacao tenha sido agora.
+        self.assertTrue(ocr_memoria.pode_otimizar_guarda_pai("critico", 0))
+        self.assertTrue(ocr_memoria.pode_otimizar_guarda_pai("critico", 5))
+        self.assertTrue(ocr_memoria.pode_otimizar_guarda_pai("critico", None))
+
+    def test_otimizar_respeita_intervalo(self):
+        self.assertFalse(ocr_memoria.pode_otimizar_guarda_pai("otimizar", 0))
+        self.assertFalse(ocr_memoria.pode_otimizar_guarda_pai("otimizar", 29.9))
+        self.assertTrue(ocr_memoria.pode_otimizar_guarda_pai("otimizar", 30))
+        self.assertTrue(ocr_memoria.pode_otimizar_guarda_pai("otimizar", None))
+
+    def test_ok_nunca_otimiza(self):
+        self.assertFalse(ocr_memoria.pode_otimizar_guarda_pai("ok", 9999))

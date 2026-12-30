@@ -2460,6 +2460,11 @@ def _limpar_midias_r2_orfas_v289(user_id: str, manifesto: dict = None) -> dict:
 
 def _agendar_limpeza_midias_r2_orfas_v289(user_id: str, manifesto: dict) -> bool:
     """Agenda no máximo uma verificação por usuário a cada seis horas."""
+    # Job adiável: com o pai crítico, não soma alocação (queda de
+    # 30/12/2026 20:46). Sem marcar o throttle, tenta no próximo ciclo.
+    if _memoria_pai_critica():
+        print("[MEM-GUARDA] limpeza R2 adiada: pai critico", flush=True)
+        return False
     _agora = time.monotonic()
     with _gads_r2_cleanup_lock_v289:
         _ultima = float(_gads_r2_cleanup_ultimo_v289.get(str(user_id), 0) or 0)
@@ -6090,7 +6095,7 @@ def _secret_float_memoria(nome, padrao):
         return float(padrao)
 
 
-def _otimizar_memoria_app(contexto: str = "") -> float:
+def _otimizar_memoria_app(contexto: str = "", agressivo: bool = False) -> float:
     """Abre folga no app que já está rodando, sem quebrar a experiência.
 
     Limpa o cache de dados do Streamlit (PDFs/consultas recalculáveis),
@@ -6098,6 +6103,12 @@ def _otimizar_memoria_app(contexto: str = "") -> float:
     cache_resource (JSONs de anúncios, checkpoints do Google Ads,
     backups de desfazer e legendas), coleta lixo e devolve heap livre
     à libc. Não apaga a fila pesada nem os modelos carregados.
+
+    No modo agressivo (pai crítico, perto do teto), esvazia os caches
+    grandes por inteiro em vez de só despejar vencidos/excedentes: são
+    cópias temporárias, relidas do Supabase/R2 quando precisar. Na queda
+    de 30/12/2026 20:46 o pai morreu sozinho acima de 2.500 MB com os
+    caches dentro dos tetos — despejar só o excedente não liberava nada.
     """
     try:
         st.cache_data.clear()
@@ -6131,9 +6142,62 @@ def _otimizar_memoria_app(contexto: str = "") -> float:
             _cache_memoria.limitar_entradas(
                 _cc, globals().get("_YOUTUBE_CC_CACHE_MAX", 200),
             )
+        if agressivo:
+            with _ci_blob_cache_v291["lock"]:
+                _ci_blob_cache_v291["dados"].clear()
+            with _gads_r2_memoria_v250["lock"]:
+                _gads_r2_memoria_v250["usuarios"].clear()
+            if isinstance(_backups, dict):
+                _backups.clear()
+            if isinstance(_cc, dict):
+                _cc.clear()
     except Exception:
         pass
     return _liberar_memoria_ocr(contexto or "otimizar memoria do app")
+
+
+# Guarda do processo pai: o pai cresceu sozinho até a hospedagem matar o
+# processo (30/12/2026 20:46, pai em 2.538,7 MB com a fila do OCR
+# aguardando corretamente e nenhum worker rodando). A cada rerun, se o
+# RSS passar dos limiares, otimiza (agressivo no crítico), com throttle
+# para não limpar cache em todo rerun. Números só no log.
+_guarda_pai_estado = {"ultima_otimizacao": 0.0, "lock": threading.Lock()}
+
+
+def _limite_rss_total_mb():
+    return _secret_float_memoria(
+        "OCR_MAX_RSS_TOTAL_MB", _ocr_memoria.LIMITE_RSS_TOTAL_PADRAO_MB
+    )
+
+
+def _memoria_pai_critica() -> bool:
+    return _ocr_memoria.decidir_guarda_pai(
+        _rss_processo_mb(), _limite_rss_total_mb()
+    ) == "critico"
+
+
+def _guarda_memoria_pai():
+    _rss = _rss_processo_mb()
+    _decisao = _ocr_memoria.decidir_guarda_pai(_rss, _limite_rss_total_mb())
+    if _decisao == "ok":
+        return
+    _intervalo = (
+        _ocr_memoria.GUARDA_PAI_INTERVALO_CRITICO_SEG
+        if _decisao == "critico"
+        else _ocr_memoria.GUARDA_PAI_INTERVALO_OTIMIZAR_SEG
+    )
+    _agora = time.monotonic()
+    with _guarda_pai_estado["lock"]:
+        if (_agora - _guarda_pai_estado["ultima_otimizacao"]) < _intervalo:
+            return
+        _guarda_pai_estado["ultima_otimizacao"] = _agora
+    print(
+        f"[MEM-GUARDA] pai {_decisao} RSS={_rss:.1f} MB; otimizando",
+        flush=True,
+    )
+    _otimizar_memoria_app(
+        f"guarda do pai ({_decisao})", agressivo=_decisao == "critico"
+    )
 
 
 def _marcar_atividades_aguardando_memoria(atividade_ids, mensagem, status="na_fila"):
@@ -6223,14 +6287,20 @@ def _aguardar_memoria_livre(descricao: str, reserva_mb=None, atividade_ids=()):
                 flush=True,
             )
             return False, _motivo
-        # Sem folga: otimiza o app que já está rodando (na entrada e a
-        # cada minuto) e confere de novo, com status visível na atividade.
+        # Sem folga: otimiza o app que já está rodando e confere de novo,
+        # com status visível na atividade. No crítico otimiza a cada 10s
+        # e de forma agressiva: em 30/12/2026 20:46 o app morreu ~12s
+        # depois de entrar na espera, antes da otimização de 60s.
         if (
             _ultima_otimizacao is None
             or (time.monotonic() - _ultima_otimizacao)
-            >= _ocr_memoria.ESPERA_MEMORIA_OTIMIZAR_A_CADA_SEG
+            >= _ocr_memoria.intervalo_otimizacao_fila_seg(_rss, _limite)
         ):
-            _rss = _otimizar_memoria_app(f"fila aguardando memoria: {descricao}")
+            _rss = _otimizar_memoria_app(
+                f"fila aguardando memoria: {descricao}",
+                agressivo=_ocr_memoria.decidir_guarda_pai(_rss, _limite)
+                == "critico",
+            )
             _ultima_otimizacao = time.monotonic()
             _decorrido = time.monotonic() - _inicio
             if _ocr_memoria.decidir_espera_memoria(
@@ -21438,6 +21508,15 @@ def iniciar_reconciliacao_manifesto_gads_pos_login_v261(
     """Abre a reconciliação do manifesto sem duplicar um processo ativo."""
     if not user_id:
         return False
+    # Job adiável: com o pai crítico, não inicia (queda de 30/12/2026
+    # 20:46, manifesto rodando com o pai acima de 2.500 MB). Quem chama
+    # só marca como iniciado se retornar True, então o próximo rerun
+    # tenta de novo quando houver folga.
+    if _memoria_pai_critica() and not _job_is_active(
+        "manifesto_gads_v261", user_id, "pos_login"
+    ):
+        print("[MEM-GUARDA] manifesto adiado: pai critico", flush=True)
+        return False
     if _job_is_active("manifesto_gads_v261", user_id, "pos_login"):
         st.session_state["_manifesto_gads_ultima_solicitacao_epoch_v269"] = time.time()
         print(
@@ -22841,14 +22920,19 @@ def retentar_transcricoes_com_erro_automaticamente(user_id: str) -> bool:
     return disparou
 
 
+# Guarda de memória do pai a cada rerun, antes de montar menu/páginas e
+# de disparar job de fundo: o pai já morreu sozinho acima de 2.500 MB
+# mesmo com a fila pesada aguardando (30/12/2026 20:46).
+_guarda_memoria_pai()
+
 if (
     st.session_state.get("user")
     and not st.session_state.get("_manifesto_gads_pos_login_v261_iniciado")
 ):
-    st.session_state["_manifesto_gads_pos_login_v261_iniciado"] = True
-    iniciar_reconciliacao_manifesto_gads_pos_login_v261(
+    if iniciar_reconciliacao_manifesto_gads_pos_login_v261(
         st.session_state.user.id
-    )
+    ):
+        st.session_state["_manifesto_gads_pos_login_v261_iniciado"] = True
 
 # Plano/admin reais na sessão antes de montar menu e páginas. Cobre
 # login, sessão restaurada por cookie e cadastro com sessão imediata.

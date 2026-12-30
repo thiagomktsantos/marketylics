@@ -159,3 +159,72 @@ def mensagem_espera_memoria_esgotada(
         "começar agora. Nada foi perdido do que já estava salvo. "
         "Aguarde alguns minutos e clique em Refazer."
     )
+
+
+# Guarda do processo pai (queda de 30/12/2026 20:46 UTC): a fila do OCR
+# esperou corretamente (pai em 2.293,7 MB, worker nunca subiu), mas o pai
+# sozinho continuou crescendo com reruns e jobs de fundo — 2.538,7 MB dez
+# segundos depois — e a hospedagem matou o processo sem traceback. Antes,
+# na mesma sessão, o pai já tinha batido 2.816,3 MB sem nenhuma ação
+# pesada rodando. Ou seja: não basta a fila esperar; o pai precisa de
+# guarda própria, otimizando antes de encostar no teto e adiando trabalho
+# de fundo (manifesto/limpeza) enquanto estiver crítico.
+#
+# Limiares derivados do limite total: otimizar a partir de limite-1.050
+# (1.700 MB no padrão) e crítico a partir de limite-550 (2.200 MB),
+# deixando folga para o pico de um rerun (~170-250 MB observados).
+MARGEM_OTIMIZAR_PAI_MB = 1050
+MARGEM_CRITICO_PAI_MB = 550
+GUARDA_PAI_INTERVALO_OTIMIZAR_SEG = 30
+GUARDA_PAI_INTERVALO_CRITICO_SEG = 10
+
+
+def limiares_pai_mb(limite_total_mb=None):
+    """(otimizar_a_partir_de, critico_a_partir_de) em MB de RSS do pai."""
+    limite = _numero_positivo(limite_total_mb, LIMITE_RSS_TOTAL_PADRAO_MB)
+    return (
+        max(0.0, limite - MARGEM_OTIMIZAR_PAI_MB),
+        max(0.0, limite - MARGEM_CRITICO_PAI_MB),
+    )
+
+
+def decidir_guarda_pai(rss_pai_mb, limite_total_mb=None):
+    """Decisão da guarda do pai: "ok", "otimizar" ou "critico".
+
+    RSS desconhecido não dispara nada (leitura falhou; as travas da fila
+    e do monitor continuam valendo).
+    """
+    try:
+        rss = float(rss_pai_mb or 0)
+    except (TypeError, ValueError):
+        rss = 0.0
+    if rss <= 0:
+        return "ok"
+    limiar_otimizar, limiar_critico = limiares_pai_mb(limite_total_mb)
+    if rss >= limiar_critico:
+        return "critico"
+    if rss >= limiar_otimizar:
+        return "otimizar"
+    return "ok"
+
+
+def pode_iniciar_job_background(rss_pai_mb, limite_total_mb=None):
+    """Job de fundo adiável (manifesto, limpeza) só inicia fora do crítico.
+
+    Na queda das 20:46 o manifesto pós-login e a limpeza do R2 rodaram
+    com o pai acima de 2.500 MB, somando alocação enquanto a fila do OCR
+    aguardava. Adiar não perde nada: o job é reagendado no próximo rerun
+    ou ciclo, quando houver folga.
+    """
+    return decidir_guarda_pai(rss_pai_mb, limite_total_mb) != "critico"
+
+
+def intervalo_otimizacao_fila_seg(rss_pai_mb, limite_total_mb=None):
+    """De quanto em quanto tempo a fila otimiza enquanto espera.
+
+    No crítico, otimiza a cada 10s (antes era fixo em 60s — o app morreu
+    ~12s depois de entrar na espera, antes da segunda otimização).
+    """
+    if decidir_guarda_pai(rss_pai_mb, limite_total_mb) == "critico":
+        return GUARDA_PAI_INTERVALO_CRITICO_SEG
+    return ESPERA_MEMORIA_OTIMIZAR_A_CADA_SEG

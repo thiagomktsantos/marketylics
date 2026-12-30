@@ -206,6 +206,39 @@ class TestExtensoesGads(unittest.TestCase):
             "",
         )
 
+    def test_ed_no_meio_do_botao_cortado_caixa_fundida(self):
+        # Geometria medida na imagem real (380px): "Ingressos" em
+        # 253-316, "Ed" inteiro em 324-338, "Shee" em 346-378
+        # (botão cortado na borda). O vão entre as caixas vizinhas é
+        # 316-346 e a releitura com margem dos dois lados volta
+        # fundida com os vizinhos — antes a caixa inteira era
+        # rejeitada (longa demais / centro fora do vão) e o sitelink
+        # saía "Ingressos Shee", sem o "Ed".
+        for caixas in (
+            [(306, 356, "os Ed Sh")],
+            [(324, 378, "Ed Shee")],
+            [(253, 338, "Ingressos Ed")],
+            [(253, 378, "Ingressos Ed Shee")],
+            # Pedaços dos vizinhos encostando no vão não podem
+            # contaminar a caixa limpa do "Ed".
+            [(303, 318, "s"), (324, 338, "Ed"), (344, 352, "S")],
+        ):
+            self.assertEqual(
+                extensoes_gads.selecionar_texto_intervalo(
+                    caixas, 316, 346
+                ),
+                "Ed",
+                caixas,
+            )
+        # Sem palavra curta dentro do vão, nada é inventado: caixa
+        # fundida só com os vizinhos não recupera texto nenhum.
+        self.assertEqual(
+            extensoes_gads.selecionar_texto_intervalo(
+                [(253, 378, "Ingressos Shee")], 316, 346
+            ),
+            "",
+        )
+
     def test_fragmentos_buyticket_completam_com_evidencia_da_amostra(self):
         listas = [
             ["Sheeran em São Paulo", "Ingressos", "Shee"],

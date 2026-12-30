@@ -34,12 +34,13 @@ import tabelas_admin as _tabelas_admin
 import diagnostico_ui as _diagnostico_ui
 import extensoes_gads as _extensoes_gads
 import ocr_memoria as _ocr_memoria
+import cache_memoria as _cache_memoria
 
 # ---- Relatório em PDF: a mesma análise da plataforma, formatada ----
 # O PDF reproduz integralmente o texto exibido/exportado em cada tela
 # (mesma fonte do antigo download .txt), só com apresentação de documento
 # espelhando os cards de seção e o bloco de empresas da plataforma.
-@st.cache_data(show_spinner=False)
+@st.cache_data(ttl=3600, max_entries=20, show_spinner=False)
 def _pdf_relatorio_base64(titulo, subtitulo, texto, empresas_json=""):
     """PDF da análise em base64; string vazia se não der para gerar."""
     try:
@@ -1652,6 +1653,9 @@ def _get_ci_blob_cache_v291() -> dict:
 
 _ci_blob_cache_v291 = _get_ci_blob_cache_v291()
 _CI_BLOB_TTL_SEG_V291 = 300
+# Teto de JSONs grandes em memória (usuário x coluna); o excedente mais
+# antigo sai e é relido do Supabase quando precisar.
+_CI_BLOB_MAX_ENTRADAS = 24
 
 
 def _cache_blob_ci_v291(user_id: str, coluna: str, valor) -> None:
@@ -1659,10 +1663,12 @@ def _cache_blob_ci_v291(user_id: str, coluna: str, valor) -> None:
     if not all(chave):
         return
     with _ci_blob_cache_v291["lock"]:
-        _ci_blob_cache_v291["dados"][chave] = {
-            "quando": time.monotonic(),
-            "valor": copy.deepcopy(valor),
-        }
+        _cache_memoria.registrar_limitado(
+            _ci_blob_cache_v291["dados"], chave,
+            {"quando": time.monotonic(), "valor": copy.deepcopy(valor)},
+            _CI_BLOB_MAX_ENTRADAS,
+            agora=time.monotonic(), ttl_seg=_CI_BLOB_TTL_SEG_V291,
+        )
 
 
 def _ler_blob_ci_dados_v291(user_id: str, coluna: str, *, forcar: bool = False,
@@ -1675,7 +1681,10 @@ def _ler_blob_ci_dados_v291(user_id: str, coluna: str, *, forcar: bool = False,
         with _ci_blob_cache_v291["lock"]:
             item = _ci_blob_cache_v291["dados"].get(chave)
             if item and time.monotonic() - item["quando"] < _CI_BLOB_TTL_SEG_V291:
+                _cache_memoria.tocar(_ci_blob_cache_v291["dados"], chave)
                 return copy.deepcopy(item["valor"])
+            if item:
+                _ci_blob_cache_v291["dados"].pop(chave, None)
     res = _supabase_resiliente(
         lambda: supabase.table("ci_dados").select(coluna)
                 .eq("user_id", user_id).limit(1).execute(),
@@ -1879,6 +1888,7 @@ def _get_gads_r2_memoria_v250() -> dict:
 
 _gads_r2_memoria_v250 = _get_gads_r2_memoria_v250()
 _GADS_R2_TTL_V250 = 180.0
+_GADS_R2_MAX_USUARIOS = 12
 _gads_r2_primeiro_carregamento_v255 = threading.Lock()
 
 
@@ -2011,10 +2021,13 @@ def _carregar_checkpoints_gads_r2(user_id: str) -> dict:
             flush=True,
         )
         with _gads_r2_memoria_v250["lock"]:
-            _gads_r2_memoria_v250["usuarios"][_uid] = {
-                "quando": time.monotonic(),
-                "cache": copy.deepcopy(pendentes),
-            }
+            _cache_memoria.registrar_limitado(
+                _gads_r2_memoria_v250["usuarios"], _uid,
+                {"quando": time.monotonic(),
+                 "cache": copy.deepcopy(pendentes)},
+                _GADS_R2_MAX_USUARIOS,
+                agora=time.monotonic(), ttl_seg=_GADS_R2_TTL_V250,
+            )
         return copy.deepcopy(pendentes)
     except Exception as exc:
         print(f"[GADS-OUTBOX-V194] falha ao listar: {exc!r}", flush=True)
@@ -3767,6 +3780,14 @@ def _e_url_youtube(url: str) -> bool:
 
 
 _YOUTUBE_CC_CACHE_V150 = {}
+_YOUTUBE_CC_CACHE_MAX = 200
+
+
+def _youtube_cc_cache_set(video_id, result):
+    _cache_memoria.registrar_limitado(
+        _YOUTUBE_CC_CACHE_V150, video_id, dict(result),
+        _YOUTUBE_CC_CACHE_MAX,
+    )
 _YOUTUBE_CC_LOCK_V150 = threading.Lock() if "threading" in globals() else None
 
 def _youtube_video_id_v150(url: str) -> str:
@@ -4020,9 +4041,9 @@ def obter_cc_youtube_v150(url_video: str) -> dict:
         result.update(_diag_ytdlp_v155)
         if _YOUTUBE_CC_LOCK_V150:
             with _YOUTUBE_CC_LOCK_V150:
-                _YOUTUBE_CC_CACHE_V150[video_id] = dict(result)
+                _youtube_cc_cache_set(video_id, result)
         else:
-            _YOUTUBE_CC_CACHE_V150[video_id] = dict(result)
+            _youtube_cc_cache_set(video_id, result)
         print(f"[YOUTUBE-CC][RESULTADO] video_id={video_id} status=com_cc metodo=yt-dlp idioma={result.get('language') or '-'} origem={result.get('source') or '-'} motivo={result.get('cc_reason') or '-'}", flush=True)
         return result
 
@@ -4255,9 +4276,9 @@ def obter_cc_youtube_v150(url_video: str) -> dict:
     if str(result.get("text") or "").strip():
         if _YOUTUBE_CC_LOCK_V150:
             with _YOUTUBE_CC_LOCK_V150:
-                _YOUTUBE_CC_CACHE_V150[video_id] = dict(result)
+                _youtube_cc_cache_set(video_id, result)
         else:
-            _YOUTUBE_CC_CACHE_V150[video_id] = dict(result)
+            _youtube_cc_cache_set(video_id, result)
     else:
         if _YOUTUBE_CC_LOCK_V150:
             with _YOUTUBE_CC_LOCK_V150:
@@ -6072,11 +6093,43 @@ def _otimizar_memoria_app(contexto: str = "") -> float:
     """Abre folga no app que já está rodando, sem quebrar a experiência.
 
     Limpa o cache de dados do Streamlit (PDFs/consultas recalculáveis),
-    coleta lixo e devolve heap livre à libc. Não limpa cache_resource:
-    é lá que vivem a fila pesada, os runtimes persistentes e os modelos.
+    despeja entradas vencidas/excedentes dos caches grandes em
+    cache_resource (JSONs de anúncios, checkpoints do Google Ads,
+    backups de desfazer e legendas), coleta lixo e devolve heap livre
+    à libc. Não apaga a fila pesada nem os modelos carregados.
     """
     try:
         st.cache_data.clear()
+    except Exception:
+        pass
+    try:
+        _agora = time.monotonic()
+        with _ci_blob_cache_v291["lock"]:
+            _cache_memoria.despejar_vencidos(
+                _ci_blob_cache_v291["dados"], _agora,
+                _CI_BLOB_TTL_SEG_V291,
+            )
+            _cache_memoria.limitar_entradas(
+                _ci_blob_cache_v291["dados"], _CI_BLOB_MAX_ENTRADAS,
+            )
+        with _gads_r2_memoria_v250["lock"]:
+            _cache_memoria.despejar_vencidos(
+                _gads_r2_memoria_v250["usuarios"], _agora,
+                _GADS_R2_TTL_V250,
+            )
+            _cache_memoria.limitar_entradas(
+                _gads_r2_memoria_v250["usuarios"], _GADS_R2_MAX_USUARIOS,
+            )
+        _backups = globals().get("_backups_desfazer_atividade")
+        if isinstance(_backups, dict):
+            _cache_memoria.limitar_entradas(
+                _backups, globals().get("_BACKUPS_DESFAZER_MAX", 20),
+            )
+        _cc = globals().get("_YOUTUBE_CC_CACHE_V150")
+        if isinstance(_cc, dict):
+            _cache_memoria.limitar_entradas(
+                _cc, globals().get("_YOUTUBE_CC_CACHE_MAX", 200),
+            )
     except Exception:
         pass
     return _liberar_memoria_ocr(contexto or "otimizar memoria do app")
@@ -13912,6 +13965,16 @@ def _get_backups_desfazer_atividade() -> dict:
     return {}
 
 _backups_desfazer_atividade = _get_backups_desfazer_atividade()
+_BACKUPS_DESFAZER_MAX = 20
+
+
+def _registrar_backup_desfazer(atividade_id, backup):
+    """Guarda o backup em memória com teto; a cópia definitiva fica nos
+    detalhes da atividade no banco, então despejar o antigo é seguro."""
+    _cache_memoria.registrar_limitado(
+        _backups_desfazer_atividade, str(atividade_id), backup,
+        _BACKUPS_DESFAZER_MAX,
+    )
 
 def criar_atividade(user_id: str, tipo: str, titulo: str, detalhes: dict = None, status: str = "na_fila") -> str:
     """Cria um registro de atividade e devolve o id (pra depois atualizar).
@@ -13985,6 +14048,8 @@ def atualizar_atividade(atividade_id: str, status: str, detalhes: dict = None, *
             tentativas=5 if _eh_terminal else 2,
             backoff=(1, 2, 4, 8, 15),
         )
+        if _eh_terminal:
+            _backups_desfazer_atividade.pop(str(atividade_id), None)
         return True
     except Exception as exc:
         print(f"[SUPABASE] falha final ao atualizar atividade {atividade_id!r}: {exc!r}", flush=True)
@@ -21931,7 +21996,7 @@ def _criar_backup_antes_de_refazer_migracao(
         )
     except Exception:
         return {}
-    _backups_desfazer_atividade[str(atividade_id)] = backup
+    _registrar_backup_desfazer(atividade_id, backup)
     return backup
 
 def desfazer_reprocessamento_anuncios(user_id: str, atividade: dict) -> tuple:
@@ -21969,7 +22034,7 @@ def desfazer_reprocessamento_anuncios(user_id: str, atividade: dict) -> tuple:
             f"Alterações desfeitas: {total_restaurado} anúncio(s) restaurado(s) "
             f"para o estado anterior ao reprocessamento."
         )
-        _backups_desfazer_atividade[str(atividade_id)] = backup
+        _registrar_backup_desfazer(atividade_id, backup)
         atualizar_atividade(atividade_id, "concluido", detalhes)
         return True, detalhes["aviso"]
     except Exception as exc:
@@ -22188,7 +22253,7 @@ def preparar_refazer_gads_incompletos(user_id: str, atividade: dict) -> tuple:
             operacao="backup_refazer_gads_incompletos", tentativas=5,
             backoff=(1, 2, 4, 8, 15),
         )
-        _backups_desfazer_atividade[str(atividade_id)] = backup
+        _registrar_backup_desfazer(atividade_id, backup)
         return True, list(backup_por_empresa.keys()), "Backup criado."
     except Exception as exc:
         return False, [], f"Não foi possível criar o backup: {exc}"
@@ -24885,7 +24950,7 @@ def _coletar_rapidapi_sem_cache(handle: str, user_id: str = None) -> dict:
         return {"erro": str(e)}
 
 
-@st.cache_data(ttl=300, show_spinner=False)
+@st.cache_data(ttl=300, max_entries=8, show_spinner=False)
 def _eventos_uso_admin_cache(inicio, fim, fornecedor, usuario):
     """Eventos para o acompanhamento mensal (cache curto de 5 min).
 
@@ -24913,7 +24978,7 @@ def _eventos_uso_admin_cache(inicio, fim, fornecedor, usuario):
     return consulta.execute().data or []
 
 
-@st.cache_data(ttl=300, show_spinner=False)
+@st.cache_data(ttl=300, max_entries=8, show_spinner=False)
 def _cotas_mensais_admin_cache(inicio_mes):
     """Contadores mensais de cota dos últimos meses (cache de 5 min)."""
     return (

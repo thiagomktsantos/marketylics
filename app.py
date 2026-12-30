@@ -33,6 +33,7 @@ import admin_contas as _admin_contas
 import tabelas_admin as _tabelas_admin
 import diagnostico_ui as _diagnostico_ui
 import extensoes_gads as _extensoes_gads
+import ocr_memoria as _ocr_memoria
 
 # ---- Relatório em PDF: a mesma análise da plataforma, formatada ----
 # O PDF reproduz integralmente o texto exibido/exportado em cada tela
@@ -12539,6 +12540,8 @@ def _executar_lote_ocr_isolado(empresa: str, itens: list, on_resultado=None) -> 
     _env["OPENBLAS_NUM_THREADS"] = "1"
     _env["NUMEXPR_NUM_THREADS"] = "1"
     _env["PYTHONUNBUFFERED"] = "1"
+    _env["MALLOC_ARENA_MAX"] = "2"
+    _env["MALLOC_TRIM_THRESHOLD_"] = "131072"
 
     _cmd = [
         sys.executable,
@@ -12561,6 +12564,45 @@ def _executar_lote_ocr_isolado(empresa: str, itens: list, on_resultado=None) -> 
         f"[OCR] comando={_cmd!r}",
         flush=True,
     )
+
+    # Trava de memória (queda de 30/12/2026): pai em ~2.346 MB + worker
+    # EasyOCR (~625 MB) passou de ~3.009 MB e o processo foi morto por
+    # falta de memória, sem traceback. Sem folga, não sobe o worker: o
+    # erro vira aviso na atividade e o app continua de pé.
+    try:
+        _limite_rss_total_mb = float(
+            st.secrets.get(
+                "OCR_MAX_RSS_TOTAL_MB", _ocr_memoria.LIMITE_RSS_TOTAL_PADRAO_MB
+            )
+        )
+    except Exception:
+        _limite_rss_total_mb = float(_ocr_memoria.LIMITE_RSS_TOTAL_PADRAO_MB)
+    try:
+        _reserva_worker_mb = float(
+            st.secrets.get(
+                "OCR_RESERVA_WORKER_MB", _ocr_memoria.RESERVA_WORKER_PADRAO_MB
+            )
+        )
+    except Exception:
+        _reserva_worker_mb = float(_ocr_memoria.RESERVA_WORKER_PADRAO_MB)
+    _rss_pai_antes = _liberar_memoria_ocr("antes worker OCR externo")
+    _pode_iniciar, _motivo_memoria = _ocr_memoria.pode_iniciar_worker(
+        _rss_pai_antes, _limite_rss_total_mb, _reserva_worker_mb
+    )
+    if not _pode_iniciar:
+        print(
+            f"[OCR] BLOQUEADO POR MEMORIA empresa={empresa!r} "
+            f"RSS_pai={_rss_pai_antes:.1f} MB limite_total="
+            f"{_limite_rss_total_mb:.0f} MB reserva_worker="
+            f"{_reserva_worker_mb:.0f} MB",
+            flush=True,
+        )
+        try:
+            import shutil as _shutil_ocr_bloqueio
+            _shutil_ocr_bloqueio.rmtree(_tmp_dir, ignore_errors=True)
+        except Exception:
+            pass
+        return {"ok": False, "erro": _motivo_memoria, "resultados": []}
 
     _proc = None
     _stdout_linhas = []
@@ -12709,6 +12751,32 @@ def _executar_lote_ocr_isolado(empresa: str, itens: list, on_resultado=None) -> 
                     flush=True,
                 )
                 _ultimo_monitor = _agora
+
+                if _ocr_memoria.total_acima_do_limite(
+                    _rss_pai, _rss_filho, _rss_netos, _limite_rss_total_mb
+                ):
+                    print(
+                        f"[OCR] ENCERRANDO WORKER POR MEMORIA pid={_proc.pid} "
+                        f"RSS_total_aprox={_total:.1f} MB limite="
+                        f"{_limite_rss_total_mb:.0f} MB",
+                        flush=True,
+                    )
+                    try:
+                        _proc.kill()
+                    except Exception:
+                        pass
+                    try:
+                        _proc.wait(timeout=10)
+                    except Exception:
+                        pass
+                    _entregar_resultados_incrementais_pendentes()
+                    return {
+                        "ok": False,
+                        "erro": _ocr_memoria.mensagem_interrompido_por_memoria(
+                            _total, _limite_rss_total_mb
+                        ),
+                        "resultados": [],
+                    }
 
             if _rc is not None:
                 break

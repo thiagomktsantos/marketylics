@@ -19291,7 +19291,30 @@ if not st.session_state.logado:
         </div>
         """, unsafe_allow_html=True)
 
-        aba = st.tabs(["Já tenho conta", "Criar conta"])
+        # Recuperação de senha / reenvio de confirmação: tela própria só
+        # com o campo de e-mail. O modo é decidido ANTES das abas e, nesses
+        # modos, as abas Já tenho conta/Criar conta nem são renderizadas
+        # (ocultar via CSS dependia da estrutura interna do Streamlit e
+        # as abas voltaram a aparecer). O link antigo ?auth_action=...
+        # continua funcionando e abre direto esse modo.
+        _acao_auth_login = st.query_params.get("auth_action")
+        if _acao_auth_login in ("recuperar", "confirmar"):
+            st.session_state["_login_modo"] = _acao_auth_login
+        if _acao_auth_login:
+            try:
+                del st.query_params["auth_action"]
+            except Exception:
+                pass
+        _login_modo = st.session_state.get("_login_modo", "login")
+        _modo_sem_abas = _login_modo in ("recuperar", "confirmar") and not st.session_state.get(
+            "_login_autenticando", False
+        )
+        if _modo_sem_abas:
+            from contextlib import nullcontext as _nullcontext_login
+
+            aba = [_nullcontext_login(), _nullcontext_login()]
+        else:
+            aba = st.tabs(["Já tenho conta", "Criar conta"])
 
         with aba[0]:
             if "_login_autenticando" not in st.session_state:
@@ -19577,27 +19600,13 @@ if not st.session_state.logado:
             </style>
             """, unsafe_allow_html=True)
 
-            # Recuperação de senha / reenvio de confirmação: tela própria só
-            # com o campo de e-mail, sem o formulário de login. O link antigo
-            # ?auth_action=... continua funcionando e abre direto esse modo.
-            _acao_auth_login = st.query_params.get("auth_action")
-            if _acao_auth_login in ("recuperar", "confirmar"):
-                st.session_state["_login_modo"] = _acao_auth_login
-            if _acao_auth_login:
-                try:
-                    del st.query_params["auth_action"]
-                except Exception:
-                    pass
-            _login_modo = st.session_state.get("_login_modo", "login")
-
+            # _login_modo já foi decidido antes das abas (ver acima).
             if _login_modo in ("recuperar", "confirmar") and not st.session_state["_login_autenticando"]:
                 _recuperando = _login_modo == "recuperar"
-                # Oculta as abas Já tenho conta/Criar conta: o título vira
-                # uma aba nova ativa, no mesmo estilo da aba ativa do login.
+                # Sem as abas Já tenho conta/Criar conta (não renderizadas
+                # neste modo): o título vira uma aba nova ativa, no mesmo
+                # estilo da aba ativa do login.
                 st.markdown(
-                    "<style>"
-                    'div[data-testid="stTabs"] > div:first-child { display: none !important; }'
-                    "</style>"
                     '<div style="display:flex;border-bottom:2px solid #e5e7eb;margin-bottom:14px">'
                     '<div style="flex:1;text-align:center;padding:12px 0;'
                     "background-color:#3a9fd6;color:#ffffff;font-size:14px;"
@@ -19668,7 +19677,7 @@ if not st.session_state.logado:
                             )
                         else:
                             st.error(_erro_modo)
-                if st.button("Voltar ao login", key="login_voltar_login"):
+                if st.button("← Voltar ao login", key="login_voltar_login"):
                     st.session_state["_login_modo"] = "login"
                     st.rerun()
                 # Centraliza o "Voltar ao login" com o mesmo ajuste direto
@@ -19685,7 +19694,7 @@ if not st.session_state.logado:
                         ));
                         var botao = botoes.find(function (item) {
                             return (item.innerText || item.textContent || '').trim()
-                                === 'Voltar ao login';
+                                === '← Voltar ao login';
                         });
                         if (!botao) return;
 
@@ -19991,41 +20000,44 @@ if not st.session_state.logado:
                     st.rerun()
 
         with aba[1]:
-            with st.form("form_cadastro"):
-                nome_cad   = st.text_input("Nome", placeholder="Como você quer ser chamado(a)?", key="cad_nome")
-                email_cad  = st.text_input("E-mail", placeholder="seu@email.com", key="cad_email")
-                senha_cad  = st.text_input("Senha", type="password", placeholder="Mínimo 6 caracteres", key="cad_senha")
-                senha_cad2 = st.text_input("Confirmar senha", type="password", placeholder="Repita a senha", key="cad_senha2")
-                aceite_termos_cad = st.checkbox(
-                    "Li e aceito os [Termos de Uso](https://marketylics.com.br/#termos-de-uso) "
-                    "e a [Política de Privacidade](https://marketylics.com.br/#politica-de-privacidade)",
-                    key="cad_aceite_termos",
-                )
-                submit_cad = st.form_submit_button(
-                    "Criar conta",
-                    width="stretch",
-                    key="_cadastro_submit_button_",
-                )
-
-            if submit_cad:
-                if not aceite_termos_cad:
-                    st.warning(
-                        "Para criar a conta, confirme que leu e aceita os "
-                        "Termos de Uso e a Política de Privacidade."
+            if _modo_sem_abas:
+                pass
+            else:
+                with st.form("form_cadastro"):
+                    nome_cad   = st.text_input("Nome", placeholder="Como você quer ser chamado(a)?", key="cad_nome")
+                    email_cad  = st.text_input("E-mail", placeholder="seu@email.com", key="cad_email")
+                    senha_cad  = st.text_input("Senha", type="password", placeholder="Mínimo 6 caracteres", key="cad_senha")
+                    senha_cad2 = st.text_input("Confirmar senha", type="password", placeholder="Repita a senha", key="cad_senha2")
+                    aceite_termos_cad = st.checkbox(
+                        "Li e aceito os [Termos de Uso](https://marketylics.com.br/#termos-de-uso) "
+                        "e a [Política de Privacidade](https://marketylics.com.br/#politica-de-privacidade)",
+                        key="cad_aceite_termos",
                     )
-                elif not nome_cad or not email_cad or not senha_cad:
-                    st.warning("Preencha todos os campos.")
-                elif senha_cad != senha_cad2:
-                    st.error("As senhas não coincidem.")
-                elif len(senha_cad) < 6:
-                    st.error("A senha deve ter pelo menos 6 caracteres.")
-                else:
-                    with st.spinner("Criando conta..."):
-                        user, err = cadastro_supabase(email_cad, senha_cad, nome_cad)
-                    if user:
-                        st.success("Conta criada! Verifique seu e-mail para confirmar, depois faça login.")
+                    submit_cad = st.form_submit_button(
+                        "Criar conta",
+                        width="stretch",
+                        key="_cadastro_submit_button_",
+                    )
+
+                if submit_cad:
+                    if not aceite_termos_cad:
+                        st.warning(
+                            "Para criar a conta, confirme que leu e aceita os "
+                            "Termos de Uso e a Política de Privacidade."
+                        )
+                    elif not nome_cad or not email_cad or not senha_cad:
+                        st.warning("Preencha todos os campos.")
+                    elif senha_cad != senha_cad2:
+                        st.error("As senhas não coincidem.")
+                    elif len(senha_cad) < 6:
+                        st.error("A senha deve ter pelo menos 6 caracteres.")
                     else:
-                        st.error(f"Erro: {err}")
+                        with st.spinner("Criando conta..."):
+                            user, err = cadastro_supabase(email_cad, senha_cad, nome_cad)
+                        if user:
+                            st.success("Conta criada! Verifique seu e-mail para confirmar, depois faça login.")
+                        else:
+                            st.error(f"Erro: {err}")
 
         st.markdown("""
         <div class="login-footer" style="text-align:center;font-size:11px;color:#696969;margin-top:10px;margin-bottom:0;padding:8px 0 7px;border-top:1px solid #d7dce2">

@@ -19397,6 +19397,16 @@ if not st.session_state.logado:
             div.st-key-login_esqueci_senha button:hover div {
                 text-decoration: underline !important;
             }
+            /* Termos/Privacidade (rodape do login e checkbox de aceite
+               no cadastro): mesmo sublinhado no hover dos links do
+               login. O !important vence o text-decoration:none inline
+               dos links do rodape. */
+            .login-footer a:hover,
+            .login-footer a:focus-visible,
+            div.st-key-cad_aceite_termos a:hover,
+            div.st-key-cad_aceite_termos a:focus-visible {
+                text-decoration: underline !important;
+            }
             div.st-key-login_esqueci_senha,
             div.st-key-login_esqueci_senha div[data-testid="stButton"] {
                 display: flex !important;

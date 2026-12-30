@@ -29375,6 +29375,7 @@ function setHeightGeral(isOpen) {{
         _extensoes_contagem = _Counter()
         _ads_com_extensao = 0
         _total_extensoes = 0
+        _titulos_extensao_por_anuncio = []
 
         def _estruturado(_ad):
             _e = _ad.get("ocr_estruturado") or _ad.get("estruturado") or {}
@@ -29538,11 +29539,20 @@ function setHeightGeral(isOpen) {{
             _extensoes = _e.get("sitelinks") or _ad.get("sitelinks") or []
             # Cada sitelink é um item inteiro: fragmentos salvos quebrados
             # no travessão ("Dia 5" + "Avenged Sevenfold") voltam a ser um
-            # só, e o total conta extensões, não metades.
-            _titulos_extensao = _extensoes_gads.titulos_extensoes(_extensoes)
+            # só, e o total conta extensões, não metades. A contagem fica
+            # para depois do laço: fragmento genérico ("BTS" + "World
+            # Tour Arirang") só junta quando a extensão inteira aparece
+            # em algum anúncio da amostra.
+            _titulos_extensao_por_anuncio.append(
+                _extensoes_gads.titulos_extensoes(_extensoes)
+            )
+
+        for _titulos_extensao in _extensoes_gads.consolidar_fragmentos(
+            _titulos_extensao_por_anuncio
+        ):
             if _titulos_extensao:
                 _ads_com_extensao += 1
-                _total_extensoes += len(_titulos_extensao)
+                _total_extensoes += len(set(_titulos_extensao))
                 for _titulo_extensao in set(_titulos_extensao):
                     _extensoes_contagem[_titulo_extensao] += 1
 

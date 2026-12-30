@@ -321,6 +321,54 @@ class TestExtensoesGads(unittest.TestCase):
             "BuyTicket Brasil\nwww.buyticketbrasil/",
         )
 
+    def test_contador_sitelinks_ocultos_removido(self):
+        # Caso real Funbuynet: "+3" é contador da interface do Google
+        # (mais sitelinks ocultos), não texto do anúncio. Idem "+1".
+        sitelinks = [
+            {"titulo": "Quero Vender Meu Ingresso +3", "descricao": ""},
+            {"titulo": "Comprar Ingresso +1", "descricao": ""},
+        ]
+        self.assertEqual(
+            extensoes_gads.titulos_extensoes(sitelinks),
+            ["Quero Vender Meu Ingresso", "Comprar Ingresso"],
+        )
+        # Já salvo, em texto e na consolidação da amostra.
+        self.assertEqual(
+            extensoes_gads.titulos_extensoes(
+                ["Quero Vender Meu Ingresso +3"]
+            ),
+            ["Quero Vender Meu Ingresso"],
+        )
+        self.assertEqual(
+            extensoes_gads.consolidar_fragmentos(
+                [["Quero Vender Meu Ingresso +3"], ["Comprar +1"]]
+            ),
+            [["Quero Vender Meu Ingresso"], ["Comprar"]],
+        )
+
+    def test_sem_contador_e_mais_no_meio_ficam(self):
+        sitelinks = [
+            {"titulo": "Quero Vender Meu Ingresso", "descricao": ""},
+            {"titulo": "Compre 2 + 1 grátis", "descricao": ""},
+            {"titulo": "Show 18+", "descricao": ""},
+        ]
+        self.assertEqual(
+            extensoes_gads.titulos_extensoes(sitelinks),
+            [
+                "Quero Vender Meu Ingresso",
+                "Compre 2 + 1 grátis",
+                "Show 18+",
+            ],
+        )
+
+    def test_titulo_so_contador_some(self):
+        self.assertEqual(
+            extensoes_gads.titulos_extensoes(
+                [{"titulo": "+3", "descricao": ""}]
+            ),
+            [],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

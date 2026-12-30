@@ -148,6 +148,146 @@ class TestExtensoesGads(unittest.TestCase):
             ["Show ao Vivo", "Texto solto"],
         )
 
+    def test_fileira_de_pilulas_separa_no_vao_pequeno(self):
+        # Caso real BuyTicket Brasil: pílulas de 36px, texto de 14px,
+        # vão vazio de 8px entre elas. Com o mínimo antigo as pílulas
+        # fundiam num bloco só.
+        gap = extensoes_gads.gap_minimo_fileira_botoes(36, 14)
+        xs = list(range(16, 228)) + list(range(236, 380))
+        self.assertEqual(
+            extensoes_gads.grupos_de_colunas(xs, gap),
+            [(16, 227), (236, 379)],
+        )
+        # Banda de texto comum mantém mínimo acima do espaço entre
+        # palavras.
+        self.assertGreaterEqual(
+            extensoes_gads.gap_minimo_fileira_botoes(18, 14), 14
+        )
+
+    def test_limiar_vaos_nao_quebra_no_vao_da_palavra_perdida(self):
+        # Vãos de palavra ~5px, vão do "Ed" perdido ~28px, vão entre
+        # botões ~44px: só o vão entre botões pode separar.
+        limiar = extensoes_gads.limiar_vaos_relacionados([5, 4, 6, 28, 44])
+        self.assertGreater(limiar, 28)
+        self.assertLessEqual(limiar, 44)
+        # Termos relacionados com dois separadores parecidos: os dois
+        # vãos separam.
+        self.assertEqual(
+            extensoes_gads.limiar_vaos_relacionados([5, 24, 5, 30]), 24
+        )
+        self.assertIsNone(
+            extensoes_gads.limiar_vaos_relacionados([5, 5, 5])
+        )
+
+    def test_texto_recuperado_so_caixa_com_centro_no_vao(self):
+        # Releitura do vão do "Ed" com margem: pedaços dos vizinhos
+        # têm centro fora do vão e não entram.
+        caixas = [
+            (180, 230, "Ingressos"),
+            (238, 254, "Ed"),
+            (262, 300, "Sheeran"),
+        ]
+        self.assertEqual(
+            extensoes_gads.selecionar_texto_intervalo(caixas, 230, 262),
+            "Ed",
+        )
+        # Domínio truncado: o ".com/" recuperado vira "com".
+        self.assertEqual(
+            extensoes_gads.selecionar_texto_intervalo(
+                [(56, 196, "www.buyticketbrasil"), (197, 224, ".com/")],
+                196, 224,
+            ),
+            "com",
+        )
+        self.assertEqual(
+            extensoes_gads.selecionar_texto_intervalo(
+                [(0, 40, "PalavraLonga")], 0, 40
+            ),
+            "",
+        )
+
+    def test_fragmentos_buyticket_completam_com_evidencia_da_amostra(self):
+        listas = [
+            ["Sheeran em São Paulo", "Ingressos", "Shee"],
+            ["Ed Sheeran em São Paulo", "Ingressos Ed Sheeran"],
+        ]
+        self.assertEqual(
+            extensoes_gads.consolidar_fragmentos(listas),
+            [
+                ["Ed Sheeran em São Paulo", "Ingressos Ed Sheeran"],
+                ["Ed Sheeran em São Paulo", "Ingressos Ed Sheeran"],
+            ],
+        )
+
+    def test_fragmentos_sem_evidencia_ficam_como_lidos(self):
+        listas = [["Sheeran em São Paulo", "Ingressos", "Shee"]]
+        self.assertEqual(
+            extensoes_gads.consolidar_fragmentos(listas), listas
+        )
+
+    def test_dominio_truncado_completa_com_tld_da_amostra(self):
+        self.assertEqual(
+            extensoes_gads.completar_dominio_truncado(
+                "www.buyticketbrasil/",
+                ["BuyTicket Brasil\nwww.buyticketbrasil.com/"],
+            ),
+            "www.buyticketbrasil.com/",
+        )
+        # Sem evidência, ou com TLD ambíguo, não inventa.
+        self.assertEqual(
+            extensoes_gads.completar_dominio_truncado(
+                "www.buyticketbrasil/", []
+            ),
+            "www.buyticketbrasil/",
+        )
+        self.assertEqual(
+            extensoes_gads.completar_dominio_truncado(
+                "www.buyticketbrasil/",
+                ["www.buyticketbrasil.com/", "www.buyticketbrasil.com.br/"],
+            ),
+            "www.buyticketbrasil/",
+        )
+        # Domínio já completo não muda.
+        self.assertEqual(
+            extensoes_gads.completar_dominio_truncado(
+                "www.buyticketbrasil.com/", []
+            ),
+            "www.buyticketbrasil.com/",
+        )
+
+    def test_consolidar_ocr_amostra_buyticket(self):
+        estruturados = [
+            {
+                "url_exibida": "BuyTicket Brasil\nwww.buyticketbrasil/",
+                "sitelinks": [
+                    {"titulo": "Sheeran em São Paulo", "descricao": ""},
+                    {"titulo": "Ingressos", "descricao": ""},
+                    {"titulo": "Shee", "descricao": ""},
+                ],
+            },
+            {
+                "url_exibida": "www.buyticketbrasil.com/",
+                "sitelinks": [
+                    {"titulo": "Ed Sheeran em São Paulo", "descricao": ""},
+                    {"titulo": "Ingressos Ed Sheeran", "descricao": ""},
+                ],
+            },
+        ]
+        resultado = extensoes_gads.consolidar_ocr_amostra(estruturados)
+        self.assertEqual(
+            resultado[0]["url_exibida"],
+            "BuyTicket Brasil\nwww.buyticketbrasil.com/",
+        )
+        self.assertEqual(
+            [s["titulo"] for s in resultado[0]["sitelinks"]],
+            ["Ed Sheeran em São Paulo", "Ingressos Ed Sheeran"],
+        )
+        # Originais intactos.
+        self.assertEqual(
+            estruturados[0]["url_exibida"],
+            "BuyTicket Brasil\nwww.buyticketbrasil/",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

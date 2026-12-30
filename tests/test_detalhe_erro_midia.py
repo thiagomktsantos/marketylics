@@ -48,3 +48,19 @@ class TestAdIdDoErro(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestOrientacaoDoErro(unittest.TestCase):
+    def test_erro_comum_manda_refazer(self):
+        item = {"etapa": "subprocesso_ocr", "erro": "O OCR foi interrompido."}
+        self.assertIn("Refazer", detalhe_erro_midia.orientacao_do_erro(item))
+
+    def test_sem_imagem_manda_recoletar(self):
+        item = {"etapa": "worker_externo", "erro": "url_cdn ausente"}
+        self.assertIn("Colete", detalhe_erro_midia.orientacao_do_erro(item))
+
+    def test_sem_detalhe_tecnico(self):
+        for item in ({}, None, {"etapa": "gravacao_banco", "erro": "x"}):
+            texto = detalhe_erro_midia.orientacao_do_erro(item)
+            self.assertNotIn("CDN", texto)
+            self.assertNotIn("origem", texto.lower())

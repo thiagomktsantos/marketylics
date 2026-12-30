@@ -27,3 +27,23 @@ def ad_id_do_erro(item) -> str:
         if candidato:
             return candidato
     return ""
+
+
+def orientacao_do_erro(item) -> str:
+    """O que o usuário pode fazer diante do erro, em linguagem simples.
+
+    O detalhe visível mostra só anúncio, erro e esta orientação; mídia,
+    etapa, CDN e origem são detalhe técnico e ficam no log interno.
+    """
+    etapa = str((item or {}).get("etapa") or "") if isinstance(item, dict) else ""
+    erro = str((item or {}).get("erro") or "") if isinstance(item, dict) else ""
+    texto = f"{etapa} {erro}".lower()
+    if "url_cdn ausente" in texto:
+        return (
+            "A imagem deste anúncio não foi encontrada. Colete os anúncios "
+            "novamente e depois clique em Refazer."
+        )
+    return (
+        "Clique em Refazer para tentar de novo. Se continuar falhando, "
+        "aguarde alguns minutos e tente outra vez."
+    )

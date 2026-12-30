@@ -58642,12 +58642,9 @@ html, body { background: transparent; overflow: hidden; }
                     if _erros_ocr_ativ:
                         _itens_erro_html = "".join(
                             '<li class="notif-erro-ocr-item">'
-                            f'<div><span class="notif-mais-info-id">Mídia: {_esc_notif(_it.get("id") or "—")}</span></div>'
                             f'<div><strong>Anúncio:</strong> {_esc_notif(_detalhe_erro_midia.ad_id_do_erro(_it) or "—")}</div>'
-                            f'<div><strong>Etapa:</strong> {_esc_notif(_it.get("etapa") or "desconhecida")}</div>'
                             f'<div><strong>Erro:</strong> {_esc_notif(_it.get("erro") or "Falha sem mensagem")}</div>'
-                            f'<div class="notif-erro-ocr-url"><strong>CDN:</strong> {_esc_notif(_it.get("url_cdn") or "—")}</div>'
-                            f'<div class="notif-erro-ocr-url"><strong>Origem:</strong> {_esc_notif(_it.get("url_origem") or "—")}</div>'
+                            f'<div><strong>O que fazer:</strong> {_esc_notif(_detalhe_erro_midia.orientacao_do_erro(_it))}</div>'
                             '</li>'
                             for _it in _erros_ocr_ativ
                         )

@@ -56092,6 +56092,12 @@ html, body { background: transparent; overflow: hidden; }
                 st.markdown(
                     """
                     <style>
+                    /* Divisória branca entre as colunas do cabeçalho,
+                       igual às outras tabelas da Administração (a última
+                       coluna não leva, a moldura já fecha a tabela). */
+                    .st-key-admin_planilha_usuarios [data-testid="stColumn"]:not(:last-child) div[style*="background:#16283f"] {
+                        border-right: 1px solid rgba(255,255,255,0.28);
+                    }
                     .st-key-admin_planilha_usuarios {
                         border: 1px solid #e6eaf0;
                         border-radius: 8px;
@@ -56157,20 +56163,10 @@ html, body { background: transparent; overflow: hidden; }
                     ) in enumerate(
                         zip(_cabecalho_admin, _titulos_cabecalho_admin)
                     ):
-                        # Divisória branca sutil entre as colunas do
-                        # cabeçalho, igual às outras tabelas da
-                        # Administração; a última coluna não leva.
-                        _divisoria_cabecalho = (
-                            ""
-                            if _indice_cabecalho
-                            == len(_titulos_cabecalho_admin) - 1
-                            else _tabelas_admin.DIVISORIA_TH + ";"
-                        )
                         with _col_cabecalho:
                             st.markdown(
                                 "<div style=\"background:#16283f;color:#ffffff;"
-                                "font-weight:700;padding:11px 12px;margin:-3px -8px;"
-                                f"{_divisoria_cabecalho}\">"
+                                "font-weight:700;padding:11px 12px;margin:-3px -8px;\">"
                                 f"{_titulo_cabecalho}</div>",
                                 unsafe_allow_html=True,
                             )

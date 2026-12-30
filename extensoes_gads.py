@@ -401,24 +401,60 @@ def selecionar_texto_intervalo(caixas, x_esq, x_dir) -> str:
     vizinha que vazar para dentro do recorte não pode entrar no
     resultado (era isso que fazia a recuperação do ``"Ed"`` ser
     rejeitada por vir longa demais, misturada com os vizinhos).
+
+    No meio do botão cortado a releitura volta fundida com os dois
+    vizinhos (``"os Ed Sh"``, ``"Ed Shee"``, ``"Ingressos Ed Shee"``):
+    a caixa inteira é longa demais e o centro dela cai fora do vão,
+    então o ``"Ed"`` de ``"Ingressos Ed Shee"`` sumia mesmo estando
+    inteiro na imagem — diferente do início da linha, onde a margem
+    só encosta num vizinho e a caixa volta limpa. Para caixa com
+    várias palavras, a posição de cada palavra é estimada
+    proporcionalmente dentro da caixa e só entra a palavra curta
+    cujo centro estimado cai dentro do vão; as vizinhas, com centro
+    estimado fora, ficam de fora. Nada é inventado: a palavra vem da
+    releitura da própria imagem.
+
     Aceita texto curto, proporcional à largura do vão: ``"Ed"`` num
     vão de palavra e ``"com"`` no vão do domínio truncado.
     """
     largura = max(0, int(x_dir) - int(x_esq))
     if largura < 2:
         return ""
-    textos = []
+    limite = max(3, largura // 6)
+    # (caixa inteira dentro do vão, texto) — caixa que só encosta no
+    # vão é pedaço de vizinho; se há caixa inteira dentro, ela manda.
+    candidatos = []
     for x_min, x_max, texto in caixas or []:
+        texto = _texto(texto)
+        if not texto:
+            continue
+        palavras = texto.split()
+        if len(palavras) > 1:
+            # Caixa fundida com os vizinhos: estima onde cada palavra
+            # está dentro da caixa, proporcional ao tamanho dela.
+            total = len(texto)
+            posicao = 0
+            for palavra in palavras:
+                centro_relativo = (posicao + len(palavra) / 2) / total
+                centro = float(x_min) + centro_relativo * (
+                    float(x_max) - float(x_min)
+                )
+                if x_esq <= centro <= x_dir and len(palavra) <= limite:
+                    candidatos.append((True, palavra))
+                posicao += len(palavra) + 1
+            continue
         centro = (float(x_min) + float(x_max)) / 2
-        if x_esq <= centro <= x_dir and _texto(texto):
-            textos.append(_texto(texto))
-    if not textos:
+        if x_esq <= centro <= x_dir:
+            inteira_no_vao = x_min >= x_esq - 2 and x_max <= x_dir + 2
+            candidatos.append((inteira_no_vao, texto))
+    if not candidatos:
         return ""
+    inteiras = [texto for inteira, texto in candidatos if inteira]
+    textos = inteiras or [texto for _inteira, texto in candidatos]
     texto = textos[0] if len(textos) == 1 else "".join(textos)
     texto = texto.strip("'\"`´,.;:!?()[]{}/\\").strip()
     if not texto or re.match(r"^\d", texto):
         return ""
-    limite = max(3, largura // 6)
     return texto if len(texto) <= limite else ""
 
 

@@ -19546,7 +19546,8 @@ if not st.session_state.logado:
                 margin-top: -42px !important;
             }
             section.main [data-testid="stElementContainer"]:has(.st-key-login_reenviar_confirmacao) {
-                margin-top: -22px !important;
+                margin-top: -14px !important;
+                margin-bottom: -18px !important;
             }
             section.main div.st-key-login_esqueci_senha,
             section.main div.st-key-login_reenviar_confirmacao,
@@ -19861,8 +19862,8 @@ if not st.session_state.logado:
                         // Reproduz o bloco original de links (centralizado,
                         // junto do Entrar): cancela o gap que o Streamlit
                         // põe entre form, iframe e cada botão-link.
-                        [['login_esqueci_senha', '-42px'],
-                         ['login_reenviar_confirmacao', '-22px']].forEach(
+                        [['login_esqueci_senha', '-42px', '0'],
+                         ['login_reenviar_confirmacao', '-14px', '-18px']].forEach(
                             function (par) {
                                 var chave = doc.querySelector(
                                     'div.st-key-' + par[0]
@@ -19880,6 +19881,7 @@ if not st.session_state.logado:
                                     elemento.style.setProperty('justify-content', 'center', 'important');
                                     elemento.style.setProperty('width', '100%', 'important');
                                     elemento.style.setProperty('margin-top', par[1], 'important');
+                                    elemento.style.setProperty('margin-bottom', par[2], 'important');
                                     elemento.style.setProperty('text-align', 'center', 'important');
                                 }
                             }

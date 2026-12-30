@@ -18993,6 +18993,53 @@ if not st.session_state.logado:
                 padding: 0 !important;
                 text-align: center !important;
             }
+            /* Espaçamento/alinhamento originais dos links do login (antes
+               do PR #42 eles eram um bloco HTML centralizado com
+               margin-top:-28px e 7px entre as linhas). Como botões do
+               Streamlit, cada um vira um elemento separado e o gap do
+               bloco vertical (form -> iframe -> botão -> botão) afastava
+               os links do Entrar e um do outro, alinhados à esquerda.
+               As margens negativas abaixo cancelam esse gap extra e o
+               flex centraliza, reproduzindo o bloco original. */
+            section.main [data-testid="stElementContainer"]:has(.st-key-login_esqueci_senha),
+            section.main [data-testid="stElementContainer"]:has(.st-key-login_reenviar_confirmacao) {
+                display: flex !important;
+                justify-content: center !important;
+                width: 100% !important;
+                text-align: center !important;
+            }
+            section.main [data-testid="stElementContainer"]:has(.st-key-login_esqueci_senha) {
+                margin-top: -42px !important;
+            }
+            section.main [data-testid="stElementContainer"]:has(.st-key-login_reenviar_confirmacao) {
+                margin-top: -22px !important;
+            }
+            section.main div.st-key-login_esqueci_senha,
+            section.main div.st-key-login_reenviar_confirmacao,
+            section.main div.st-key-login_esqueci_senha div[data-testid="stButton"],
+            section.main div.st-key-login_reenviar_confirmacao div[data-testid="stButton"] {
+                display: flex !important;
+                justify-content: center !important;
+                width: 100% !important;
+                text-align: center !important;
+            }
+            section.main div.st-key-login_esqueci_senha div[data-testid="stButton"] > button,
+            section.main div.st-key-login_reenviar_confirmacao div[data-testid="stButton"] > button {
+                background: transparent !important;
+                background-color: transparent !important;
+                color: #1683bd !important;
+                border: none !important;
+                box-shadow: none !important;
+                min-height: 24px !important;
+                padding: 0 !important;
+                width: auto !important;
+                margin-left: auto !important;
+                margin-right: auto !important;
+                font-size: 13px !important;
+                text-align: center !important;
+                border-radius: 0 !important;
+                outline: none !important;
+            }
             </style>
             """, unsafe_allow_html=True)
 
@@ -19275,6 +19322,33 @@ if not st.session_state.logado:
                             'Não recebeu o e-mail de confirmação? Clique aqui',
                             'center',
                             '400'
+                        );
+
+                        // Reproduz o bloco original de links (centralizado,
+                        // junto do Entrar): cancela o gap que o Streamlit
+                        // põe entre form, iframe e cada botão-link.
+                        [['login_esqueci_senha', '-42px'],
+                         ['login_reenviar_confirmacao', '-22px']].forEach(
+                            function (par) {
+                                var chave = doc.querySelector(
+                                    'div.st-key-' + par[0]
+                                );
+                                if (!chave) return;
+                                chave.style.setProperty('display', 'flex', 'important');
+                                chave.style.setProperty('justify-content', 'center', 'important');
+                                chave.style.setProperty('width', '100%', 'important');
+                                chave.style.setProperty('text-align', 'center', 'important');
+                                var elemento = chave.closest(
+                                    'div[data-testid="stElementContainer"]'
+                                );
+                                if (elemento) {
+                                    elemento.style.setProperty('display', 'flex', 'important');
+                                    elemento.style.setProperty('justify-content', 'center', 'important');
+                                    elemento.style.setProperty('width', '100%', 'important');
+                                    elemento.style.setProperty('margin-top', par[1], 'important');
+                                    elemento.style.setProperty('text-align', 'center', 'important');
+                                }
+                            }
                         );
 
                         var botaoEntrar = Array.from(doc.querySelectorAll('form button')).find(
@@ -56024,6 +56098,13 @@ html, body { background: transparent; overflow: hidden; }
                         overflow: hidden;
                         font-size: 14px;
                     }
+                    /* Linhas compactas: sem o gap vertical padrão do
+                       Streamlit entre as linhas e com controles mais
+                       baixos, na altura das outras tabelas da
+                       Administração (~38px por linha). */
+                    .st-key-admin_planilha_usuarios [data-testid="stVerticalBlock"] {
+                        gap: 0 !important;
+                    }
                     .st-key-admin_planilha_usuarios [data-testid="stHorizontalBlock"] {
                         gap: 0 !important;
                         align-items: stretch;
@@ -56031,13 +56112,23 @@ html, body { background: transparent; overflow: hidden; }
                     .st-key-admin_planilha_usuarios [data-testid="stColumn"] {
                         border-bottom: 1px solid #d9dee7;
                         border-right: 1px solid #e6eaf0;
-                        padding: 6px 8px;
+                        padding: 3px 8px;
+                    }
+                    .st-key-admin_planilha_usuarios div[data-baseweb="select"] > div,
+                    .st-key-admin_planilha_usuarios div[data-testid="stSelectbox"] div:has(input[role="combobox"]),
+                    .st-key-admin_planilha_usuarios div[data-testid="stSelectbox"] input[role="combobox"] {
+                        min-height: 32px !important;
+                        font-size: 14px !important;
+                    }
+                    .st-key-admin_planilha_usuarios div.stButton > button {
+                        min-height: 32px !important;
+                        padding: 3px 10px !important;
                     }
                     .st-key-admin_planilha_usuarios [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:last-child {
                         border-right: none;
                     }
                     .st-key-admin_planilha_usuarios [data-testid="stCheckbox"] {
-                        padding-top: 8px;
+                        padding-top: 4px;
                     }
                     /* Colunas internas da coluna Ações (Bloquear/Excluir):
                        sem o padding/borda das colunas da planilha, para os
@@ -56078,7 +56169,7 @@ html, body { background: transparent; overflow: hidden; }
                         with _col_cabecalho:
                             st.markdown(
                                 "<div style=\"background:#16283f;color:#ffffff;"
-                                "font-weight:700;padding:11px 12px;margin:-6px -8px;"
+                                "font-weight:700;padding:11px 12px;margin:-3px -8px;"
                                 f"{_divisoria_cabecalho}\">"
                                 f"{_titulo_cabecalho}</div>",
                                 unsafe_allow_html=True,
@@ -56098,14 +56189,14 @@ html, body { background: transparent; overflow: hidden; }
                                     'font-weight:700">Bloqueado</span>'
                                 )
                             st.markdown(
-                                "<div style=\"padding:9px 4px;color:#1f2937;"
+                                "<div style=\"padding:5px 4px;color:#1f2937;"
                                 "overflow-wrap:anywhere;\">"
                                 f"{_rotulo_email}</div>",
                                 unsafe_allow_html=True,
                             )
                         with _cols_linha[1]:
                             st.markdown(
-                                "<div style=\"padding:9px 4px;color:#667085;\">"
+                                "<div style=\"padding:5px 4px;color:#667085;\">"
                                 f"{html.escape(_linha_admin['desde'])}</div>",
                                 unsafe_allow_html=True,
                             )
@@ -56132,13 +56223,13 @@ html, body { background: transparent; overflow: hidden; }
                             )
                             if not _bloqueio_disponivel:
                                 st.markdown(
-                                    "<div style=\"padding:9px 4px;"
+                                    "<div style=\"padding:5px 4px;"
                                     "color:#98a2b3\">—</div>",
                                     unsafe_allow_html=True,
                                 )
                             elif not _pode_gerenciar:
                                 st.markdown(
-                                    "<div style=\"padding:9px 4px;"
+                                    "<div style=\"padding:5px 4px;"
                                     "color:#98a2b3\" title=\""
                                     + html.escape(_motivo_gerenciar, quote=True)
                                     + "\">—</div>",

@@ -6949,6 +6949,7 @@ document.addEventListener('keydown', function(e) { if (e.key === 'Escape') close
 
 def _render_ocr_card_google_ads(_ocr_estr_ad, mostrar_debug=False, nome_empresa=""):
     _campos_ocr_html = []
+    _nome_pagina_ad = ""
     if _ocr_estr_ad.get("url_exibida") or nome_empresa:
         _linhas_url_ad = [
             l for l in str(_ocr_estr_ad.get("url_exibida") or "").split("\n") if l
@@ -7002,7 +7003,10 @@ def _render_ocr_card_google_ads(_ocr_estr_ad, mostrar_debug=False, nome_empresa=
             )
         if _blocos_chamadas_card_v165:
             _campos_ocr_html.append("".join(_blocos_chamadas_card_v165))
-    elif _ocr_estr_ad.get("titulo"):
+    elif _ocr_estr_ad.get("titulo") and (
+        str(_ocr_estr_ad["titulo"]).strip().casefold()
+        != str(_nome_pagina_ad or "").strip().casefold()
+    ):
         _campos_ocr_html.append(
             f'<div style="font-size:12px;font-weight:700;color:#3a9fd6;margin-bottom:4px">{_escapar_html_ocr_preview(_ocr_estr_ad["titulo"])}</div>'
         )
@@ -7474,6 +7478,9 @@ def _pos_processar_ocr_estruturado_v281(d: dict) -> dict:
         _sitelinks_v286.append(_atual_v286)
         _i_v286 += 1
     out["sitelinks"] = _extensoes_gads.normalizar_sitelinks(_sitelinks_v286)
+    # Anúncio vertical escuro com vídeo já salvo: empresa no título,
+    # texto da miniatura + números + "Abrir" grudados na descrição.
+    out = _extensoes_gads.limpar_ocr_video_escuro_salvo(out)
     return out
 
 def _detectar_cor_fundo_pagina(img_bgr):
@@ -9721,6 +9728,75 @@ def _detectar_display_vertical_card(img_bgr, reader, empresa: str = None):
     }
 
 
+def _detectar_anuncio_video_escuro(img_bgr, reader, empresa: str = None):
+    """Anúncio vertical de fundo escuro com miniatura de vídeo no meio.
+
+    Formato real (Funbuynet): logo/nome da empresa no topo, título
+    grande, vídeo com play no meio, descrição embaixo e barra "Abrir"
+    no rodapé. O texto de dentro da miniatura é da mídia e é
+    descartado; o nome da empresa vira cabeçalho (globo no card) e o
+    "Abrir" vira CTA. A classificação das linhas é lógica pura
+    compartilhada (`extensoes_gads.estruturar_anuncio_video_escuro`),
+    igual no app e no worker do Refazer.
+    """
+    import numpy as _np_ve
+
+    if img_bgr is None or getattr(img_bgr, "size", 0) == 0:
+        return None
+    h, w = img_bgr.shape[:2]
+    if h < 480 or w < 300 or (w / max(float(h), 1.0)) > 0.85:
+        return None
+    try:
+        _cinza = img_bgr.mean(axis=2)
+    except Exception:
+        return None
+    # Fundo escuro de verdade: maioria dos pixels escuros.
+    if float((_cinza < 100).mean()) < 0.55 or float(_cinza.mean()) > 95:
+        return None
+    _regiao_video = _detectar_regiao_foto_embutida(img_bgr)
+    if _regiao_video is None:
+        return None
+    try:
+        _ocr = reader.readtext(
+            img_bgr,
+            detail=1,
+            paragraph=False,
+            width_ths=0.55,
+            height_ths=0.55,
+            text_threshold=0.4,
+            low_text=0.25,
+            link_threshold=0.25,
+        )
+    except Exception as _exc:
+        print(f"[OCR-DEBUG] video-escuro: OCR falhou: {_exc!r}", flush=True)
+        return None
+    _caixas = []
+    for _item in _ocr or []:
+        if not _item or len(_item) < 3:
+            continue
+        _bbox, _txt, _conf = _item
+        _txt = _limpar_pontuacao_ocr((_txt or "").strip())
+        if not _txt:
+            continue
+        _xs = [float(p[0]) for p in _bbox]
+        _ys = [float(p[1]) for p in _bbox]
+        _caixas.append({
+            "texto": _txt,
+            "x0": min(_xs), "x1": max(_xs),
+            "y0": min(_ys), "y1": max(_ys),
+        })
+    _resultado = _extensoes_gads.estruturar_anuncio_video_escuro(
+        _caixas, w, h, empresa=empresa, regiao_video=_regiao_video
+    )
+    if _resultado is not None:
+        print(
+            f"[OCR-DEBUG] video-escuro detectado empresa={empresa!r} "
+            f"titulo={_resultado.get('titulo')!r} cta={_resultado.get('cta')!r}",
+            flush=True,
+        )
+    return _resultado
+
+
 def _detectar_display_foto_central(img_bgr, reader, empresa: str = None):
     """V124 — Display com cabeçalho em cima, FOTO CENTRAL grande e texto embaixo.
 
@@ -10571,6 +10647,12 @@ def _estruturar_anuncio_google_ads(img_bgr, reader, empresa: str = None):
     título nem descrição) — nesse caso quem chama deve cair no fallback
     de texto bruto, porque provavelmente não é um anúncio de texto
     padrão (ex: anúncio de Display/imagem)."""
+
+    _video_escuro = _detectar_anuncio_video_escuro(
+        img_bgr, reader, empresa=empresa
+    )
+    if _video_escuro is not None:
+        return _video_escuro
 
     _display_vertical = _detectar_display_vertical_card(
         img_bgr, reader, empresa=empresa
@@ -47257,7 +47339,9 @@ function imgFallback_{uid}(img){{
                         _ocr_pendente_ad = True
                     if not body_safe and not title_safe:
                         if _ocr_estr_ad:
-                            no_copy_html = _render_ocr_card_google_ads(_ocr_estr_ad, mostrar_debug=True)
+                            no_copy_html = _render_ocr_card_google_ads(
+                                _ocr_estr_ad, mostrar_debug=True, nome_empresa=nome
+                            )
                         elif _ocr_txt_ad:
                             no_copy_html = (
                                 '<div class="no-copy" style="position:relative;padding-top:22px;text-align:left;font-style:normal;color:#374151">'

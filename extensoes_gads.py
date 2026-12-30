@@ -573,3 +573,280 @@ def consolidar_ocr_amostra(estruturados) -> list:
         if linhas:
             item["url_exibida"] = "\n".join(linhas)
     return itens
+
+
+# ---------------------------------------------------------------------------
+# Anúncio vertical de fundo escuro com vídeo no meio (ex.: Funbuynet)
+#
+# Formato: logo/nome da empresa no topo, título grande, miniatura de
+# vídeo (com play) no meio, descrição embaixo e barra de CTA no rodapé
+# ("Abrir"). O texto de DENTRO da miniatura ("Comprar ou Vender
+# Ingressos" sobre os ingressos, números do bilhete) é texto da mídia,
+# não do anúncio, e não pode entrar em título/descrição. O nome da
+# empresa vai para ``url_exibida`` — é o que faz o card mostrar o
+# globo ao lado do nome, como nos outros anúncios — e o "Abrir" do
+# rodapé é o CTA, não texto solto da descrição.
+# ---------------------------------------------------------------------------
+
+_CTA_RODAPE_VIDEO = re.compile(
+    r"^(?:abrir|acesse|acessar|saiba\s*mais|compre\s*agora|comprar\s*agora|"
+    r"ver\s*mais|conferir|comprar|reservar|instalar|baixar)"
+    r"(?:\s*[>›»→❯➜►])?$",
+    re.IGNORECASE,
+)
+
+
+def _norm_marca(texto) -> str:
+    return re.sub(r"[^a-z0-9]", "", str(texto or "").casefold())
+
+
+def _agrupar_linhas_ocr(caixas) -> list:
+    """Caixas do OCR (texto/x0/x1/y0/y1) agrupadas em linhas por altura."""
+    itens = []
+    for caixa in caixas or []:
+        texto = _texto((caixa or {}).get("texto"))
+        if not texto:
+            continue
+        x0, x1 = float(caixa.get("x0") or 0), float(caixa.get("x1") or 0)
+        y0, y1 = float(caixa.get("y0") or 0), float(caixa.get("y1") or 0)
+        itens.append({
+            "texto": texto, "x0": x0, "x1": x1, "y0": y0, "y1": y1,
+            "xc": (x0 + x1) / 2.0, "yc": (y0 + y1) / 2.0,
+            "altura": max(1.0, y1 - y0),
+        })
+    itens.sort(key=lambda c: (c["yc"], c["x0"]))
+    linhas = []
+    for caixa in itens:
+        alocada = False
+        for linha in linhas:
+            tol = max(8.0, min(caixa["altura"], linha["altura"]) * 0.55)
+            if abs(caixa["yc"] - linha["yc"]) <= tol:
+                linha["itens"].append(caixa)
+                linha["yc"] = (
+                    sum(c["yc"] for c in linha["itens"]) / len(linha["itens"])
+                )
+                linha["altura"] = max(linha["altura"], caixa["altura"])
+                alocada = True
+                break
+        if not alocada:
+            linhas.append({
+                "itens": [caixa], "yc": caixa["yc"],
+                "altura": caixa["altura"],
+            })
+    for linha in linhas:
+        linha["itens"].sort(key=lambda c: c["x0"])
+        linha["texto"] = _texto(
+            " ".join(c["texto"] for c in linha["itens"])
+        )
+        linha["x0"] = min(c["x0"] for c in linha["itens"])
+        linha["x1"] = max(c["x1"] for c in linha["itens"])
+        linha["xc"] = (linha["x0"] + linha["x1"]) / 2.0
+        linha["y0"] = min(c["y0"] for c in linha["itens"])
+        linha["y1"] = max(c["y1"] for c in linha["itens"])
+    linhas = [linha for linha in linhas if linha["texto"]]
+    linhas.sort(key=lambda linha: linha["yc"])
+    return linhas
+
+
+def estruturar_anuncio_video_escuro(caixas, largura, altura,
+                                    empresa=None, regiao_video=None):
+    """Estrutura o anúncio vertical escuro com vídeo, ou None.
+
+    ``caixas`` são as caixas do OCR da imagem inteira; ``regiao_video``
+    é o retângulo ``(y_min, y_max, x_min, x_max)`` da miniatura do
+    vídeo (detectado pela diversidade de cor da foto): toda linha com
+    centro dentro dele é texto da mídia e é descartada. Exige o
+    conjunto do formato — cabeçalho da empresa no topo, título,
+    miniatura com texto descartado (ou região detectada), descrição
+    e CTA na barra do rodapé — para não capturar anúncio de busca.
+    """
+    largura, altura = float(largura or 0), float(altura or 0)
+    if largura <= 0 or altura <= 0 or largura / altura > 0.85:
+        return None
+    linhas = _agrupar_linhas_ocr(caixas)
+    if len(linhas) < 4:
+        return None
+
+    # CTA: última linha, na barra do rodapé.
+    cta = ""
+    resto = []
+    for linha in linhas:
+        texto_cta = re.sub(r"\s*[>›»→❯➜►]+\s*$", "", linha["texto"]).strip()
+        if (
+            not cta
+            and linha["yc"] >= altura * 0.86
+            and _CTA_RODAPE_VIDEO.match(linha["texto"])
+        ):
+            cta = texto_cta
+            continue
+        resto.append(linha)
+    if not cta:
+        return None
+
+    # Cabeçalho: nome da empresa no topo (dentro do logo ou ao lado).
+    empresa_norm = _norm_marca(empresa)
+    nome_empresa = _texto(empresa)
+    conteudo = []
+    for linha in resto:
+        norm = _norm_marca(linha["texto"])
+        eh_cabecalho = linha["yc"] <= altura * 0.16 and (
+            (empresa_norm and norm and (
+                norm == empresa_norm
+                or empresa_norm in norm
+                or norm in empresa_norm
+            ))
+            or (not empresa_norm and len(linha["texto"].split()) <= 3
+                and linha["x0"] <= largura * 0.3)
+        )
+        if eh_cabecalho and not conteudo:
+            if not nome_empresa:
+                nome_empresa = linha["texto"]
+            continue
+        conteudo.append(linha)
+    if not nome_empresa or len(conteudo) < 2:
+        return None
+
+    # Texto de dentro da miniatura do vídeo: descartado.
+    descartadas = []
+    if regiao_video:
+        y_min, y_max, x_min, x_max = (float(v) for v in regiao_video)
+        margem_y = (y_max - y_min) * 0.04
+        margem_x = (x_max - x_min) * 0.04
+        fora = []
+        for linha in conteudo:
+            dentro = (
+                y_min - margem_y <= linha["yc"] <= y_max + margem_y
+                and x_min - margem_x <= linha["xc"] <= x_max + margem_x
+            )
+            (descartadas if dentro else fora).append(linha)
+        conteudo = fora
+    if not descartadas and not regiao_video:
+        return None
+    if len(conteudo) < 2:
+        return None
+
+    # Título: linha(s) de maior altura antes da miniatura; descrição:
+    # o que sobra depois dela (sem cabeçalho, vídeo nem CTA).
+    y_video = float(regiao_video[0]) if regiao_video else altura
+    antes = [linha for linha in conteudo if linha["yc"] < y_video]
+    depois = [linha for linha in conteudo if linha["yc"] >= y_video]
+    if not antes:
+        return None
+    maior_altura = max(linha["altura"] for linha in antes)
+    titulo_linhas = [
+        linha for linha in antes if linha["altura"] >= maior_altura * 0.72
+    ]
+    # Só o bloco contínuo a partir da primeira linha grande.
+    bloco = [titulo_linhas[0]]
+    for linha in titulo_linhas[1:]:
+        if linha["yc"] - bloco[-1]["yc"] <= maior_altura * 1.9:
+            bloco.append(linha)
+        else:
+            break
+    titulo = _texto(" ".join(linha["texto"] for linha in bloco))
+    descricao_linhas = depois or [
+        linha for linha in antes if linha not in bloco
+    ]
+    descricao = _texto(" ".join(linha["texto"] for linha in descricao_linhas))
+    if not titulo or not descricao:
+        return None
+    return {
+        "titulo": titulo,
+        "descricao": descricao,
+        "url_exibida": nome_empresa,
+        "url_final": "",
+        "cta": cta,
+        "cta_subtitulo": "",
+        "sitelinks": [],
+        "_layout_ocr": "video_vertical_escuro",
+        "_debug_bandas": [{
+            "idx": 0,
+            "classe": "video-vertical-escuro",
+            "sep_antes": False,
+            "texto": f"{nome_empresa} | {titulo} | {descricao} | {cta}",
+            "decisao": (
+                "anúncio vertical de fundo escuro com vídeo → nome da "
+                "empresa como cabeçalho (globo no card); texto de dentro "
+                "da miniatura do vídeo descartado: "
+                + ("; ".join(l["texto"] for l in descartadas) or "—")
+                + "; CTA da barra do rodapé separado"
+            ),
+            "y_min": 0,
+            "y_max": int(altura),
+            "x_min_favicon": 0,
+        }],
+    }
+
+
+_RUIDO_NUMEROS_MIDIA = re.compile(r"(?:(?<!\S)\d{1,3}(?!\S)[ ]*){3,}")
+_CONECTORES_FRAGMENTO = {"ou", "e", "de", "para", "com", "a", "o"}
+
+
+def limpar_ocr_video_escuro_salvo(estruturado) -> dict:
+    """Corrige na exibição o OCR já salvo desse formato, sem inventar.
+
+    O salvo típico vem com o nome da empresa no título (sem globo) e
+    tudo o resto grudado na descrição: título real + texto garbled de
+    dentro do vídeo + sequência de números do bilhete + descrição +
+    "Abrir" no fim. Com esse conjunto de evidências, reorganiza:
+    empresa vira ``url_exibida`` (globo), o trecho antes dos números
+    (limpo do fragmento garbled) vira título, o trecho depois vira
+    descrição e o "Abrir" final vira CTA. Sem o conjunto, só extrai
+    um CTA final óbvio da descrição; o resto fica como está.
+    """
+    if not isinstance(estruturado, dict):
+        return estruturado
+    out = dict(estruturado)
+    descricao = _texto(out.get("descricao"))
+    titulo = _texto(out.get("titulo"))
+    if not descricao:
+        return out
+
+    cta = _texto(out.get("cta"))
+    m_cta = re.search(
+        r"(?:^|\s)(abrir|acesse|acessar|saiba\s+mais|compre\s+agora|"
+        r"comprar\s+agora|ver\s+mais|conferir|instalar|baixar)\s*$",
+        descricao,
+        re.IGNORECASE,
+    )
+    if m_cta and not cta and len(descricao) > len(m_cta.group(1)) + 10:
+        cta = m_cta.group(1)
+        descricao = descricao[:m_cta.start()].rstrip(" ·•-–—")
+        out["cta"] = cta
+        out["descricao"] = descricao
+
+    m_ruido = _RUIDO_NUMEROS_MIDIA.search(descricao)
+    if not m_ruido:
+        return out
+    antes = descricao[:m_ruido.start()].strip()
+    depois = descricao[m_ruido.end():].strip()
+    # Fragmento garbled do vídeo logo antes dos números: palavra
+    # isolada com dígito/apóstrofo ("Comprar ou 4 Vender Ir 'essos").
+    tokens = antes.split()
+    corte = None
+    for i, token in enumerate(tokens):
+        if re.fullmatch(r"\d", token) or re.search(r"[A-Za-zÀ-ÿ]'[A-Za-zÀ-ÿ]", token) or token.startswith("'"):
+            corte = i
+            break
+    if corte is not None and corte >= 2:
+        # Volta o conector e a palavra anterior ("Comprar ou 4...").
+        inicio = corte
+        if tokens[corte - 1].casefold() in _CONECTORES_FRAGMENTO:
+            inicio = corte - 2
+        if inicio >= 2:
+            antes = " ".join(tokens[:inicio]).strip()
+    if (
+        cta
+        and titulo
+        and len(titulo.split()) <= 4
+        and not _texto(out.get("url_exibida"))
+        and len(antes.split()) >= 2
+        and depois
+    ):
+        out["url_exibida"] = titulo
+        out["titulo"] = antes
+        out["descricao"] = depois
+    elif depois or antes:
+        # Sem reorganizar, ao menos os números da mídia saem.
+        out["descricao"] = _texto(f"{antes} {depois}")
+    return out

@@ -1673,8 +1673,15 @@ def _cache_blob_ci_v291(user_id: str, coluna: str, valor) -> None:
 
 
 def _ler_blob_ci_dados_v291(user_id: str, coluna: str, *, forcar: bool = False,
-                            padrao=None):
-    """Lê uma coluna JSON grande no máximo uma vez a cada cinco minutos."""
+                            padrao=None, somente_leitura: bool = False):
+    """Lê uma coluna JSON grande no máximo uma vez a cada cinco minutos.
+
+    ``somente_leitura=True`` devolve a referência compartilhada do cache,
+    sem ``deepcopy``: o JSON de anúncios tem dezenas de MB e copiar a
+    cada rerun fazia o pai crescer ~200 MB por rerun até a hospedagem
+    matar o processo (30/12/2026 20:54 -03, pai em 2.871,0 MB). Quem
+    pede somente leitura não pode mutar o retorno.
+    """
     chave = (str(user_id or ""), str(coluna or ""))
     if not all(chave):
         return copy.deepcopy(padrao)
@@ -1683,6 +1690,8 @@ def _ler_blob_ci_dados_v291(user_id: str, coluna: str, *, forcar: bool = False,
             item = _ci_blob_cache_v291["dados"].get(chave)
             if item and time.monotonic() - item["quando"] < _CI_BLOB_TTL_SEG_V291:
                 _cache_memoria.tocar(_ci_blob_cache_v291["dados"], chave)
+                if somente_leitura:
+                    return item["valor"]
                 return copy.deepcopy(item["valor"])
             if item:
                 _ci_blob_cache_v291["dados"].pop(chave, None)
@@ -1695,7 +1704,9 @@ def _ler_blob_ci_dados_v291(user_id: str, coluna: str, *, forcar: bool = False,
     if valor is None:
         valor = copy.deepcopy(padrao)
     _cache_blob_ci_v291(user_id, coluna, valor)
-    return copy.deepcopy(valor)
+    # ``valor`` veio fresco do banco e o cache guardou a própria cópia:
+    # devolver a referência não compartilha nada com o cache.
+    return valor
 
 
 def _salvar_blob_ci_dados_v291(user_id: str, coluna: str, valor,
@@ -1955,7 +1966,8 @@ def _excluir_checkpoint_gads_r2(user_id: str, empresa: str) -> None:
     except Exception as exc:
         print(f"[GADS-OUTBOX-V194] falha ao remover empresa={empresa!r}: {exc!r}", flush=True)
 
-def _carregar_checkpoints_gads_r2(user_id: str) -> dict:
+def _carregar_checkpoints_gads_r2(user_id: str,
+                                  somente_leitura: bool = False) -> dict:
     """V233: retorna o cache canônico por empresa mantido no R2.
 
     O nome histórico ``checkpoint`` é preservado para não mover nem perder os
@@ -1973,7 +1985,13 @@ def _carregar_checkpoints_gads_r2(user_id: str) -> dict:
             and (time.monotonic() - float(_mem.get("quando") or 0)) < _GADS_R2_TTL_V250
             and isinstance(_mem.get("cache"), dict)
         ):
-            _cache_mem = copy.deepcopy(_mem["cache"])
+            # Somente leitura devolve a referência compartilhada: copiar
+            # os ~49 MB de anúncios a cada rerun engordava o pai até a
+            # queda de 30/12/2026 20:54 (-03). Quem pede não muta.
+            _cache_mem = (
+                _mem["cache"] if somente_leitura
+                else copy.deepcopy(_mem["cache"])
+            )
             print(
                 f"[EGRESS-MONITOR-V250] fonte=MEMORIA operacao=carregar_gads "
                 f"empresas={len(_cache_mem)} r2_download_evitado=1",
@@ -1989,7 +2007,10 @@ def _carregar_checkpoints_gads_r2(user_id: str) -> dict:
                 and (time.monotonic() - float(_mem.get("quando") or 0)) < _GADS_R2_TTL_V250
                 and isinstance(_mem.get("cache"), dict)
             ):
-                _cache_mem = copy.deepcopy(_mem["cache"])
+                _cache_mem = (
+                    _mem["cache"] if somente_leitura
+                    else copy.deepcopy(_mem["cache"])
+                )
                 print(
                     f"[EGRESS-MONITOR-V255] fonte=MEMORIA_APOS_ESPERA operacao=carregar_gads "
                     f"empresas={len(_cache_mem)} r2_download_duplicado_evitado=1",
@@ -2029,7 +2050,9 @@ def _carregar_checkpoints_gads_r2(user_id: str) -> dict:
                 _GADS_R2_MAX_USUARIOS,
                 agora=time.monotonic(), ttl_seg=_GADS_R2_TTL_V250,
             )
-        return copy.deepcopy(pendentes)
+        # ``pendentes`` veio fresco do R2 e o cache guardou a própria
+        # cópia: devolver a referência não compartilha com o cache.
+        return pendentes
     except Exception as exc:
         print(f"[GADS-OUTBOX-V194] falha ao listar: {exc!r}", flush=True)
         return pendentes
@@ -2037,12 +2060,14 @@ def _carregar_checkpoints_gads_r2(user_id: str) -> dict:
         _gads_r2_primeiro_carregamento_v255.release()
 
 
-def _carregar_gads_cache_preferindo_r2_v249(user_id: str, operacao: str = "gads") -> dict:
+def _carregar_gads_cache_preferindo_r2_v249(
+    user_id: str, operacao: str = "gads", somente_leitura: bool = False
+) -> dict:
     """Usa o R2 canônico e consulta o JSON legado só como contingência."""
     _uid = str(user_id or "").strip()
     if not _uid:
         return {}
-    _r2 = _carregar_checkpoints_gads_r2(_uid)
+    _r2 = _carregar_checkpoints_gads_r2(_uid, somente_leitura=somente_leitura)
     if _r2:
         print(
             f"[EGRESS-MONITOR-V249] operacao={operacao} fonte=R2 "
@@ -5569,7 +5594,9 @@ def _indexar_anuncios_por_video(user_id):
                         por_url.setdefault(("r2", chave), set()).add(anuncio_id)
 
     try:
-        incluir(_ler_blob_ci_dados_v291(user_id, "ads_cache", padrao={}))
+        incluir(_ler_blob_ci_dados_v291(
+            user_id, "ads_cache", padrao={}, somente_leitura=True
+        ))
     except Exception:
         pass
     try:
@@ -6161,7 +6188,15 @@ def _otimizar_memoria_app(contexto: str = "", agressivo: bool = False) -> float:
 # aguardando corretamente e nenhum worker rodando). A cada rerun, se o
 # RSS passar dos limiares, otimiza (agressivo no crítico), com throttle
 # para não limpar cache em todo rerun. Números só no log.
-_guarda_pai_estado = {"ultima_otimizacao": 0.0, "lock": threading.Lock()}
+@st.cache_resource(show_spinner=False)
+def _get_guarda_pai_estado() -> dict:
+    # Persistente entre reruns: um dict comum de módulo é recriado a
+    # cada rerun do Streamlit, o throttle nunca valia entre reruns e
+    # a guarda dependia de o rerun chegar até a chamada dela.
+    return {"ultima_otimizacao": 0.0, "lock": threading.Lock()}
+
+
+_guarda_pai_estado = _get_guarda_pai_estado()
 
 
 def _limite_rss_total_mb():
@@ -6181,14 +6216,11 @@ def _guarda_memoria_pai():
     _decisao = _ocr_memoria.decidir_guarda_pai(_rss, _limite_rss_total_mb())
     if _decisao == "ok":
         return
-    _intervalo = (
-        _ocr_memoria.GUARDA_PAI_INTERVALO_CRITICO_SEG
-        if _decisao == "critico"
-        else _ocr_memoria.GUARDA_PAI_INTERVALO_OTIMIZAR_SEG
-    )
     _agora = time.monotonic()
     with _guarda_pai_estado["lock"]:
-        if (_agora - _guarda_pai_estado["ultima_otimizacao"]) < _intervalo:
+        if not _ocr_memoria.pode_otimizar_guarda_pai(
+            _decisao, _agora - _guarda_pai_estado["ultima_otimizacao"]
+        ):
             return
         _guarda_pai_estado["ultima_otimizacao"] = _agora
     print(
@@ -6198,6 +6230,17 @@ def _guarda_memoria_pai():
     _otimizar_memoria_app(
         f"guarda do pai ({_decisao})", agressivo=_decisao == "critico"
     )
+
+
+# Guarda logo no início do rerun, antes da tela de login: a chamada
+# antiga ficava depois do st.stop() do login e de quase todo o arquivo,
+# então rerun deslogado (recuperação de senha, sessão expirada) nunca
+# passava pela guarda enquanto o pai crescia (queda de 30/12/2026
+# 20:54 -03: guarda atuou uma vez, 1.931,1 -> 938,4 MB, e depois os
+# reruns subiram até 2.871,0 MB sem nova atuação). A chamada antes do
+# menu/páginas continua valendo; o throttle persistente evita repetir
+# a otimização no mesmo rerun fora do crítico.
+_guarda_memoria_pai()
 
 
 def _marcar_atividades_aguardando_memoria(atividade_ids, mensagem, status="na_fila"):
@@ -29331,14 +29374,14 @@ elif st.session_state.pagina == "geral":
         _metricas_redes_dashboard = st.session_state.get("metricas_redes", {}) or {}
     try:
         ads_cache = _ler_blob_ci_dados_v291(
-            _uid_dashboard, "ads_cache", padrao={}
+            _uid_dashboard, "ads_cache", padrao={}, somente_leitura=True
         ) or {}
         st.session_state.ads_cache = ads_cache
     except Exception:
         ads_cache = st.session_state.get("ads_cache", {}) or {}
     try:
         _gads_cache_completo = _carregar_gads_cache_preferindo_r2_v249(
-            _uid_dashboard, "dashboard_cache_google"
+            _uid_dashboard, "dashboard_cache_google", somente_leitura=True
         ) or {}
         st.session_state.gads_cache = _gads_cache_completo
     except Exception:

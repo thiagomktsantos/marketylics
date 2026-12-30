@@ -19355,9 +19355,14 @@ if not st.session_state.logado:
                 animation: login-spinner-v221 .72s linear infinite;
                 box-sizing: border-box;
             }
-            section.main div.st-key-login_esqueci_senha div.stButton > button,
-            section.main div.st-key-login_esqueci_senha div.stButton > button:hover,
-            section.main div.st-key-login_esqueci_senha div.stButton > button:focus {
+            /* Links do login: mirar na classe st-key-<key> do container.
+               Os seletores antigos (section.main ... div.stButton > button)
+               nao casam mais com o DOM atual do Streamlit, entao nem o
+               :hover sublinhava; o visual so se mantinha pelo JS abaixo,
+               que tambem liga o sublinhado no mouseenter/mouseleave. */
+            div.st-key-login_esqueci_senha button,
+            div.st-key-login_esqueci_senha button:hover,
+            div.st-key-login_esqueci_senha button:focus {
                 background: transparent !important;
                 background-color: transparent !important;
                 color: #1683bd !important;
@@ -19373,9 +19378,9 @@ if not st.session_state.logado:
                 border-radius: 0 !important;
                 outline: none !important;
             }
-            section.main div.st-key-login_esqueci_senha div.stButton > button p,
-            section.main div.st-key-login_esqueci_senha div.stButton > button span,
-            section.main div.st-key-login_esqueci_senha div.stButton > button div {
+            div.st-key-login_esqueci_senha button p,
+            div.st-key-login_esqueci_senha button span,
+            div.st-key-login_esqueci_senha button div {
                 background: transparent !important;
                 color: inherit !important;
                 font-size: inherit !important;
@@ -19383,17 +19388,17 @@ if not st.session_state.logado:
                 padding: 0 !important;
                 margin: 0 !important;
             }
-            section.main div.st-key-login_esqueci_senha div.stButton > button:hover {
+            div.st-key-login_esqueci_senha button:hover {
                 color: #0e6f9f !important;
                 text-decoration: underline !important;
             }
-            section.main div.st-key-login_esqueci_senha div.stButton > button:hover p,
-            section.main div.st-key-login_esqueci_senha div.stButton > button:hover span,
-            section.main div.st-key-login_esqueci_senha div.stButton > button:hover div {
+            div.st-key-login_esqueci_senha button:hover p,
+            div.st-key-login_esqueci_senha button:hover span,
+            div.st-key-login_esqueci_senha button:hover div {
                 text-decoration: underline !important;
             }
-            section.main div.st-key-login_esqueci_senha,
-            section.main div.st-key-login_esqueci_senha div.stButton {
+            div.st-key-login_esqueci_senha,
+            div.st-key-login_esqueci_senha div[data-testid="stButton"] {
                 display: flex !important;
                 justify-content: center !important;
                 width: 100% !important;
@@ -19403,9 +19408,9 @@ if not st.session_state.logado:
                 padding: 0 !important;
                 text-align: center !important;
             }
-            section.main div.st-key-login_voltar_login div.stButton > button,
-            section.main div.st-key-login_voltar_login div.stButton > button:hover,
-            section.main div.st-key-login_voltar_login div.stButton > button:focus {
+            div.st-key-login_voltar_login button,
+            div.st-key-login_voltar_login button:hover,
+            div.st-key-login_voltar_login button:focus {
                 background: transparent !important;
                 background-color: transparent !important;
                 color: #1683bd !important;
@@ -19421,9 +19426,9 @@ if not st.session_state.logado:
                 border-radius: 0 !important;
                 outline: none !important;
             }
-            section.main div.st-key-login_voltar_login div.stButton > button p,
-            section.main div.st-key-login_voltar_login div.stButton > button span,
-            section.main div.st-key-login_voltar_login div.stButton > button div {
+            div.st-key-login_voltar_login button p,
+            div.st-key-login_voltar_login button span,
+            div.st-key-login_voltar_login button div {
                 background: transparent !important;
                 color: inherit !important;
                 font-size: inherit !important;
@@ -19431,17 +19436,17 @@ if not st.session_state.logado:
                 padding: 0 !important;
                 margin: 0 !important;
             }
-            section.main div.st-key-login_voltar_login div.stButton > button:hover {
+            div.st-key-login_voltar_login button:hover {
                 color: #0e6f9f !important;
                 text-decoration: underline !important;
             }
-            section.main div.st-key-login_voltar_login div.stButton > button:hover p,
-            section.main div.st-key-login_voltar_login div.stButton > button:hover span,
-            section.main div.st-key-login_voltar_login div.stButton > button:hover div {
+            div.st-key-login_voltar_login button:hover p,
+            div.st-key-login_voltar_login button:hover span,
+            div.st-key-login_voltar_login button:hover div {
                 text-decoration: underline !important;
             }
-            section.main div.st-key-login_voltar_login,
-            section.main div.st-key-login_voltar_login div.stButton {
+            div.st-key-login_voltar_login,
+            div.st-key-login_voltar_login div[data-testid="stButton"] {
                 display: flex !important;
                 justify-content: center !important;
                 align-items: center !important;
@@ -19518,9 +19523,9 @@ if not st.session_state.logado:
                 visibility: visible;
                 transform: translateY(0);
             }
-            section.main div.st-key-login_reenviar_confirmacao div.stButton > button,
-            section.main div.st-key-login_reenviar_confirmacao div.stButton > button:hover,
-            section.main div.st-key-login_reenviar_confirmacao div.stButton > button:focus {
+            div.st-key-login_reenviar_confirmacao button,
+            div.st-key-login_reenviar_confirmacao button:hover,
+            div.st-key-login_reenviar_confirmacao button:focus {
                 background: transparent !important;
                 background-color: transparent !important;
                 color: #1683bd !important;
@@ -19535,9 +19540,9 @@ if not st.session_state.logado:
                 border-radius: 0 !important;
                 outline: none !important;
             }
-            section.main div.st-key-login_reenviar_confirmacao div.stButton > button p,
-            section.main div.st-key-login_reenviar_confirmacao div.stButton > button span,
-            section.main div.st-key-login_reenviar_confirmacao div.stButton > button div {
+            div.st-key-login_reenviar_confirmacao button p,
+            div.st-key-login_reenviar_confirmacao button span,
+            div.st-key-login_reenviar_confirmacao button div {
                 background: transparent !important;
                 color: inherit !important;
                 font-size: inherit !important;
@@ -19545,17 +19550,17 @@ if not st.session_state.logado:
                 padding: 0 !important;
                 margin: 0 !important;
             }
-            section.main div.st-key-login_reenviar_confirmacao div.stButton > button:hover {
+            div.st-key-login_reenviar_confirmacao button:hover {
                 color: #1683bd !important;
                 text-decoration: underline !important;
             }
-            section.main div.st-key-login_reenviar_confirmacao div.stButton > button:hover p,
-            section.main div.st-key-login_reenviar_confirmacao div.stButton > button:hover span,
-            section.main div.st-key-login_reenviar_confirmacao div.stButton > button:hover div {
+            div.st-key-login_reenviar_confirmacao button:hover p,
+            div.st-key-login_reenviar_confirmacao button:hover span,
+            div.st-key-login_reenviar_confirmacao button:hover div {
                 text-decoration: underline !important;
             }
-            section.main div.st-key-login_reenviar_confirmacao,
-            section.main div.st-key-login_reenviar_confirmacao div.stButton {
+            div.st-key-login_reenviar_confirmacao,
+            div.st-key-login_reenviar_confirmacao div[data-testid="stButton"] {
                 display: flex !important;
                 justify-content: center !important;
                 width: 100% !important;
@@ -19573,31 +19578,31 @@ if not st.session_state.logado:
                os links do Entrar e um do outro, alinhados à esquerda.
                As margens negativas abaixo cancelam esse gap extra e o
                flex centraliza, reproduzindo o bloco original. */
-            section.main [data-testid="stElementContainer"]:has(.st-key-login_esqueci_senha),
-            section.main [data-testid="stElementContainer"]:has(.st-key-login_reenviar_confirmacao) {
+            [data-testid="stElementContainer"]:has(.st-key-login_esqueci_senha),
+            [data-testid="stElementContainer"]:has(.st-key-login_reenviar_confirmacao) {
                 display: flex !important;
                 justify-content: center !important;
                 width: 100% !important;
                 text-align: center !important;
             }
-            section.main [data-testid="stElementContainer"]:has(.st-key-login_esqueci_senha) {
+            [data-testid="stElementContainer"]:has(.st-key-login_esqueci_senha) {
                 margin-top: -42px !important;
             }
-            section.main [data-testid="stElementContainer"]:has(.st-key-login_reenviar_confirmacao) {
+            [data-testid="stElementContainer"]:has(.st-key-login_reenviar_confirmacao) {
                 margin-top: -14px !important;
                 margin-bottom: -18px !important;
             }
-            section.main div.st-key-login_esqueci_senha,
-            section.main div.st-key-login_reenviar_confirmacao,
-            section.main div.st-key-login_esqueci_senha div[data-testid="stButton"],
-            section.main div.st-key-login_reenviar_confirmacao div[data-testid="stButton"] {
+            div.st-key-login_esqueci_senha,
+            div.st-key-login_reenviar_confirmacao,
+            div.st-key-login_esqueci_senha div[data-testid="stButton"],
+            div.st-key-login_reenviar_confirmacao div[data-testid="stButton"] {
                 display: flex !important;
                 justify-content: center !important;
                 width: 100% !important;
                 text-align: center !important;
             }
-            section.main div.st-key-login_esqueci_senha div[data-testid="stButton"] > button,
-            section.main div.st-key-login_reenviar_confirmacao div[data-testid="stButton"] > button {
+            div.st-key-login_esqueci_senha div[data-testid="stButton"] > button,
+            div.st-key-login_reenviar_confirmacao div[data-testid="stButton"] > button {
                 background: transparent !important;
                 background-color: transparent !important;
                 color: #1683bd !important;
@@ -19704,6 +19709,35 @@ if not st.session_state.logado:
                 (function () {
                     var doc = window.parent.document;
 
+                    function ligarHoverLinkLogin(botao) {
+                        if (botao.dataset.hoverLinkLogin) return;
+                        botao.dataset.hoverLinkLogin = '1';
+                        function sublinhar(valor) {
+                            botao.style.setProperty(
+                                'text-decoration', valor, 'important'
+                            );
+                            botao.querySelectorAll('*').forEach(
+                                function (interno) {
+                                    interno.style.setProperty(
+                                        'text-decoration', valor, 'important'
+                                    );
+                                }
+                            );
+                        }
+                        botao.addEventListener('mouseenter', function () {
+                            sublinhar('underline');
+                        });
+                        botao.addEventListener('mouseleave', function () {
+                            sublinhar('none');
+                        });
+                        botao.addEventListener('focus', function () {
+                            sublinhar('underline');
+                        });
+                        botao.addEventListener('blur', function () {
+                            sublinhar('none');
+                        });
+                    }
+
                     function centralizarVoltarLogin() {
                         var botoes = Array.from(doc.querySelectorAll(
                             'div[data-testid="stButton"] button, div.stButton button'
@@ -19767,6 +19801,7 @@ if not st.session_state.logado:
                             container.style.setProperty('margin-left', 'auto', 'important');
                             container.style.setProperty('margin-right', 'auto', 'important');
                         }
+                        ligarHoverLinkLogin(botao);
                     }
 
                     centralizarVoltarLogin();
@@ -19825,6 +19860,35 @@ if not st.session_state.logado:
                 (function () {
                     var doc = window.parent.document;
 
+                    function ligarHoverLinkLogin(botao) {
+                        if (botao.dataset.hoverLinkLogin) return;
+                        botao.dataset.hoverLinkLogin = '1';
+                        function sublinhar(valor) {
+                            botao.style.setProperty(
+                                'text-decoration', valor, 'important'
+                            );
+                            botao.querySelectorAll('*').forEach(
+                                function (interno) {
+                                    interno.style.setProperty(
+                                        'text-decoration', valor, 'important'
+                                    );
+                                }
+                            );
+                        }
+                        botao.addEventListener('mouseenter', function () {
+                            sublinhar('underline');
+                        });
+                        botao.addEventListener('mouseleave', function () {
+                            sublinhar('none');
+                        });
+                        botao.addEventListener('focus', function () {
+                            sublinhar('underline');
+                        });
+                        botao.addEventListener('blur', function () {
+                            sublinhar('none');
+                        });
+                    }
+
                     function estilizarLinkLogin(texto, alinhamento, peso) {
                         var botoes = Array.from(doc.querySelectorAll(
                             'div[data-testid="stFormSubmitButton"] button, div[data-testid="stButton"] button, div.stButton button, form button'
@@ -19873,6 +19937,7 @@ if not st.session_state.logado:
                             caixa.style.setProperty('box-shadow', 'none', 'important');
                             caixa.style.setProperty('padding', '0', 'important');
                         }
+                        ligarHoverLinkLogin(botao);
                     }
 
                     function aplicar() {

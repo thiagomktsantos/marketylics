@@ -17028,6 +17028,45 @@ def login_supabase(email: str, senha: str):
     )
     return None, _mensagem_login(_ultimo_erro)
 
+def _descricao_erro_auth(exc) -> str:
+    """Detalha o erro de autenticação no log interno, sem e-mail nem URL.
+
+    A causa real (SMTP recusando, limite de envio, redirect não permitido)
+    precisa aparecer no log do servidor; para o usuário a mensagem continua
+    neutra, sem revelar se o endereço está cadastrado.
+    """
+    mensagem = str(exc or "").strip().replace("\n", " ")
+    mensagem = re.sub(r"https?://\S+", "[URL ocultada]", mensagem)
+    codigo = getattr(exc, "code", None) or getattr(exc, "status", None)
+    prefixo = f"{type(exc).__name__}"
+    if codigo:
+        prefixo += f" codigo={codigo}"
+    return f"{prefixo}: {mensagem[:500]}"
+
+def _url_retorno_auth() -> str:
+    """Endereço para onde o link do e-mail (recuperação/confirmação) volta.
+
+    Precisa estar na lista de Redirect URLs do Supabase
+    (Authentication > URL Configuration); fora da lista, o Supabase ignora
+    e usa a Site URL configurada no painel.
+    """
+    return str(
+        _secret_uso("AUTH_REDIRECT_URL", "https://marketylics.streamlit.app/")
+        or "https://marketylics.streamlit.app/"
+    ).strip()
+
+def _erro_limite_envio_email(exc) -> bool:
+    """Limite de envio de e-mails do Supabase (429 / rate limit)."""
+    texto = str(exc or "").lower()
+    codigo = str(getattr(exc, "code", "") or "").lower()
+    return (
+        "over_email_send_rate_limit" in texto
+        or "over_email_send_rate_limit" in codigo
+        or "email rate limit" in texto
+        or "rate limit" in texto
+        or getattr(exc, "status", None) == 429
+    )
+
 def enviar_recuperacao_senha(email: str):
     """Solicita ao Supabase o e-mail de redefinição de senha.
 
@@ -17035,9 +17074,21 @@ def enviar_recuperacao_senha(email: str):
     endereço está ou não cadastrado na plataforma.
     """
     try:
-        supabase.auth.reset_password_for_email(email.strip())
+        supabase.auth.reset_password_for_email(
+            email.strip(),
+            {"redirect_to": _url_retorno_auth()},
+        )
         return True, None
     except Exception as e:
+        print(
+            f"[AUTH-RECUPERACAO] falha ao enviar e-mail: {_descricao_erro_auth(e)}",
+            flush=True,
+        )
+        if _erro_limite_envio_email(e):
+            return False, (
+                "Muitas solicitações de recuperação em pouco tempo. "
+                "Aguarde alguns minutos e tente novamente."
+            )
         if _erro_supabase_transitorio(e):
             return False, (
                 "O serviço de recuperação está temporariamente indisponível. "
@@ -17048,9 +17099,22 @@ def enviar_recuperacao_senha(email: str):
 def reenviar_confirmacao_email(email: str):
     """Reenvia o e-mail de confirmação de cadastro pelo Supabase."""
     try:
-        supabase.auth.resend({"type": "signup", "email": email.strip()})
+        supabase.auth.resend({
+            "type": "signup",
+            "email": email.strip(),
+            "options": {"email_redirect_to": _url_retorno_auth()},
+        })
         return True, None
     except Exception as e:
+        print(
+            f"[AUTH-CONFIRMACAO] falha ao reenviar e-mail: {_descricao_erro_auth(e)}",
+            flush=True,
+        )
+        if _erro_limite_envio_email(e):
+            return False, (
+                "Muitas solicitações de confirmação em pouco tempo. "
+                "Aguarde alguns minutos e tente novamente."
+            )
         if _erro_supabase_transitorio(e):
             return False, (
                 "O serviço de confirmação está temporariamente indisponível. "
@@ -17060,9 +17124,13 @@ def reenviar_confirmacao_email(email: str):
 
 def cadastro_supabase(email: str, senha: str, nome: str = ""):
     try:
-        payload = {"email": email, "password": senha}
+        payload = {
+            "email": email,
+            "password": senha,
+            "options": {"email_redirect_to": _url_retorno_auth()},
+        }
         if nome.strip():
-            payload["options"] = {"data": {"full_name": nome.strip()}}
+            payload["options"]["data"] = {"full_name": nome.strip()}
         res = supabase.auth.sign_up(payload)
         if res.user and res.session:
             garantir_linha_usuario(res.user.id)

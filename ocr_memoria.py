@@ -62,25 +62,24 @@ def total_acima_do_limite(rss_pai_mb, rss_filho_mb, rss_netos_mb, limite_total_m
     return (pai + filho + netos) > limite
 
 
+# Memória é detalhe interno: os números ficam só no log ([FILA-MEMORIA] /
+# [OCR-MONITOR]). Para o usuário, espera e erro usam textos genéricos, os
+# mesmos das outras esperas da fila.
+MENSAGEM_AGUARDANDO_FILA = "Aguardando a vez na fila global de processamento."
+
+
 def mensagem_memoria_alta(rss_pai_mb, limite_total_mb=None, reserva_worker_mb=None):
-    limite = _numero_positivo(limite_total_mb, LIMITE_RSS_TOTAL_PADRAO_MB)
-    reserva = _numero_positivo(reserva_worker_mb, RESERVA_WORKER_PADRAO_MB)
     return (
-        "Memória da plataforma alta demais agora para gerar o OCR sem "
-        f"derrubar o app ({float(rss_pai_mb or 0):.0f} MB em uso; o OCR "
-        f"precisa de ~{reserva:.0f} MB livres dentro do limite de "
-        f"{limite:.0f} MB). Nenhum anúncio foi alterado. Aguarde alguns "
-        "minutos ou reinicie o app e clique em Refazer."
+        "Não foi possível gerar o OCR agora. Nenhum anúncio foi "
+        "alterado. Aguarde alguns minutos e clique em Refazer."
     )
 
 
 def mensagem_interrompido_por_memoria(rss_total_mb, limite_total_mb=None):
-    limite = _numero_positivo(limite_total_mb, LIMITE_RSS_TOTAL_PADRAO_MB)
     return (
-        "OCR interrompido para proteger a plataforma: a memória total "
-        f"chegou a {float(rss_total_mb or 0):.0f} MB (limite de "
-        f"{limite:.0f} MB). Os anúncios já concluídos foram salvos; "
-        "clique em Refazer para tentar os restantes."
+        "O OCR foi interrompido antes de terminar. Os anúncios já "
+        "concluídos foram salvos; clique em Refazer para tentar os "
+        "restantes."
     )
 
 
@@ -129,24 +128,12 @@ def mensagem_aguardando_memoria(
     reserva_mb=None,
     espera_max_seg=None,
 ):
-    """Status visível na atividade enquanto ela espera memória na fila."""
-    limite = _numero_positivo(limite_total_mb, LIMITE_RSS_TOTAL_PADRAO_MB)
-    reserva = _numero_positivo(reserva_mb, RESERVA_WORKER_PADRAO_MB)
-    espera_max = _numero_positivo(
-        espera_max_seg, ESPERA_MEMORIA_MAX_PADRAO_SEG
-    )
-    try:
-        decorrido = max(0.0, float(decorrido_seg or 0))
-    except (TypeError, ValueError):
-        decorrido = 0.0
-    return (
-        "Na fila aguardando memória: a plataforma está com "
-        f"{float(rss_pai_mb or 0):.0f} MB em uso e esta etapa precisa de "
-        f"~{reserva:.0f} MB livres dentro do limite de {limite:.0f} MB "
-        "para não derrubar o app. Otimizando a memória e conferindo de "
-        f"novo (esperando há {decorrido / 60:.0f} de "
-        f"{espera_max / 60:.0f} min no máximo)."
-    )
+    """Status visível na atividade enquanto ela espera na fila.
+
+    Genérico de propósito, igual ao das outras esperas: o motivo interno
+    (memória) e os números ficam só no log.
+    """
+    return MENSAGEM_AGUARDANDO_FILA
 
 
 def mensagem_espera_memoria_esgotada(
@@ -155,17 +142,12 @@ def mensagem_espera_memoria_esgotada(
     limite_total_mb=None,
     reserva_mb=None,
 ):
-    """Aviso final quando, mesmo otimizando, a memória não baixou."""
-    limite = _numero_positivo(limite_total_mb, LIMITE_RSS_TOTAL_PADRAO_MB)
-    reserva = _numero_positivo(reserva_mb, RESERVA_WORKER_PADRAO_MB)
-    espera_max = _numero_positivo(
-        espera_max_seg, ESPERA_MEMORIA_MAX_PADRAO_SEG
-    )
+    """Aviso final quando a espera na fila esgota o tempo máximo.
+
+    Sem detalhe interno: só o que o usuário pode fazer.
+    """
     return (
-        "A etapa ficou na fila aguardando memória por "
-        f"{espera_max / 60:.0f} min, otimizando a plataforma, mas a "
-        f"memória continuou alta demais ({float(rss_pai_mb or 0):.0f} MB "
-        f"em uso; precisa de ~{reserva:.0f} MB livres dentro do limite "
-        f"de {limite:.0f} MB). Nada foi perdido do que já estava salvo. "
-        "Aguarde alguns minutos ou reinicie o app e clique em Refazer."
+        "A etapa ficou aguardando na fila por muito tempo e não pôde "
+        "começar agora. Nada foi perdido do que já estava salvo. "
+        "Aguarde alguns minutos e clique em Refazer."
     )

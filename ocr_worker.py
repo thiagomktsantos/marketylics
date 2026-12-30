@@ -1890,6 +1890,75 @@ def _detectar_grade_cards_google_ads(img_bgr, reader, empresa: str=None):
     print(f'[OCR-DEBUG] grade-cards detectada: {len(cards)} card(s) -> {cards!r}', flush=True)
     return {'titulo': '', 'descricao': '', 'url_exibida': empresa or '', 'url_final': '', 'cta': '', 'cta_subtitulo': '', 'sitelinks': cards, '_debug_bandas': debug, '_layout_ocr': 'grade_cards'}
 
+def _detectar_anuncio_video_escuro(img_bgr, reader, empresa: str=None):
+    """Anúncio vertical de fundo escuro com miniatura de vídeo no meio.
+
+    Formato real (Funbuynet): logo/nome da empresa no topo, título
+    grande, vídeo com play no meio, descrição embaixo e barra "Abrir"
+    no rodapé. O texto de dentro da miniatura é da mídia e é
+    descartado; o nome da empresa vira cabeçalho (globo no card) e o
+    "Abrir" vira CTA. A classificação das linhas é lógica pura
+    compartilhada (`extensoes_gads.estruturar_anuncio_video_escuro`),
+    igual no app e no worker do Refazer.
+    """
+    import numpy as _np_ve
+
+    if img_bgr is None or getattr(img_bgr, "size", 0) == 0:
+        return None
+    h, w = img_bgr.shape[:2]
+    if h < 480 or w < 300 or (w / max(float(h), 1.0)) > 0.85:
+        return None
+    try:
+        _cinza = img_bgr.mean(axis=2)
+    except Exception:
+        return None
+    # Fundo escuro de verdade: maioria dos pixels escuros.
+    if float((_cinza < 100).mean()) < 0.55 or float(_cinza.mean()) > 95:
+        return None
+    _regiao_video = _detectar_regiao_foto_embutida(img_bgr)
+    if _regiao_video is None:
+        return None
+    try:
+        _ocr = reader.readtext(
+            img_bgr,
+            detail=1,
+            paragraph=False,
+            width_ths=0.55,
+            height_ths=0.55,
+            text_threshold=0.4,
+            low_text=0.25,
+            link_threshold=0.25,
+        )
+    except Exception as _exc:
+        print(f"[OCR-DEBUG] video-escuro: OCR falhou: {_exc!r}", flush=True)
+        return None
+    _caixas = []
+    for _item in _ocr or []:
+        if not _item or len(_item) < 3:
+            continue
+        _bbox, _txt, _conf = _item
+        _txt = _limpar_pontuacao_ocr((_txt or "").strip())
+        if not _txt:
+            continue
+        _xs = [float(p[0]) for p in _bbox]
+        _ys = [float(p[1]) for p in _bbox]
+        _caixas.append({
+            "texto": _txt,
+            "x0": min(_xs), "x1": max(_xs),
+            "y0": min(_ys), "y1": max(_ys),
+        })
+    _resultado = _extensoes_gads.estruturar_anuncio_video_escuro(
+        _caixas, w, h, empresa=empresa, regiao_video=_regiao_video
+    )
+    if _resultado is not None:
+        print(
+            f"[OCR-DEBUG] video-escuro detectado empresa={empresa!r} "
+            f"titulo={_resultado.get('titulo')!r} cta={_resultado.get('cta')!r}",
+            flush=True,
+        )
+    return _resultado
+
+
 def _detectar_display_foto_central(img_bgr, reader, empresa: str=None):
     """V124 — Display com cabeçalho em cima, FOTO CENTRAL grande e texto embaixo.
 
@@ -2366,6 +2435,9 @@ def _estruturar_anuncio_google_ads(img_bgr, reader, empresa: str=None):
     título nem descrição) — nesse caso quem chama deve cair no fallback
     de texto bruto, porque provavelmente não é um anúncio de texto
     padrão (ex: anúncio de Display/imagem)."""
+    _video_escuro = _detectar_anuncio_video_escuro(img_bgr, reader, empresa=empresa)
+    if _video_escuro is not None:
+        return _video_escuro
     _display_foto_central = _detectar_display_foto_central(img_bgr, reader, empresa=empresa)
     if _display_foto_central is not None:
         return _display_foto_central

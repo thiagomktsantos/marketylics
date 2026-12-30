@@ -3080,7 +3080,7 @@ def _buscar_proxima_atividade_worker(sb):
 def _buscar_midia_pendente_worker(sb, user_id: str, empresa: str):
     res = (
         sb.table("midias")
-        .select("id,url_cdn,url_origem")
+        .select("id,ad_id,url_cdn,url_origem")
         .eq("user_id", user_id)
         .eq("empresa", empresa)
         .eq("tipo", "imagem")
@@ -3151,8 +3151,10 @@ def _processar_atividade_worker(sb, atividade: dict):
         if not url_cdn:
             erros.append({
                 "id": midia_id,
+                "ad_id": str(midia.get("ad_id") or ""),
                 "etapa": "worker_externo",
                 "erro": "url_cdn ausente",
+                "url_origem": str(midia.get("url_origem") or ""),
             })
             # Não há coluna de erro garantida. Para evitar loop infinito,
             # encerra a atividade e deixa a mídia pendente para Refazer.
@@ -3241,6 +3243,7 @@ def _processar_atividade_worker(sb, atividade: dict):
             )
             erros.append({
                 "id": midia_id,
+                "ad_id": str(midia.get("ad_id") or ""),
                 "etapa": "worker_externo",
                 "erro": f"{type(exc).__name__}: {exc}",
                 "traceback": traceback.format_exc(limit=8),

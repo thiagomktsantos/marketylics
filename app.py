@@ -35,6 +35,7 @@ import diagnostico_ui as _diagnostico_ui
 import extensoes_gads as _extensoes_gads
 import ocr_memoria as _ocr_memoria
 import cache_memoria as _cache_memoria
+import detalhe_erro_midia as _detalhe_erro_midia
 
 # ---- Relatório em PDF: a mesma análise da plataforma, formatada ----
 # O PDF reproduz integralmente o texto exibido/exportado em cada tela
@@ -13210,7 +13211,8 @@ def _ocr_pendentes_background(user_id: str, empresa: str, atividade_id: str = No
                     _ids_falharam.append(_mid)
                     _diag = _r.get("diag") or {"etapa": "desconhecida", "erro": str(_r.get("erro") or "Falha sem diagnóstico.")}
                     _erros_detalhados.append({
-                        "id": _mid, "etapa": str(_diag.get("etapa") or "desconhecida"),
+                        "id": _mid, "ad_id": str(midia.get("ad_id") or ""),
+                        "etapa": str(_diag.get("etapa") or "desconhecida"),
                         "erro": str(_diag.get("erro") or _r.get("erro") or "Falha sem mensagem"),
                         "url_cdn": str(midia.get("url_cdn") or ""), "url_origem": str(midia.get("url_origem") or ""),
                         "tentativa_em": _agora_iso(),
@@ -13272,7 +13274,8 @@ def _ocr_pendentes_background(user_id: str, empresa: str, atividade_id: str = No
                 except Exception as _e_gravar:
                     _ids_falharam.append(_mid)
                     _erros_detalhados.append({
-                        "id": _mid, "etapa": "gravacao_banco",
+                        "id": _mid, "ad_id": str(midia.get("ad_id") or ""),
+                        "etapa": "gravacao_banco",
                         "erro": f"{type(_e_gravar).__name__}: {_e_gravar}",
                         "url_cdn": str(midia.get("url_cdn") or ""), "url_origem": str(midia.get("url_origem") or ""),
                         "tentativa_em": _agora_iso(),
@@ -58640,6 +58643,7 @@ html, body { background: transparent; overflow: hidden; }
                         _itens_erro_html = "".join(
                             '<li class="notif-erro-ocr-item">'
                             f'<div><span class="notif-mais-info-id">Mídia: {_esc_notif(_it.get("id") or "—")}</span></div>'
+                            f'<div><strong>Anúncio:</strong> {_esc_notif(_detalhe_erro_midia.ad_id_do_erro(_it) or "—")}</div>'
                             f'<div><strong>Etapa:</strong> {_esc_notif(_it.get("etapa") or "desconhecida")}</div>'
                             f'<div><strong>Erro:</strong> {_esc_notif(_it.get("erro") or "Falha sem mensagem")}</div>'
                             f'<div class="notif-erro-ocr-url"><strong>CDN:</strong> {_esc_notif(_it.get("url_cdn") or "—")}</div>'

@@ -9,7 +9,7 @@ matemática isoladamente, sem executar o app inteiro.
 from __future__ import annotations
 
 from collections import defaultdict
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 import math
 
 
@@ -571,6 +571,117 @@ ROTULOS_APIFY = {
     "meta_ads": "Facebook Ad Library Scraper",
     "google_ads": "Google Ads Scraper",
 }
+
+
+# Virada de preço do Google Ads Scraper anunciada pela Apify por
+# e-mail em 30/12/2026. Fica registrada para leitura e estimativa:
+# o preço novo só entra nas contas de coletas/projeções datadas de
+# 14/01/2027 em diante, nunca retroativamente. O custo real de cada
+# run continua sendo o usageTotalUsd medido no evento; esta tabela
+# não sobrescreve custo medido.
+DATA_VIRADA_PRECO_GOOGLE_ADS_APIFY = date(2027, 1, 14)
+PRECOS_GOOGLE_ADS_APIFY = (
+    {
+        "vigente_de": None,
+        "vigente_ate": date(2027, 1, 13),
+        "por_1000_anuncios_usd": 1.30,
+        "inicio_execucao_usd": 0.005,
+    },
+    {
+        "vigente_de": DATA_VIRADA_PRECO_GOOGLE_ADS_APIFY,
+        "vigente_ate": None,
+        "por_1000_anuncios_usd": 1.40,
+        "inicio_execucao_usd": 0.00005,
+    },
+)
+
+
+def _data_local_uso(quando):
+    """Data local (America/Fortaleza, UTC-3) de date/datetime/texto ISO."""
+    if quando is None:
+        return (datetime.now(timezone.utc) - timedelta(hours=3)).date()
+    if isinstance(quando, datetime):
+        instante = quando
+        if instante.tzinfo is None:
+            instante = instante.replace(tzinfo=timezone.utc)
+        return (instante - timedelta(hours=3)).date()
+    if isinstance(quando, date):
+        return quando
+    texto = str(quando).strip()
+    try:
+        instante = datetime.fromisoformat(texto.replace("Z", "+00:00"))
+    except ValueError:
+        return date.fromisoformat(texto[:10])
+    if instante.tzinfo is None:
+        # Texto sem fuso já é a data local registrada.
+        return instante.date()
+    return (instante - timedelta(hours=3)).date()
+
+
+def preco_google_ads_apify(quando=None):
+    """Preço do Google Ads Scraper vigente na data informada.
+
+    Antes de 14/01/2027 vale o preço antigo; no dia da virada e
+    depois, o novo. Sem data, usa hoje no fuso local.
+    """
+    dia = _data_local_uso(quando)
+    for preco in PRECOS_GOOGLE_ADS_APIFY:
+        if preco["vigente_de"] is not None and dia < preco["vigente_de"]:
+            continue
+        if preco["vigente_ate"] is not None and dia > preco["vigente_ate"]:
+            continue
+        return {**preco, "data_consulta": dia}
+    return {**PRECOS_GOOGLE_ADS_APIFY[-1], "data_consulta": dia}
+
+
+def custo_estimado_coleta_google_ads_apify(anuncios, quando=None, execucoes=1):
+    """Estimativa de uma coleta do Google pelo preço vigente na data.
+
+    Estimativa apenas: o custo real do run é o medido no evento.
+    """
+    preco = preco_google_ads_apify(quando)
+    total_anuncios = max(0.0, _numero(anuncios))
+    total_execucoes = max(0.0, _numero(execucoes))
+    return (
+        total_anuncios / 1000 * preco["por_1000_anuncios_usd"]
+        + total_execucoes * preco["inicio_execucao_usd"]
+    )
+
+
+def estimar_custo_google_ads_apify_periodo(
+    anuncios_por_execucao, execucoes_por_dia, inicio, fim_exclusivo
+):
+    """Estimativa de coletas Google num período, dividindo na virada.
+
+    Cada dia do período usa o preço vigente naquele dia: num período
+    que cruza 14/01/2027 (ex.: janeiro/2027), os dias até 13/01 usam
+    o preço antigo e os de 14/01 em diante o novo.
+    """
+    dia = _data_local_uso(inicio)
+    fim = _data_local_uso(fim_exclusivo)
+    resultado = {
+        "custo_total_usd": 0.0,
+        "dias_preco_antigo": 0,
+        "dias_preco_novo": 0,
+        "custo_preco_antigo_usd": 0.0,
+        "custo_preco_novo_usd": 0.0,
+    }
+    while dia < fim:
+        custo_dia = custo_estimado_coleta_google_ads_apify(
+            max(0.0, _numero(anuncios_por_execucao))
+            * max(0.0, _numero(execucoes_por_dia)),
+            dia,
+            execucoes=max(0.0, _numero(execucoes_por_dia)),
+        )
+        if dia < DATA_VIRADA_PRECO_GOOGLE_ADS_APIFY:
+            resultado["dias_preco_antigo"] += 1
+            resultado["custo_preco_antigo_usd"] += custo_dia
+        else:
+            resultado["dias_preco_novo"] += 1
+            resultado["custo_preco_novo_usd"] += custo_dia
+        resultado["custo_total_usd"] += custo_dia
+        dia += timedelta(days=1)
+    return resultado
 
 
 def rotulo_apify(evento):

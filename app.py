@@ -18990,53 +18990,6 @@ if not st.session_state.logado:
                 padding: 0 !important;
                 text-align: center !important;
             }
-            /* Espaçamento/alinhamento originais dos links do login (antes
-               do PR #42 eles eram um bloco HTML centralizado com
-               margin-top:-28px e 7px entre as linhas). Como botões do
-               Streamlit, cada um vira um elemento separado e o gap do
-               bloco vertical (form -> iframe -> botão -> botão) afastava
-               os links do Entrar e um do outro, alinhados à esquerda.
-               As margens negativas abaixo cancelam esse gap extra e o
-               flex centraliza, reproduzindo o bloco original. */
-            section.main [data-testid="stElementContainer"]:has(.st-key-login_esqueci_senha),
-            section.main [data-testid="stElementContainer"]:has(.st-key-login_reenviar_confirmacao) {
-                display: flex !important;
-                justify-content: center !important;
-                width: 100% !important;
-                text-align: center !important;
-            }
-            section.main [data-testid="stElementContainer"]:has(.st-key-login_esqueci_senha) {
-                margin-top: -42px !important;
-            }
-            section.main [data-testid="stElementContainer"]:has(.st-key-login_reenviar_confirmacao) {
-                margin-top: -22px !important;
-            }
-            section.main div.st-key-login_esqueci_senha,
-            section.main div.st-key-login_reenviar_confirmacao,
-            section.main div.st-key-login_esqueci_senha div[data-testid="stButton"],
-            section.main div.st-key-login_reenviar_confirmacao div[data-testid="stButton"] {
-                display: flex !important;
-                justify-content: center !important;
-                width: 100% !important;
-                text-align: center !important;
-            }
-            section.main div.st-key-login_esqueci_senha div[data-testid="stButton"] > button,
-            section.main div.st-key-login_reenviar_confirmacao div[data-testid="stButton"] > button {
-                background: transparent !important;
-                background-color: transparent !important;
-                color: #1683bd !important;
-                border: none !important;
-                box-shadow: none !important;
-                min-height: 24px !important;
-                padding: 0 !important;
-                width: auto !important;
-                margin-left: auto !important;
-                margin-right: auto !important;
-                font-size: 13px !important;
-                text-align: center !important;
-                border-radius: 0 !important;
-                outline: none !important;
-            }
             </style>
             """, unsafe_allow_html=True)
 
@@ -19319,33 +19272,6 @@ if not st.session_state.logado:
                             'Não recebeu o e-mail de confirmação? Clique aqui',
                             'center',
                             '400'
-                        );
-
-                        // Reproduz o bloco original de links (centralizado,
-                        // junto do Entrar): cancela o gap que o Streamlit
-                        // põe entre form, iframe e cada botão-link.
-                        [['login_esqueci_senha', '-42px'],
-                         ['login_reenviar_confirmacao', '-22px']].forEach(
-                            function (par) {
-                                var chave = doc.querySelector(
-                                    'div.st-key-' + par[0]
-                                );
-                                if (!chave) return;
-                                chave.style.setProperty('display', 'flex', 'important');
-                                chave.style.setProperty('justify-content', 'center', 'important');
-                                chave.style.setProperty('width', '100%', 'important');
-                                chave.style.setProperty('text-align', 'center', 'important');
-                                var elemento = chave.closest(
-                                    'div[data-testid="stElementContainer"]'
-                                );
-                                if (elemento) {
-                                    elemento.style.setProperty('display', 'flex', 'important');
-                                    elemento.style.setProperty('justify-content', 'center', 'important');
-                                    elemento.style.setProperty('width', '100%', 'important');
-                                    elemento.style.setProperty('margin-top', par[1], 'important');
-                                    elemento.style.setProperty('text-align', 'center', 'important');
-                                }
-                            }
                         );
 
                         var botaoEntrar = Array.from(doc.querySelectorAll('form button')).find(
@@ -25095,6 +25021,74 @@ div[data-testid="stMetric"] {
                 "dias do mês. No primeiro mês de medição ela tende a "
                 "subestimar, porque a medição começou no meio do mês."
             )
+            if mes_atual_chave == "2027-01":
+                st.caption(
+                    "Janeiro/2027 é dividido pela virada de preço do "
+                    "Google Ads Scraper da Apify: coletas até 13/01 usam o "
+                    "preço antigo (US$ 1,30/1.000 anúncios + US$ 0,005 por "
+                    "início) e de 14/01 em diante o novo (US$ 1,40/1.000 + "
+                    "US$ 0,00005 por início). O custo medido acima já traz "
+                    "o valor real de cada run; a estimativa abaixo é só "
+                    "para o restante do mês, com cada dia no seu preço."
+                )
+                eventos_google_mes = [
+                    evento for evento in eventos_mensais
+                    if str(evento.get("fornecedor") or "") == "apify"
+                    and _uso.rotulo_apify(evento) == "Google Ads Scraper"
+                    and str(evento.get("operacao") or "")
+                    != "snapshot_oficial"
+                    and str(evento.get("criado_em") or "")[:7]
+                    == mes_atual_chave
+                ]
+                if eventos_google_mes and projecao["dias_decorridos"]:
+                    runs_google_mes = len(eventos_google_mes)
+                    itens_google_mes = sum(
+                        _uso._numero(evento.get("quantidade"))
+                        for evento in eventos_google_mes
+                    )
+                    hoje_mensal = (
+                        datetime.datetime.now(datetime.timezone.utc)
+                        - datetime.timedelta(hours=3)
+                    ).date()
+                    estimativa_restante_google = (
+                        _uso.estimar_custo_google_ads_apify_periodo(
+                            itens_google_mes / runs_google_mes,
+                            runs_google_mes / projecao["dias_decorridos"],
+                            hoje_mensal + datetime.timedelta(days=1),
+                            _uso.periodo_mes(mes_atual_chave)[1],
+                        )
+                    )
+                    st.caption(
+                        "Estimativa das coletas Google restantes em janeiro, "
+                        "pelo ritmo medido até hoje ("
+                        f"{runs_google_mes} runs, "
+                        f"{itens_google_mes / runs_google_mes:.0f} anúncios "
+                        "por run em média): "
+                        + _uso.formatar_usd(
+                            estimativa_restante_google["custo_total_usd"]
+                        )
+                        + f" — {estimativa_restante_google['dias_preco_antigo']} "
+                        "dia(s) no preço antigo ("
+                        + _uso.formatar_usd(
+                            estimativa_restante_google[
+                                "custo_preco_antigo_usd"
+                            ]
+                        )
+                        + f") e {estimativa_restante_google['dias_preco_novo']} "
+                        "dia(s) no preço novo ("
+                        + _uso.formatar_usd(
+                            estimativa_restante_google["custo_preco_novo_usd"]
+                        )
+                        + ")."
+                    )
+        elif mes_referencia == "2027-01":
+            st.caption(
+                "Janeiro/2027 é dividido pela virada de preço do Google "
+                "Ads Scraper da Apify: até 13/01 vale o preço antigo "
+                "(US$ 1,30/1.000 anúncios + US$ 0,005 por início) e de "
+                "14/01 em diante o novo (US$ 1,40/1.000 + US$ 0,00005 por "
+                "início). O custo do mês acima é o medido, run a run."
+            )
 
         # Cotas do mês de referência cruzadas com o custo medido do mesmo mês.
         rotulos_acoes_cota = {
@@ -26111,6 +26105,74 @@ div[data-testid="stMetric"] {
         )
         cols[2].metric("RAM da conta (foto)", "0 MB", "de 16 GB")
         cols[3].metric("Foto enviada em", "17/12/2026", foto_apify["periodo"])
+        st.markdown("#### Preço registrado — Google Ads Scraper")
+        st.caption(
+            "Virada anunciada pela Apify por e-mail em 30/12/2026. O preço "
+            "novo só entra nas estimativas de coletas datadas de "
+            "14/01/2027 em diante; antes disso vale o preço antigo, sem "
+            "aplicar o novo retroativamente. O custo real de cada run "
+            "continua sendo o retornado pela Apify e medido no evento — "
+            "esta tabela é registro e estimativa, não sobrescreve o medido."
+        )
+        _tabela_admin([
+            {
+                "Vigência": (
+                    "Até 13/01/2027"
+                    if preco["vigente_ate"] is not None
+                    else "A partir de 14/01/2027"
+                ),
+                "Por 1.000 anúncios (US$)": preco["por_1000_anuncios_usd"],
+                "Início de execução (US$)": preco["inicio_execucao_usd"],
+            }
+            for preco in _uso.PRECOS_GOOGLE_ADS_APIFY
+        ])
+        preco_google_hoje = _uso.preco_google_ads_apify(hoje_local_apify)
+        cols = st.columns(3)
+        cols[0].metric(
+            "Preço vigente hoje (Google)",
+            f"US$ {preco_google_hoje['por_1000_anuncios_usd']:.2f}".replace(
+                ".", ","
+            ),
+            "por 1.000 anúncios · início de execução "
+            + f"US$ {preco_google_hoje['inicio_execucao_usd']:.5f}".replace(
+                ".", ","
+            ),
+        )
+        for coluna, tamanho_coleta in zip(cols[1:], (100, 1000)):
+            coluna.metric(
+                f"Estimativa coleta de {tamanho_coleta} anúncios",
+                _uso.formatar_usd(
+                    _uso.custo_estimado_coleta_google_ads_apify(
+                        tamanho_coleta, hoje_local_apify
+                    )
+                ),
+                "pelo preço vigente hoje",
+            )
+        _tabela_admin([
+            {
+                "Anúncios na coleta": tamanho,
+                "Estimativa até 13/01/2027 (US$)": round(
+                    _uso.custo_estimado_coleta_google_ads_apify(
+                        tamanho, _uso.DATA_VIRADA_PRECO_GOOGLE_ADS_APIFY
+                        - datetime.timedelta(days=1)
+                    ),
+                    6,
+                ),
+                "Estimativa de 14/01/2027 em diante (US$)": round(
+                    _uso.custo_estimado_coleta_google_ads_apify(
+                        tamanho, _uso.DATA_VIRADA_PRECO_GOOGLE_ADS_APIFY
+                    ),
+                    6,
+                ),
+                "Estimativa vigente hoje (US$)": round(
+                    _uso.custo_estimado_coleta_google_ads_apify(
+                        tamanho, hoje_local_apify
+                    ),
+                    6,
+                ),
+            }
+            for tamanho in (50, 100, 500, 1000)
+        ])
         st.markdown("#### Medido pela plataforma nesta janela")
         cols = st.columns(4)
         cols[0].metric(

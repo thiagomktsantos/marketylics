@@ -50,3 +50,62 @@ class TestTotalAcimaDoLimite(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestDecidirEsperaMemoria(unittest.TestCase):
+    def test_caso_da_queda_espera_em_vez_de_recusar(self):
+        # Log de 30/12/2026: pai em 2.346 MB — espera na fila otimizando.
+        self.assertEqual(
+            ocr_memoria.decidir_espera_memoria(2346.0, decorrido_seg=0),
+            "esperar",
+        )
+        self.assertEqual(
+            ocr_memoria.decidir_espera_memoria(2346.0, decorrido_seg=600),
+            "esperar",
+        )
+
+    def test_apos_otimizar_e_baixar_libera(self):
+        # Memória baixou para caber pai + reserva (700) no limite (2.600).
+        self.assertEqual(
+            ocr_memoria.decidir_espera_memoria(1900.0, decorrido_seg=120),
+            "liberar",
+        )
+        self.assertEqual(
+            ocr_memoria.decidir_espera_memoria(420.0, decorrido_seg=0),
+            "liberar",
+        )
+
+    def test_desiste_so_apos_tempo_maximo(self):
+        self.assertEqual(
+            ocr_memoria.decidir_espera_memoria(2346.0, decorrido_seg=900),
+            "desistir",
+        )
+        self.assertEqual(
+            ocr_memoria.decidir_espera_memoria(
+                2346.0, decorrido_seg=61, espera_max_seg=60
+            ),
+            "desistir",
+        )
+        # Valor inválido de espera máxima cai no padrão de 15 min.
+        self.assertEqual(
+            ocr_memoria.decidir_espera_memoria(
+                2346.0, decorrido_seg=61, espera_max_seg="x"
+            ),
+            "esperar",
+        )
+
+    def test_rss_desconhecido_libera(self):
+        self.assertEqual(
+            ocr_memoria.decidir_espera_memoria(0, decorrido_seg=9999),
+            "liberar",
+        )
+
+    def test_mensagens_da_espera(self):
+        aguardando = ocr_memoria.mensagem_aguardando_memoria(
+            2346.0, decorrido_seg=120
+        )
+        self.assertIn("Na fila aguardando memória", aguardando)
+        self.assertIn("2.346".replace(".", "") , aguardando.replace(".", ""))
+        esgotada = ocr_memoria.mensagem_espera_memoria_esgotada(2346.0)
+        self.assertIn("aguardando memória por 15 min", esgotada)
+        self.assertIn("Refazer", esgotada)

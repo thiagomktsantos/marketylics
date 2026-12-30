@@ -4547,7 +4547,11 @@ def _verificar_cc_youtube_background_v151(user_id: str, atividade_id: str = None
             atividade_ids_espera=([atividade_id] if atividade_id else []),
             descricao="CC YOUTUBE",
         )
-        _ticket_cc_v195 = _entrar_fila_acao_pesada("CC YOUTUBE", "Google Ads")
+        _ticket_cc_v195 = _entrar_fila_acao_pesada(
+            "CC YOUTUBE", "Google Ads",
+            atividade_ids=([atividade_id] if atividade_id else []),
+            reserva_mb=200,
+        )
         _cache_atual = _carregar_gads_cache_preferindo_r2_v249(
             user_id, "verificar_cc_youtube_automatico"
         )
@@ -5712,7 +5716,11 @@ def _transcrever_pendentes_background(user_id: str, empresa: str, atividade_id: 
                 espera = proximo_lote[0] - time.monotonic()
                 if espera > 0:
                     time.sleep(espera)
-                ticket_recuperacao = _entrar_fila_acao_pesada("RECUPERAÇÃO DE TRANSCRIÇÕES", empresa)
+                ticket_recuperacao = _entrar_fila_acao_pesada(
+                    "RECUPERAÇÃO DE TRANSCRIÇÕES", empresa,
+                    atividade_ids=([atividade_id] if atividade_id else []),
+                    reserva_mb=500,
+                )
                 inicio_lote = time.monotonic()
                 cursor_recuperacao = pendentes[-1]["id"]
                 ids_lote = [midia["id"] for midia in pendentes]
@@ -5872,7 +5880,11 @@ def _transcrever_pendentes_na_fila_global(user_id: str, empresa: str, atividade_
         return
     _ticket = None
     try:
-        _ticket = _entrar_fila_acao_pesada("TRANSCRIÇÃO", empresa)
+        _ticket = _entrar_fila_acao_pesada(
+            "TRANSCRIÇÃO", empresa,
+            atividade_ids=([atividade_id] if atividade_id else []),
+            reserva_mb=500,
+        )
         if atividade_id:
             atualizar_atividade(atividade_id, "em_andamento", {
                 "empresa": empresa,
@@ -5893,6 +5905,13 @@ def _transcrever_pendentes_na_fila_global(user_id: str, empresa: str, atividade_
             return
 
         _transcrever_pendentes_background(user_id, empresa, atividade_id, tentar_sem_texto)
+    except RuntimeError as _exc_memoria_transcricao:
+        if _ticket is not None:
+            raise
+        # Atividade já marcada em erro com o aviso; só libera a trava local.
+        print(f"[FILA-MEMORIA] transcrição não iniciou: {_exc_memoria_transcricao}", flush=True)
+        with _lock_transcricao_pendente:
+            _transcricoes_empresa_ativas_agora.discard((user_id, empresa))
     finally:
         if _ticket is not None:
             _sair_fila_acao_pesada(_ticket)
@@ -6040,6 +6059,145 @@ def _liberar_memoria_ocr(contexto: str = "") -> float:
     if contexto:
         print(f"[MEM-DEBUG] {contexto}: RSS={_rss:.1f} MB", flush=True)
     return _rss
+
+
+def _secret_float_memoria(nome, padrao):
+    try:
+        return float(st.secrets.get(nome, padrao))
+    except Exception:
+        return float(padrao)
+
+
+def _otimizar_memoria_app(contexto: str = "") -> float:
+    """Abre folga no app que já está rodando, sem quebrar a experiência.
+
+    Limpa o cache de dados do Streamlit (PDFs/consultas recalculáveis),
+    coleta lixo e devolve heap livre à libc. Não limpa cache_resource:
+    é lá que vivem a fila pesada, os runtimes persistentes e os modelos.
+    """
+    try:
+        st.cache_data.clear()
+    except Exception:
+        pass
+    return _liberar_memoria_ocr(contexto or "otimizar memoria do app")
+
+
+def _marcar_atividades_aguardando_memoria(atividade_ids, mensagem, status="na_fila"):
+    """Status visível na atividade enquanto espera memória, sem perder o
+    checkpoint já salvo (detalhes são lidos e mesclados)."""
+    for _aid in (atividade_ids or ()):
+        if not _aid:
+            continue
+        try:
+            _det = {}
+            try:
+                _r = (
+                    supabase.table("atividades").select("detalhes")
+                    .eq("id", _aid).limit(1).execute()
+                )
+                _det = ((_r.data or [{}])[0].get("detalhes") or {})
+            except Exception:
+                _det = {}
+            _det = dict(_det)
+            _det.update({
+                "aguardando_memoria": status == "na_fila",
+                "aguardando_fila_pesada": status == "na_fila",
+                "aviso": mensagem,
+                "mensagem_fila": mensagem,
+                "ultimo_heartbeat_em": _agora_iso(),
+            })
+            if status == "erro":
+                _det["motivo"] = mensagem
+            atualizar_atividade(_aid, status, _det)
+        except Exception:
+            pass
+
+
+def _aguardar_memoria_livre(descricao: str, reserva_mb=None, atividade_ids=()):
+    """Espera na fila até haver folga de memória, otimizando o app.
+
+    Retorna (True, "") quando pode iniciar sem atingir o teto, ou
+    (False, motivo) se o tempo máximo de espera esgotar mesmo otimizando.
+    Limites pelos secrets OCR_MAX_RSS_TOTAL_MB / OCR_RESERVA_WORKER_MB e
+    tempo máximo por FILA_PESADA_ESPERA_MEMORIA_MAX_SEG (padrão 900s).
+    """
+    _limite = _secret_float_memoria(
+        "OCR_MAX_RSS_TOTAL_MB", _ocr_memoria.LIMITE_RSS_TOTAL_PADRAO_MB
+    )
+    _reserva = (
+        float(reserva_mb)
+        if reserva_mb
+        else _secret_float_memoria(
+            "OCR_RESERVA_WORKER_MB", _ocr_memoria.RESERVA_WORKER_PADRAO_MB
+        )
+    )
+    _espera_max = _secret_float_memoria(
+        "FILA_PESADA_ESPERA_MEMORIA_MAX_SEG",
+        _ocr_memoria.ESPERA_MEMORIA_MAX_PADRAO_SEG,
+    )
+    _inicio = time.monotonic()
+    _ultima_otimizacao = None
+    while True:
+        _decorrido = time.monotonic() - _inicio
+        _rss = _rss_processo_mb()
+        _decisao = _ocr_memoria.decidir_espera_memoria(
+            _rss, _decorrido, _limite, _reserva, _espera_max
+        )
+        if _decisao == "liberar":
+            if _ultima_otimizacao is not None:
+                print(
+                    f"[FILA-MEMORIA] LIBERADO {descricao!r} apos "
+                    f"{_decorrido:.0f}s RSS_pai={_rss:.1f} MB",
+                    flush=True,
+                )
+            return True, ""
+        if _decisao == "desistir":
+            _motivo = _ocr_memoria.mensagem_espera_memoria_esgotada(
+                _rss, _espera_max, _limite, _reserva
+            )
+            print(
+                f"[FILA-MEMORIA] DESISTIU {descricao!r} apos "
+                f"{_decorrido:.0f}s RSS_pai={_rss:.1f} MB",
+                flush=True,
+            )
+            return False, _motivo
+        # Sem folga: otimiza o app que já está rodando (na entrada e a
+        # cada minuto) e confere de novo, com status visível na atividade.
+        if (
+            _ultima_otimizacao is None
+            or (time.monotonic() - _ultima_otimizacao)
+            >= _ocr_memoria.ESPERA_MEMORIA_OTIMIZAR_A_CADA_SEG
+        ):
+            _rss = _otimizar_memoria_app(f"fila aguardando memoria: {descricao}")
+            _ultima_otimizacao = time.monotonic()
+            _decorrido = time.monotonic() - _inicio
+            if _ocr_memoria.decidir_espera_memoria(
+                _rss, _decorrido, _limite, _reserva, _espera_max
+            ) == "liberar":
+                print(
+                    f"[FILA-MEMORIA] LIBERADO apos otimizar {descricao!r} "
+                    f"RSS_pai={_rss:.1f} MB",
+                    flush=True,
+                )
+                return True, ""
+        _mensagem = _ocr_memoria.mensagem_aguardando_memoria(
+            _rss, _decorrido, _limite, _reserva, _espera_max
+        )
+        print(
+            f"[FILA-MEMORIA] AGUARDANDO {descricao!r} "
+            f"RSS_pai={_rss:.1f} MB decorrido={_decorrido:.0f}s",
+            flush=True,
+        )
+        _marcar_atividades_aguardando_memoria(atividade_ids, _mensagem)
+        time.sleep(
+            max(
+                1.0,
+                min(
+                    float(_ocr_memoria.ESPERA_MEMORIA_INTERVALO_SEG),
+                    _espera_max - _decorrido,
+                ),
+            )
+        )
 
 
 def _get_easyocr():
@@ -12467,7 +12625,7 @@ _OCR_ISOLADO_TAMANHO_LOTE = 100  # V142: worker fica vivo; resultados são persi
 _OCR_ISOLADO_TIMEOUT_SEG = 3600
 
 
-def _executar_lote_ocr_isolado(empresa: str, itens: list, on_resultado=None) -> dict:
+def _executar_lote_ocr_isolado(empresa: str, itens: list, on_resultado=None, atividade_id=None) -> dict:
     """Executa uma imagem em processo Python externo e transmite o diagnóstico ao vivo.
 
     O stdout/stderr do worker NÃO fica mais preso em capture_output. Cada linha
@@ -12585,14 +12743,18 @@ def _executar_lote_ocr_isolado(empresa: str, itens: list, on_resultado=None) -> 
         )
     except Exception:
         _reserva_worker_mb = float(_ocr_memoria.RESERVA_WORKER_PADRAO_MB)
-    _rss_pai_antes = _liberar_memoria_ocr("antes worker OCR externo")
-    _pode_iniciar, _motivo_memoria = _ocr_memoria.pode_iniciar_worker(
-        _rss_pai_antes, _limite_rss_total_mb, _reserva_worker_mb
+    # Sem folga, espera na fila otimizando o app (não recusa de imediato
+    # nem sobe o worker para derrubar a plataforma). Só após o tempo
+    # máximo de espera o erro vira aviso na atividade.
+    _pode_iniciar, _motivo_memoria = _aguardar_memoria_livre(
+        f"OCR {empresa}",
+        reserva_mb=_reserva_worker_mb,
+        atividade_ids=([atividade_id] if atividade_id else []),
     )
     if not _pode_iniciar:
         print(
-            f"[OCR] BLOQUEADO POR MEMORIA empresa={empresa!r} "
-            f"RSS_pai={_rss_pai_antes:.1f} MB limite_total="
+            f"[OCR] MEMORIA NAO LIBEROU empresa={empresa!r} "
+            f"RSS_pai={_rss_processo_mb():.1f} MB limite_total="
             f"{_limite_rss_total_mb:.0f} MB reserva_worker="
             f"{_reserva_worker_mb:.0f} MB",
             flush=True,
@@ -13069,7 +13231,7 @@ def _ocr_pendentes_background(user_id: str, empresa: str, atividade_id: str = No
                 f"processadas={processadas}/{max(total, processadas)} RSS_pai={_rss_processo_mb():.1f} MB",
                 flush=True,
             )
-            _ret = _executar_lote_ocr_isolado(empresa, _payload, on_resultado=_persistir_resultado_incremental)
+            _ret = _executar_lote_ocr_isolado(empresa, _payload, on_resultado=_persistir_resultado_incremental, atividade_id=atividade_id)
 
             for _r in (_ret.get("resultados") or []):
                 _mid = str((_r or {}).get("id") or "")
@@ -13183,8 +13345,15 @@ def _esperar_coleta_prioritaria_v195(user_id: str, descricao: str = "pós-proces
         time.sleep(3.0)
 
 
-def _entrar_fila_acao_pesada(tipo: str, detalhe: str = ""):
-    """Entra na fila FIFO global e só retorna quando tiver exclusividade."""
+def _entrar_fila_acao_pesada(tipo: str, detalhe: str = "", atividade_ids=(), reserva_mb=None):
+    """Entra na fila FIFO global e só retorna quando tiver exclusividade
+    E memória suficiente para não atingir o teto.
+
+    Com a vez garantida, se o app já estiver com muita memória, a ação
+    fica na fila otimizando/conferindo (status visível na atividade) em
+    vez de iniciar e derrubar a plataforma. Se o tempo máximo de espera
+    esgotar, libera a vez, marca a atividade em erro com o aviso e
+    levanta RuntimeError — o app continua de pé."""
     _descricao = f"{tipo}{' · ' + detalhe if detalhe else ''}"
     _tid = threading.get_ident()
 
@@ -13218,7 +13387,17 @@ def _entrar_fila_acao_pesada(tipo: str, detalhe: str = ""):
             f"[FILA-PESADA] INICIO ticket={_meu_ticket} acao={_descricao!r}",
             flush=True,
         )
-        return _meu_ticket
+
+    _ok_memoria, _motivo_memoria = _aguardar_memoria_livre(
+        _descricao, reserva_mb=reserva_mb, atividade_ids=atividade_ids
+    )
+    if not _ok_memoria:
+        _marcar_atividades_aguardando_memoria(
+            atividade_ids, _motivo_memoria, status="erro"
+        )
+        _sair_fila_acao_pesada(_meu_ticket)
+        raise RuntimeError(_motivo_memoria)
+    return _meu_ticket
 
 
 def _sair_fila_acao_pesada(ticket=None):
@@ -13369,12 +13548,15 @@ def _worker_ocr_global():
     _ticket_fila_pesada = None
 
     _uid_fila = None
+    _atividade_fila = None
     try:
         with _fila_ocr_global.mutex:
             if _fila_ocr_global.queue:
                 _uid_fila = _fila_ocr_global.queue[0][0]
+                _atividade_fila = _fila_ocr_global.queue[0][2]
     except Exception:
         _uid_fila = None
+        _atividade_fila = None
 
     if _uid_fila:
         _esperar_coleta_prioritaria_v195(_uid_fila, "OCR")
@@ -13384,7 +13566,29 @@ def _worker_ocr_global():
             descricao="OCR",
         )
 
-    _ticket_fila_pesada = _entrar_fila_acao_pesada("OCR", "fila global")
+    try:
+        _ticket_fila_pesada = _entrar_fila_acao_pesada(
+            "OCR", "fila global",
+            atividade_ids=([_atividade_fila] if _atividade_fila else []),
+        )
+    except RuntimeError as _exc_memoria_ocr:
+        # Memória não liberou no tempo máximo: atividade já em erro com o
+        # aviso; descarta o item da frente e segue para o próximo da fila.
+        print(f"[FILA-MEMORIA] OCR não iniciou: {_exc_memoria_ocr}", flush=True)
+        try:
+            _uid_desc, _empresa_desc, _atividade_desc = _fila_ocr_global.get_nowait()
+            _job_release("ocr_gads", _uid_desc, _empresa_desc)
+            _fila_ocr_global.task_done()
+            with _lock_ocr_pendente:
+                _ocr_empresas_ativas_agora.discard((_uid_desc, _empresa_desc))
+        except Exception:
+            pass
+        with _lock_worker_ocr_global:
+            _worker_ocr_global_ativo[0] = False
+            if not _fila_ocr_global.empty():
+                _worker_ocr_global_ativo[0] = True
+                threading.Thread(target=_worker_ocr_global, daemon=True, name="ocr-global-worker").start()
+        return
     try:
         restante = _OCR_DELAY_PRIMEIRO_START_SEG - (time.monotonic() - _PROCESSO_INICIO_MONOTONIC)
         if restante > 0:
@@ -19984,7 +20188,20 @@ def _migrar_todas_empresas_sequencial(user_id: str, tarefas: list):
             descricao=f"MIGRAÇÃO {_detalhe}",
         )
 
-        _ticket_fila_pesada = _entrar_fila_acao_pesada("MIGRAÇÃO", _detalhe)
+        try:
+            _ticket_fila_pesada = _entrar_fila_acao_pesada(
+                "MIGRAÇÃO", _detalhe,
+                atividade_ids=[t[2] for t in tarefas if t[2]],
+                reserva_mb=300,
+            )
+        except RuntimeError as _exc_memoria_migracao:
+            # Atividades já em erro com o aviso; libera os jobs e encerra.
+            print(f"[FILA-MEMORIA] migração não iniciou: {_exc_memoria_migracao}", flush=True)
+            for _empresa_m, _entry_m, _atividade_m, _plataforma_m in tarefas:
+                _job_release(
+                    "migracao_midia", user_id, f"{_plataforma_m}:{_empresa_m}"
+                )
+            return
 
         print(
             f"[MIGR-DEBUG] migração liberada pela fila pesada: "

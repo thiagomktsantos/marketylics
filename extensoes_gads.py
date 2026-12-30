@@ -23,7 +23,19 @@ Aqui cada sitelink volta a ser um item inteiro:
   anúncio da amostra: aí as duas metades do mesmo anúncio viram o item
   inteiro (ou somem, se o inteiro já está na lista). Sem o inteiro
   conhecido, nada é juntado — duas extensões distintas e legítimas
-  nunca viram uma só por palpite.
+  nunca viram uma só por palpite;
+- o mesmo vale para a palavra curta que o OCR perdeu no início do
+  sitelink (``"Sheeran em São Paulo"``) e para o fragmento cortado na
+  borda da imagem (``"Ingressos"`` + ``"Shee"``): só viram o título
+  inteiro (``"Ed Sheeran em São Paulo"`` / ``"Ingressos Ed Sheeran"``)
+  quando esse inteiro foi lido em outro anúncio da amostra.
+
+Também mora aqui a lógica pura da leitura da fileira de botões
+(sitelinks em pílulas lado a lado) e da recuperação de texto curto
+perdido entre caixas do OCR, para poder ser testada sem EasyOCR:
+o vão entre duas pílulas é menor que o ``gap_minimo`` antigo, então a
+fileira não era detectada como botões e caía no fallback de vãos, que
+quebrava também onde a palavra curta tinha sumido.
 """
 
 import re
@@ -132,6 +144,91 @@ def _consolidar_titulos(titulos, inteiros) -> list:
     return titulos
 
 
+def _completar_com_inteiros_conhecidos(titulos, conhecidos) -> list:
+    """Completa fragmento usando título inteiro lido na amostra.
+
+    Dois casos reais do anúncio BuyTicket Brasil, em que o OCR perdeu
+    a palavra curta ``"Ed"`` e cortou o segundo botão na borda da
+    imagem: ``"Sheeran em São Paulo"`` (falta o início) e o par
+    ``"Ingressos"`` + ``"Shee"`` (fragmento cortado). Só completa
+    quando o título inteiro existe na amostra e é o único candidato —
+    sem essa evidência, o fragmento fica como foi lido, sem inventar
+    texto.
+    """
+    titulos = list(titulos or [])
+    conhecidos_unicos = {}
+    for titulo in conhecidos or []:
+        texto = _texto(titulo)
+        if texto:
+            conhecidos_unicos.setdefault(_chave(texto), texto)
+    if not conhecidos_unicos:
+        return titulos
+
+    mudou = True
+    while mudou:
+        mudou = False
+        # Falta o início: "Sheeran em São Paulo" -> inteiro conhecido
+        # que termina exatamente com esse título.
+        for indice, titulo in enumerate(titulos):
+            chave = _chave(titulo)
+            candidatos = [
+                inteiro for chave_inteiro, inteiro in conhecidos_unicos.items()
+                if chave_inteiro != chave
+                and chave_inteiro.endswith(" " + chave)
+                and len(inteiro.split()) - len(titulo.split()) <= 2
+            ]
+            if len(candidatos) != 1:
+                continue
+            inteiro = candidatos[0]
+            if any(_chave(t) == _chave(inteiro) for t in titulos):
+                titulos.pop(indice)
+            else:
+                titulos[indice] = inteiro
+            mudou = True
+            break
+        if mudou:
+            continue
+        # Par adjacente com fragmento curto cortado: "Ingressos" +
+        # "Shee" -> inteiro conhecido que começa com "Ingressos " e
+        # tem uma palavra da qual "Shee" é o começo.
+        for indice in range(len(titulos) - 1):
+            atual, seguinte = titulos[indice], titulos[indice + 1]
+            fragmento = _texto(seguinte)
+            if " " in fragmento or not 2 <= len(fragmento) <= 4:
+                continue
+            prefixo = _chave(atual) + " "
+            candidatos = []
+            for chave_inteiro, inteiro in conhecidos_unicos.items():
+                if not chave_inteiro.startswith(prefixo):
+                    continue
+                resto = inteiro.split()[len(atual.split()):]
+                if any(
+                    palavra.casefold().startswith(fragmento.casefold())
+                    and (
+                        palavra.casefold() != fragmento.casefold()
+                        or len(resto) > 1
+                    )
+                    for palavra in resto
+                ):
+                    candidatos.append(inteiro)
+            if len(candidatos) != 1:
+                continue
+            inteiro = candidatos[0]
+            resto_lista = [
+                t for i, t in enumerate(titulos)
+                if i not in (indice, indice + 1)
+            ]
+            if any(_chave(t) == _chave(inteiro) for t in resto_lista):
+                titulos = resto_lista
+            else:
+                titulos = (
+                    resto_lista[:indice] + [inteiro] + resto_lista[indice:]
+                )
+            mudou = True
+            break
+    return titulos
+
+
 def consolidar_fragmentos(listas_de_titulos) -> list:
     """Consolida os títulos de extensões de vários anúncios.
 
@@ -147,7 +244,13 @@ def consolidar_fragmentos(listas_de_titulos) -> list:
     inteiros = _inteiros_conhecidos(
         titulo for lista in listas for titulo in lista
     )
-    return [_consolidar_titulos(lista, inteiros) for lista in listas]
+    conhecidos = [titulo for lista in listas for titulo in lista]
+    return [
+        _completar_com_inteiros_conhecidos(
+            _consolidar_titulos(lista, inteiros), conhecidos
+        )
+        for lista in listas
+    ]
 
 
 def normalizar_sitelinks(sitelinks) -> list:
@@ -210,3 +313,192 @@ def titulos_extensoes(sitelinks) -> list:
     """Títulos inteiros das extensões, na ordem salva, sem quebrar no
     travessão. Duplicatas são preservadas; quem agrega decide deduplicar."""
     return [item["titulo"] for item in normalizar_sitelinks(sitelinks)]
+
+
+# ---------------------------------------------------------------------------
+# Leitura da fileira de botões e recuperação de texto curto (lógica pura)
+# ---------------------------------------------------------------------------
+
+def gap_minimo_fileira_botoes(altura_banda, altura_tipica_texto=None) -> int:
+    """Vão mínimo (px) para separar blocos numa banda de sitelinks.
+
+    Banda bem mais alta que a linha de texto típica é fileira de
+    pílulas: a borda da pílula torna as colunas contínuas dentro dela,
+    e o vão vazio entre duas pílulas é pequeno (8px num anúncio real
+    da BuyTicket Brasil, com pílula de 36px e texto de 14px). Com o
+    mínimo antigo (14px ou 0,9× a altura da banda) as pílulas
+    fundiam num bloco só e a fileira caía no fallback de vãos, que
+    fragmentava o segundo botão. Banda de texto comum mantém o
+    mínimo antigo, acima do espaço normal entre palavras.
+    """
+    altura = max(1, int(altura_banda or 1))
+    tipica = int(altura_tipica_texto or 0)
+    if tipica > 0 and altura > tipica * 1.6:
+        return max(6, round(tipica * 0.35))
+    return max(14, int(altura * 0.9))
+
+
+def grupos_de_colunas(xs_com_pixel, gap_minimo) -> list:
+    """Agrupa colunas com pixel em blocos (x_min, x_max).
+
+    Um vão vazio maior que ``gap_minimo`` quebra um bloco do próximo —
+    é assim que duas pílulas lado a lado viram dois sitelinks, em vez
+    de um texto grudado.
+    """
+    xs = sorted(int(x) for x in xs_com_pixel or [])
+    if not xs:
+        return []
+    grupos = []
+    x_ini = x_ant = xs[0]
+    for x in xs[1:]:
+        if x - x_ant > gap_minimo:
+            grupos.append((x_ini, x_ant))
+            x_ini = x
+        x_ant = x
+    grupos.append((x_ini, x_ant))
+    return grupos
+
+
+def limiar_vaos_relacionados(vaos):
+    """Limiar de vão para separar termos relacionados, ou None.
+
+    O separador perdido (``·``) deixa um vão bem mais largo que o
+    espaço entre palavras do mesmo termo. Mas palavra curta perdida
+    pelo OCR (o ``"Ed"`` de ``"Ingressos Ed Sheeran"``) também deixa
+    um vão largo — menor, porém, que o vão entre dois botões. Por
+    isso o limiar nunca fica abaixo de 65% do maior vão: no caso
+    real (vãos de palavra ~5px, vão do ``"Ed"`` perdido ~28px, vão
+    entre botões ~44px) só o vão entre botões separa, e
+    ``"Ingressos Shee"`` não fragmenta em dois sitelinks.
+    """
+    import math
+
+    ordenados = sorted(int(v) for v in vaos or [])
+    if not ordenados:
+        return None
+    melhor_idx = None
+    melhor_razao = 1.0
+    for i in range(len(ordenados) - 1):
+        razao = (ordenados[i + 1] + 1) / max(1, ordenados[i] + 1)
+        if razao > melhor_razao:
+            melhor_razao = razao
+            melhor_idx = i
+    if melhor_idx is None:
+        return None
+    limiar = ordenados[melhor_idx + 1]
+    if melhor_razao < 2.0 or limiar < 8:
+        return None
+    return max(limiar, math.ceil(ordenados[-1] * 0.65))
+
+
+def selecionar_texto_intervalo(caixas, x_esq, x_dir) -> str:
+    """Texto recuperado de um vão entre caixas do OCR.
+
+    ``caixas`` são ``(x_min, x_max, texto)`` da releitura sensível do
+    recorte com margem, já nas coordenadas do recorte original. Só
+    valem as caixas com centro dentro do vão ``[x_esq, x_dir]`` — a
+    margem existe para dar contexto ao OCR, mas pedaço da palavra
+    vizinha que vazar para dentro do recorte não pode entrar no
+    resultado (era isso que fazia a recuperação do ``"Ed"`` ser
+    rejeitada por vir longa demais, misturada com os vizinhos).
+    Aceita texto curto, proporcional à largura do vão: ``"Ed"`` num
+    vão de palavra e ``"com"`` no vão do domínio truncado.
+    """
+    largura = max(0, int(x_dir) - int(x_esq))
+    if largura < 2:
+        return ""
+    textos = []
+    for x_min, x_max, texto in caixas or []:
+        centro = (float(x_min) + float(x_max)) / 2
+        if x_esq <= centro <= x_dir and _texto(texto):
+            textos.append(_texto(texto))
+    if not textos:
+        return ""
+    texto = textos[0] if len(textos) == 1 else "".join(textos)
+    texto = texto.strip("'\"`´,.;:!?()[]{}/\\").strip()
+    if not texto or re.match(r"^\d", texto):
+        return ""
+    limite = max(3, largura // 6)
+    return texto if len(texto) <= limite else ""
+
+
+# ---------------------------------------------------------------------------
+# Domínio exibido truncado sem TLD ("www.buyticketbrasil/")
+# ---------------------------------------------------------------------------
+
+_DOMINIO_TRUNCADO = re.compile(
+    r"^(?P<prefixo>(?:https?://)?www\.)(?P<host>[a-z0-9-]+)/?$",
+    re.IGNORECASE,
+)
+_DOMINIO_COMPLETO = re.compile(
+    r"^(?:https?://)?www\.(?P<host>[a-z0-9-]+)"
+    r"(?P<tld>(?:\.[a-z]{2,})+)(?:/.*)?$",
+    re.IGNORECASE,
+)
+
+
+def completar_dominio_truncado(url, urls_conhecidas) -> str:
+    """Completa ``www.host/`` sem TLD usando domínio lido na amostra.
+
+    O OCR às vezes perde o ``".com"`` final do domínio exibido. Como
+    ``www.host/`` não é um domínio válido, e outro anúncio da mesma
+    amostra leu ``www.host.com/`` inteiro, completar com esse TLD é
+    usar evidência coletada, não inventar: se nenhum domínio
+    conhecido bate, ou se há mais de um TLD possível para o mesmo
+    host, devolve a URL como está.
+    """
+    texto = _texto(url)
+    truncado = _DOMINIO_TRUNCADO.match(texto)
+    if not truncado:
+        return texto
+    host = truncado.group("host").casefold()
+    candidatos = {}
+    for conhecida in urls_conhecidas or []:
+        for linha in str(conhecida or "").splitlines():
+            completo = _DOMINIO_COMPLETO.match(_texto(linha))
+            if completo and completo.group("host").casefold() == host:
+                tld = completo.group("tld").lower()
+                candidatos[tld] = (
+                    f"{truncado.group('prefixo')}"
+                    f"{truncado.group('host')}{tld}/"
+                )
+    if len(candidatos) == 1:
+        return next(iter(candidatos.values()))
+    return texto
+
+
+def consolidar_ocr_amostra(estruturados) -> list:
+    """Consolida OCR estruturado de vários anúncios da mesma amostra.
+
+    Aplica, com evidência da própria amostra: sitelinks fragmentados
+    ou sem a palavra curta inicial viram o título inteiro lido em
+    outro anúncio, e domínio exibido truncado sem TLD ganha o TLD
+    lido em outro anúncio. Sem evidência, nada muda. Devolve dicts
+    novos, sem alterar os originais.
+    """
+    itens = [dict(item or {}) for item in estruturados or []]
+    listas_titulos = []
+    for item in itens:
+        listas_titulos.append(titulos_extensoes(item.get("sitelinks")))
+    consolidados = consolidar_fragmentos(listas_titulos)
+    urls_conhecidas = [item.get("url_exibida") for item in itens]
+    for item, titulos in zip(itens, consolidados):
+        if titulos:
+            descricoes = {}
+            for sitelink in normalizar_sitelinks(item.get("sitelinks")):
+                descricoes.setdefault(
+                    _chave(sitelink["titulo"]), sitelink["descricao"]
+                )
+            item["sitelinks"] = [
+                {"titulo": titulo, "descricao": descricoes.get(_chave(titulo), "")}
+                for titulo in titulos
+            ]
+        linhas = []
+        for linha in str(item.get("url_exibida") or "").splitlines():
+            linhas.append(
+                completar_dominio_truncado(linha, urls_conhecidas)
+                if linha.strip() else linha
+            )
+        if linhas:
+            item["url_exibida"] = "\n".join(linhas)
+    return itens

@@ -7252,7 +7252,7 @@ def _pos_processar_ocr_estruturado_v281(d: dict) -> dict:
                 continue
         _sitelinks_v286.append(_atual_v286)
         _i_v286 += 1
-    out["sitelinks"] = _sitelinks_v286
+    out["sitelinks"] = _extensoes_gads.normalizar_sitelinks(_sitelinks_v286)
     return out
 
 def _detectar_cor_fundo_pagina(img_bgr):
@@ -7905,12 +7905,12 @@ def _recuperar_texto_no_intervalo(reader, recorte_bgr, x_esq: int, x_dir: int) -
     acima em `_ocr_banda` — pra maximizar a chance de ler algo tão
     pequeno quanto uma letra acentuada isolada (ex: "é").
 
-    Só aceita o resultado se vier CURTO (até 3 caracteres): o objetivo
-    aqui é recuperar uma palavra de uma letra só (com ou sem acento),
-    não arriscar duplicar/corromper texto de uma palavra vizinha que a
-    margem generosa possa ter incluído por engano — se vier mais longo
-    que isso, é mais seguro devolver vazio e deixar o texto original
-    (só com o espaço) do que arriscar lixo."""
+    Só aceita caixa com centro dentro do vão e texto curto,
+    proporcional à largura dele (ver
+    `extensoes_gads.selecionar_texto_intervalo`): o objetivo é
+    recuperar a palavra curta perdida (``"é"``, ``"Ed"``, o ``"com"``
+    do domínio truncado), não duplicar/corromper texto de uma palavra
+    vizinha que a margem generosa possa ter incluído por engano."""
     if x_dir - x_esq < 2:
         return ""
     margem = 10
@@ -7927,23 +7927,27 @@ def _recuperar_texto_no_intervalo(reader, recorte_bgr, x_esq: int, x_dir: int) -
     if not resultado:
         return ""
     resultado.sort(key=lambda item: item[0][0][0])
-    itens_texto = [(_bbox, (t or "").strip(), float(_conf or 0.0)) for _bbox, t, _conf in resultado if (t or "").strip()]
-    if not itens_texto:
-        return ""
-    textos = [t for _bbox, t, _conf in itens_texto]
-    texto = textos[0] if len(textos) == 1 else "".join(textos)
-    texto = texto.strip("'\"`´,.;:!?()[]{}").strip()
-    if not texto:
-        return ""
-
-    if re.match(r"^\d", texto):
+    # Só vale caixa com centro DENTRO do vão: a margem de contexto pode
+    # trazer pedaço da palavra vizinha, e era essa mistura que fazia a
+    # recuperação ser rejeitada por longa demais (ex.: o "Ed" de
+    # "Ingressos Ed Sheeran" vinha grudado nos vizinhos e sumia).
+    _caixas_intervalo = [
+        (
+            min(p[0] for p in _bbox) + x0,
+            max(p[0] for p in _bbox) + x0,
+            (t or "").strip(),
+        )
+        for _bbox, t, _conf in resultado if (t or "").strip()
+    ]
+    texto = _extensoes_gads.selecionar_texto_intervalo(
+        _caixas_intervalo, x_esq, x_dir
+    )
+    if texto:
         print(
-            f"[OCR-DEBUG] glifo recuperado rejeitado (começa por dígito): {texto!r}",
+            f"[OCR-DEBUG] texto curto recuperado no vão ({x_esq},{x_dir}): {texto!r}",
             flush=True,
         )
-        return ""
-
-    return texto if len(texto) <= 3 else ""
+    return texto
 
 def _reler_banda_ampliada_se_suspeita(reader, recorte_bgr, texto_atual: str) -> str:
     """Reprocessa uma banda em 2.5x somente quando aparecem artefatos
@@ -8129,7 +8133,7 @@ def _dividir_banda_em_botoes(img_bgr, y_min: int, y_max: int, gap_minimo: int = 
     if recorte_rgb.size == 0:
         return []
     if gap_minimo is None:
-        gap_minimo = max(14, int((y_max - y_min) * 0.9))
+        gap_minimo = _extensoes_gads.gap_minimo_fileira_botoes(y_max - y_min)
     coluna_tem_pixel = _np_botoes.any(recorte_rgb < 235, axis=2).any(axis=0)
     _cor_fundo_pagina_botoes = _detectar_cor_fundo_pagina(img_bgr)
     if _cor_fundo_pagina_botoes is not None:
@@ -8142,16 +8146,9 @@ def _dividir_banda_em_botoes(img_bgr, y_min: int, y_max: int, gap_minimo: int = 
     xs_com_pixel = _np_botoes.where(coluna_tem_pixel)[0]
     if len(xs_com_pixel) == 0:
         return []
-    grupos = []
-    x_ini = int(xs_com_pixel[0])
-    x_ant = int(xs_com_pixel[0])
-    for x in xs_com_pixel[1:]:
-        x = int(x)
-        if x - x_ant > gap_minimo:
-            grupos.append((x_ini, x_ant))
-            x_ini = x
-        x_ant = x
-    grupos.append((x_ini, x_ant))
+    grupos = _extensoes_gads.grupos_de_colunas(
+        [int(x) for x in xs_com_pixel], gap_minimo
+    )
     print(f"[OCR-DEBUG] _dividir_banda_em_botoes y=({y_min},{y_max}) altura_banda={y_max - y_min} gap_minimo={gap_minimo} -> {len(grupos)} bloco(s): {grupos}", flush=True)
     return grupos
 
@@ -8590,6 +8587,18 @@ def _ocr_banda(reader, img_bgr, y_min: int, y_max: int, x_min: int = None, x_max
     if _x_esq_primeira <= _LARGURA_MAX_VAO_GLIFO:
         if _detectar_hifen_no_intervalo(_recorte_primeira_linha, 0, _x_esq_primeira):
             partes.append("-")
+        elif _x_esq_primeira > 2 and _detectar_glifo_curto_no_intervalo(
+            _recorte_primeira_linha, 0, _x_esq_primeira
+        ):
+            # Palavra curta no início da linha que o CRAFT descartou
+            # (ex.: o "Ed" de "Ed Sheeran em São Paulo", primeiro
+            # botão da fileira) — mesma recuperação já feita entre
+            # caixas e no fim da linha, que faltava aqui.
+            _txt_inicio = _recuperar_texto_no_intervalo(
+                reader, _recorte_primeira_linha, 0, _x_esq_primeira
+            )
+            if _txt_inicio:
+                partes.append(_txt_inicio)
     partes.append(palavras[0][1])
     for i in range(1, len(palavras)):
         if linha_idx_por_palavra[i - 1] != linha_idx_por_palavra[i]:
@@ -8667,9 +8676,31 @@ def _ocr_banda(reader, img_bgr, y_min: int, y_max: int, x_min: int = None, x_max
             flush=True,
         )
 
-    if (not _hifen_final_recuperado) and (_x_borda_direita - _x_dir_ultima <= _LARGURA_MAX_VAO_GLIFO):
+    # Alcance real da tinta depois da última caixa: o ".com/" do
+    # domínio exibido fica longe da borda direita da imagem, então a
+    # condição antiga (só recuperar perto da borda) nunca o alcançava
+    # e o domínio saía truncado ("www.buyticketbrasil/"). Tinta que
+    # encosta na borda (borda de botão cortado, ícone) não entra.
+    import numpy as _np_fim_linha
+    _colunas_tinta_fim = _np_fim_linha.where(
+        _np_fim_linha.any(_recorte_ultima_linha < 235, axis=2).any(axis=0)
+    )[0]
+    _x_fim_tinta = (
+        int(_colunas_tinta_fim.max()) + 1 if len(_colunas_tinta_fim) else _x_dir_ultima
+    )
+    _altura_ultima_linha = max(1, _recorte_ultima_linha.shape[0])
+    _vao_fim_linha = _x_fim_tinta - _x_dir_ultima
+    _recuperar_fim_linha = (
+        not _hifen_final_recuperado
+        and 3 <= _vao_fim_linha <= max(_LARGURA_MAX_VAO_GLIFO, 3 * _altura_ultima_linha)
+        and (
+            _x_fim_tinta < _x_borda_direita - 2
+            or _x_borda_direita - _x_dir_ultima <= _LARGURA_MAX_VAO_GLIFO
+        )
+    )
+    if _recuperar_fim_linha:
         _pont = _detectar_pontuacao_curta_no_intervalo(
-            _recorte_ultima_linha, _x_dir_ultima, _x_borda_direita
+            _recorte_ultima_linha, _x_dir_ultima, _x_fim_tinta
         )
         if _pont == ",":
             _ult_txt_pont = (palavras[-1][1] or "").strip()
@@ -8683,10 +8714,10 @@ def _ocr_banda(reader, img_bgr, y_min: int, y_max: int, x_min: int = None, x_max
         if _pont:
             partes.append(_pont)
         elif _detectar_glifo_curto_no_intervalo(
-            _recorte_ultima_linha, _x_dir_ultima, _x_borda_direita
+            _recorte_ultima_linha, _x_dir_ultima, _x_fim_tinta
         ):
             _txt_recuperado = _recuperar_texto_no_intervalo(
-                reader, _recorte_ultima_linha, _x_dir_ultima, _x_borda_direita
+                reader, _recorte_ultima_linha, _x_dir_ultima, _x_fim_tinta
             )
             if _txt_recuperado:
                 partes.append(_txt_recuperado)
@@ -8769,20 +8800,9 @@ def _dividir_termos_relacionados_por_gap(reader, img_bgr, y_min: int, y_max: int
     ]
     if not _vaos:
         return []
-    _vaos_ordenados = sorted(_vaos)
-    _melhor_idx = None
-    _melhor_razao = 1.0
-    for i in range(len(_vaos_ordenados) - 1):
-        _den = max(1, _vaos_ordenados[i] + 1)
-        _razao = (_vaos_ordenados[i + 1] + 1) / _den
-        if _razao > _melhor_razao:
-            _melhor_razao = _razao
-            _melhor_idx = i
-    if _melhor_idx is None:
-        return []  # todos os vãos são iguais — nenhum separador escondido
-    _limiar = _vaos_ordenados[_melhor_idx + 1]
-    if _melhor_razao < 2.0 or _limiar < 8:
-        return []
+    _limiar = _extensoes_gads.limiar_vaos_relacionados(_vaos)
+    if _limiar is None:
+        return []  # nenhum vão desproporcional — sem separador escondido
     _termos = []
     _termo_atual = [_caixas[0][2]]
     for i in range(1, len(_caixas)):
@@ -10595,8 +10615,14 @@ def _estruturar_anuncio_google_ads(img_bgr, reader, empresa: str = None):
         _altura_banda_atual = banda["y_max"] - banda["y_min"]
         _gap_minimo_botoes = None
         _titulo_ja_reconhecido = bool(pares) or (par_atual is not None)
-        if _titulo_ja_reconhecido and _altura_tipica_texto and _altura_banda_atual > _altura_tipica_texto * 1.6:
-            _gap_minimo_botoes = max(14, int(_altura_tipica_texto * 0.5))
+        if _titulo_ja_reconhecido and _altura_tipica_texto:
+            # Banda alta em relação ao texto = fileira de pílulas: o
+            # vão entre pílulas é pequeno (8px no caso real) e precisa
+            # de mínimo menor que o de texto comum, senão as pílulas
+            # fundem e o segundo botão fragmenta no fallback de vãos.
+            _gap_minimo_botoes = _extensoes_gads.gap_minimo_fileira_botoes(
+                _altura_banda_atual, _altura_tipica_texto
+            )
         _continuacao_titulo_aberto = (
             par_atual is not None and not par_atual[1] and not banda.get("sep_antes")
         )
@@ -16797,6 +16823,14 @@ def _ocr_com_extensoes_gads(anuncios, user_id):
                 list(extensoes.values())
             )
         enriquecidos.append({**anuncio, "ocr_estruturado": base, "ocr_texto": base.get("ocr_texto") or anuncio.get("ocr_texto")})
+    # Evidência da própria amostra: sitelink fragmentado/sem a palavra
+    # curta inicial e domínio truncado sem TLD completam com o que
+    # outro anúncio da amostra leu inteiro (sem inventar texto).
+    _bases_consolidadas = _extensoes_gads.consolidar_ocr_amostra(
+        [item["ocr_estruturado"] for item in enriquecidos]
+    )
+    for _item_enriquecido, _base_consolidada in zip(enriquecidos, _bases_consolidadas):
+        _item_enriquecido["ocr_estruturado"] = _base_consolidada
     return enriquecidos
 
 
@@ -46353,6 +46387,15 @@ Proponha até dois testes vinculados a evidências e indique como avaliar cada t
                                         )
                     except Exception:
                         pass
+                if _mapa_ocr_estruturado:
+                    _chaves_mapa_ocr = list(_mapa_ocr_estruturado)
+                    _consolidados_mapa_ocr = _extensoes_gads.consolidar_ocr_amostra(
+                        [_mapa_ocr_estruturado[_k] for _k in _chaves_mapa_ocr]
+                    )
+                    for _k_mapa, _estr_consolidado in zip(
+                        _chaves_mapa_ocr, _consolidados_mapa_ocr
+                    ):
+                        _mapa_ocr_estruturado[_k_mapa] = _estr_consolidado
 
                 def _escapar_html_ocr(s: str) -> str:
                     s = _corrigir_o_isolado(s)

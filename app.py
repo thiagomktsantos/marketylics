@@ -19387,6 +19387,11 @@ if not st.session_state.logado:
                 color: #0e6f9f !important;
                 text-decoration: underline !important;
             }
+            section.main div.st-key-login_esqueci_senha div.stButton > button:hover p,
+            section.main div.st-key-login_esqueci_senha div.stButton > button:hover span,
+            section.main div.st-key-login_esqueci_senha div.stButton > button:hover div {
+                text-decoration: underline !important;
+            }
             section.main div.st-key-login_esqueci_senha,
             section.main div.st-key-login_esqueci_senha div.stButton {
                 display: flex !important;
@@ -19428,6 +19433,11 @@ if not st.session_state.logado:
             }
             section.main div.st-key-login_voltar_login div.stButton > button:hover {
                 color: #0e6f9f !important;
+                text-decoration: underline !important;
+            }
+            section.main div.st-key-login_voltar_login div.stButton > button:hover p,
+            section.main div.st-key-login_voltar_login div.stButton > button:hover span,
+            section.main div.st-key-login_voltar_login div.stButton > button:hover div {
                 text-decoration: underline !important;
             }
             section.main div.st-key-login_voltar_login,
@@ -19537,6 +19547,11 @@ if not st.session_state.logado:
             }
             section.main div.st-key-login_reenviar_confirmacao div.stButton > button:hover {
                 color: #1683bd !important;
+                text-decoration: underline !important;
+            }
+            section.main div.st-key-login_reenviar_confirmacao div.stButton > button:hover p,
+            section.main div.st-key-login_reenviar_confirmacao div.stButton > button:hover span,
+            section.main div.st-key-login_reenviar_confirmacao div.stButton > button:hover div {
                 text-decoration: underline !important;
             }
             section.main div.st-key-login_reenviar_confirmacao,

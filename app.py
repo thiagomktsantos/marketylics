@@ -17820,6 +17820,7 @@ section.main .block-container {
 .st-key-page_header_sites,
 .st-key-page_header_insights,
 .st-key-page_header_notificacoes,
+.st-key-page_header_admin_planos,
 .st-key-page_header_admin_uso {
     margin-top: clamp(-80px, -5vw, -64px) !important;
 }
@@ -17835,6 +17836,7 @@ section.main .block-container {
 .st-key-page_header_insights [data-testid="stHorizontalBlock"],
 .st-key-page_header_redes [data-testid="stHorizontalBlock"],
 .st-key-page_header_notificacoes [data-testid="stHorizontalBlock"],
+.st-key-page_header_admin_planos [data-testid="stHorizontalBlock"],
 .st-key-page_header_admin_uso [data-testid="stHorizontalBlock"] {
     align-items: center !important;
 }
@@ -17846,6 +17848,7 @@ section.main .block-container {
     .st-key-page_header_sites,
     .st-key-page_header_insights,
     .st-key-page_header_notificacoes,
+    .st-key-page_header_admin_planos,
     .st-key-page_header_admin_uso {
         margin-top: -48px !important;
     }
@@ -55782,13 +55785,51 @@ html, body { background: transparent; overflow: hidden; }
 
 elif st.session_state.pagina == "admin_planos":
 
-    st.markdown("## Administração — planos dos usuários")
-    st.caption(
-        "Edite o plano e a permissão de administrador na planilha abaixo "
-        "e clique em Salvar alterações. "
-        "A mudança vale no próximo login/refresh do usuário afetado; "
-        "se você alterar o seu próprio plano, vale na hora."
-    )
+    # Cabeçalho padrão das páginas (mesmo de Uso e custos): título
+    # em caixa alta + subtítulo, sem o espaço solto do markdown.
+    with st.container(key="page_header_admin_planos"):
+        components.html("""
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+@font-face {
+    font-family: 'NexaText Black';
+    src: url('https://raw.githubusercontent.com/thiagomktsantos/marketylics/main/utils/Nexa%20Black%20Regular.ttf') format('truetype');
+}
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { background: transparent; overflow: hidden; }
+.titulo {
+    font-family: 'NexaText Black', 'DM Sans', sans-serif;
+    font-size: 28px; line-height: 1.2; font-weight: 700; color: #1a2e4a; padding-top: 3px;
+    text-transform: uppercase; margin: 0 0 5px 0; letter-spacing: 0.35px;
+    white-space: nowrap;
+}
+.sub { display: block; width: 100%; font-family: 'DM Sans', sans-serif; font-size: 14px; line-height: 1.35; color: #6b7280; white-space: normal; overflow-wrap: break-word; }
+</style>
+<div id="wrap">
+    <div class="titulo">Planos dos usuários</div>
+    <div class="sub">Edite o plano e a permissão de administrador na planilha abaixo e clique em Salvar alterações. A mudança vale no próximo login/refresh do usuário afetado; se você alterar o seu próprio plano, vale na hora.</div>
+</div>
+<script>
+(function() {
+    function ajustar() {
+        var h = document.getElementById('wrap').getBoundingClientRect().height;
+        var iframes = window.parent.document.querySelectorAll('iframe');
+        for (var i = 0; i < iframes.length; i++) {
+            try {
+                if (iframes[i].contentWindow === window) {
+                    iframes[i].style.height = (h + 4) + 'px';
+                    break;
+                }
+            } catch(e) {}
+        }
+    }
+    document.addEventListener('DOMContentLoaded', ajustar);
+    window.addEventListener('load', ajustar);
+    setTimeout(ajustar, 100);
+    setTimeout(ajustar, 400);
+})();
+</script>
+""", height=86)
 
     if not usuario_eh_admin():
         st.error("Você não tem acesso a esta página.")

@@ -55865,6 +55865,9 @@ html, body { background: transparent; overflow: hidden; }
         # A linha horizontal entre as linhas (#d9dee7) é a mesma
         # da planilha de usuários; #eef2f7 ficava invisível.
         _estilo_th_admin = _tabelas_admin.ESTILO_TH
+        # Última coluna do cabeçalho sem a divisória branca:
+        # a moldura externa já fecha a tabela.
+        _estilo_th_admin_ultima = _tabelas_admin.ESTILO_TH_ULTIMA
         _estilo_td_admin = _tabelas_admin.ESTILO_TD
         # Etiqueta do plano nas mesmas cores do selo do menu.
         _CORES_ETIQUETA_PLANO = {
@@ -56054,14 +56057,29 @@ html, body { background: transparent; overflow: hidden; }
                 _registros_editados = []
                 with st.container(key="admin_planilha_usuarios"):
                     _cabecalho_admin = st.columns([3.0, 1.1, 1.4, 0.85, 1.9])
-                    for _col_cabecalho, _titulo_cabecalho in zip(
-                        _cabecalho_admin,
-                        ["E-mail", "Desde", "Plano ▾", "Admin ✎", "Ações"],
+                    _titulos_cabecalho_admin = [
+                        "E-mail", "Desde", "Plano ▾", "Admin ✎", "Ações",
+                    ]
+                    for _indice_cabecalho, (
+                        _col_cabecalho,
+                        _titulo_cabecalho,
+                    ) in enumerate(
+                        zip(_cabecalho_admin, _titulos_cabecalho_admin)
                     ):
+                        # Divisória branca sutil entre as colunas do
+                        # cabeçalho, igual às outras tabelas da
+                        # Administração; a última coluna não leva.
+                        _divisoria_cabecalho = (
+                            ""
+                            if _indice_cabecalho
+                            == len(_titulos_cabecalho_admin) - 1
+                            else _tabelas_admin.DIVISORIA_TH + ";"
+                        )
                         with _col_cabecalho:
                             st.markdown(
                                 "<div style=\"background:#16283f;color:#ffffff;"
-                                "font-weight:700;padding:11px 12px;margin:-6px -8px;\">"
+                                "font-weight:700;padding:11px 12px;margin:-6px -8px;"
+                                f"{_divisoria_cabecalho}\">"
                                 f"{_titulo_cabecalho}</div>",
                                 unsafe_allow_html=True,
                             )
@@ -56567,10 +56585,13 @@ html, body { background: transparent; overflow: hidden; }
                 st.info("Nenhum usuário encontrado para essa busca.")
             else:
                 _contagem_planos = _planos.resumo_contagem_planos(_perfis_admin)
+                _colunas_resumo = ("Plano", "Usuários")
                 _cabecalho_resumo = "".join(
-                    f'<th style="{_estilo_th_admin}">'
+                    '<th style="'
+                    f"{_estilo_th_admin_ultima if _indice == len(_colunas_resumo) - 1 else _estilo_th_admin}"
+                    '">'
                     f"{html.escape(_coluna)}</th>"
-                    for _coluna in ("Plano", "Usuários")
+                    for _indice, _coluna in enumerate(_colunas_resumo)
                 )
                 _corpo_resumo = []
                 for _plano_resumo in _planos.PLANOS:
@@ -56802,13 +56823,16 @@ html, body { background: transparent; overflow: hidden; }
                 # das abas). O st.dataframe desenha o cabeçalho em
                 # canvas e não aceita esse estilo, então o funil
                 # também é HTML.
+                _colunas_funil = (
+                    "Etapa", "Usuários", "% do total",
+                    "% da etapa anterior", "Pararam aqui",
+                )
                 _cabecalho_funil = "".join(
-                    f'<th style="{_estilo_th_admin}">'
+                    '<th style="'
+                    f"{_estilo_th_admin_ultima if _indice == len(_colunas_funil) - 1 else _estilo_th_admin}"
+                    '">'
                     f"{html.escape(_coluna)}</th>"
-                    for _coluna in (
-                        "Etapa", "Usuários", "% do total",
-                        "% da etapa anterior", "Pararam aqui",
-                    )
+                    for _indice, _coluna in enumerate(_colunas_funil)
                 )
                 _corpo_funil = []
                 for _linha in _funil["resumo"]:
@@ -56930,10 +56954,15 @@ html, body { background: transparent; overflow: hidden; }
                 # Mesmo cabeçalho padrão da tabela do funil e da
                 # planilha de usuários, fixo ao rolar a lista.
                 _estilo_th = _estilo_th_admin + ";position:sticky;top:0"
+                _estilo_th_ultima = (
+                    _estilo_th_admin_ultima + ";position:sticky;top:0"
+                )
                 _estilo_td = _estilo_td_admin
                 _cabecalho_usuarios = "".join(
-                    f'<th style="{_estilo_th}">{html.escape(_coluna)}</th>'
-                    for _coluna in _colunas_usuarios
+                    '<th style="'
+                    f"{_estilo_th_ultima if _indice == len(_colunas_usuarios) - 1 else _estilo_th}"
+                    f'">{html.escape(_coluna)}</th>'
+                    for _indice, _coluna in enumerate(_colunas_usuarios)
                 )
                 _corpo_usuarios = []
                 for _linha_usuario in _linhas_usuarios:

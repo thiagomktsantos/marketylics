@@ -28,7 +28,11 @@ Aqui cada sitelink volta a ser um item inteiro:
   sitelink (``"Sheeran em São Paulo"``) e para o fragmento cortado na
   borda da imagem (``"Ingressos"`` + ``"Shee"``): só viram o título
   inteiro (``"Ed Sheeran em São Paulo"`` / ``"Ingressos Ed Sheeran"``)
-  quando esse inteiro foi lido em outro anúncio da amostra.
+  quando esse inteiro foi lido em outro anúncio da amostra;
+- contador de sitelinks ocultos da interface do Google no fim do
+  título (``"Quero Vender Meu Ingresso +3"``, ``"+1"``) não é texto
+  do anúncio e é removido, na leitura e no já salvo; ``"+"`` no meio
+  do título (``"Compre 2 + 1 grátis"``) fica.
 
 Também mora aqui a lógica pura da leitura da fileira de botões
 (sitelinks em pílulas lado a lado) e da recuperação de texto curto
@@ -46,16 +50,35 @@ _TRAVESSAO_INICIAL = re.compile(r"^\s*[-–—]\s*")
 # Separador no meio do título inteiro: hífen/travessão cercado de espaços
 # ("BTS - World Tour Arirang", "Iron Maiden – Tour 2026").
 _SEPARADOR_MEIO = re.compile(r"\s+[-–—]\s+")
+# Contador de sitelinks ocultos no fim do título ("... +3", "... +1"):
+# é da interface do Google, não do anúncio. Só no fim e com espaço
+# antes, para não tocar "+" legítimo no meio do texto.
+_CONTADOR_OCULTOS = re.compile(r"\s+\+\s?\d{1,2}\s*$")
 
 
 def _texto(valor) -> str:
     return re.sub(r"\s+", " ", str(valor or "")).strip()
 
 
+def remover_contador_sitelinks_ocultos(titulo) -> str:
+    """Título sem o contador ``+N`` de sitelinks ocultos do Google.
+
+    ``"Quero Vender Meu Ingresso +3"`` vira ``"Quero Vender Meu
+    Ingresso"``. Título sem contador, ou com ``"+"`` no meio
+    (``"Compre 2 + 1 grátis"``), fica como está; título que é só o
+    contador vira vazio e some da lista.
+    """
+    texto = _texto(titulo)
+    if re.fullmatch(r"\+\s?\d{1,2}", texto):
+        return ""
+    sem_contador = _CONTADOR_OCULTOS.sub("", texto).strip()
+    return sem_contador if sem_contador != texto else texto
+
+
 def _titulo_e_descricao(item):
     """(título, descrição) de um sitelink em dict ou texto."""
     if isinstance(item, dict):
-        titulo = _texto(
+        titulo = remover_contador_sitelinks_ocultos(
             item.get("titulo") or item.get("title")
             or item.get("texto") or item.get("text")
         )
@@ -65,8 +88,11 @@ def _titulo_e_descricao(item):
         esquerda, _, direita = texto.partition(" — ")
         if not _FRAGMENTO_DIA.fullmatch(esquerda.strip()):
             # Formato legado "título — descrição": vale só o título.
-            return esquerda.strip(), direita.strip()
-    return texto, ""
+            return (
+                remover_contador_sitelinks_ocultos(esquerda),
+                direita.strip(),
+            )
+    return remover_contador_sitelinks_ocultos(texto), ""
 
 
 def _fragmento_incompleto(titulo: str) -> bool:
@@ -240,7 +266,16 @@ def consolidar_fragmentos(listas_de_titulos) -> list:
     extensões distintas. Sem inteiro conhecido na amostra, nenhuma
     lista muda.
     """
-    listas = [list(lista or []) for lista in listas_de_titulos or []]
+    listas = [
+        [
+            titulo
+            for titulo in (
+                remover_contador_sitelinks_ocultos(t) for t in lista or []
+            )
+            if titulo
+        ]
+        for lista in listas_de_titulos or []
+    ]
     inteiros = _inteiros_conhecidos(
         titulo for lista in listas for titulo in lista
     )

@@ -98,7 +98,8 @@ class TestIntegracaoApp(unittest.TestCase):
         self.assertIn("email_confirmado_em", APP)
         self.assertIn("Confirmação pendente", APP)
         self.assertIn('"Reenviar confirmação"', APP)
-        self.assertIn("reenviar_confirmacao_email(\n                                                    _email_pendente", APP)
+        self.assertIn("reenviar_confirmacao_email(", APP)
+        self.assertIn("_email_pendente\n                                            )", APP)
         self.assertIn("20261231_confirmacao_cadastro_admin.sql", APP)
 
     def test_migracao_cria_perfil_no_cadastro(self):
@@ -114,3 +115,42 @@ class TestIntegracaoApp(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestContagemCooldown(unittest.TestCase):
+    def test_fim_usa_espera_do_servidor(self):
+        self.assertEqual(ac.fim_cooldown(1000, 47), 1047)
+
+    def test_fim_sem_espera_usa_60s(self):
+        self.assertEqual(ac.fim_cooldown(1000), 1000 + ac.COOLDOWN_ENVIO_SEGUNDOS)
+        self.assertEqual(ac.COOLDOWN_ENVIO_SEGUNDOS, 60)
+        self.assertEqual(ac.fim_cooldown(1000, None), 1060)
+        self.assertEqual(ac.fim_cooldown(1000, 0), 1060)
+
+    def test_restante_arredonda_para_cima_e_zera(self):
+        self.assertEqual(ac.segundos_restantes_cooldown(1060, 1000), 60)
+        self.assertEqual(ac.segundos_restantes_cooldown(1060, 1059.2), 1)
+        self.assertEqual(ac.segundos_restantes_cooldown(1060, 1060), 0)
+        self.assertEqual(ac.segundos_restantes_cooldown(1060, 2000), 0)
+        self.assertEqual(ac.segundos_restantes_cooldown(None, 1000), 0)
+
+    def test_rotulo_botao_com_contagem(self):
+        self.assertEqual(
+            ac.rotulo_botao_cooldown("Reenviar e-mail de confirmação", 42),
+            "Aguarde 42s para enviar novamente",
+        )
+        self.assertEqual(
+            ac.rotulo_botao_cooldown("Reenviar e-mail de confirmação", 0),
+            "Reenviar e-mail de confirmação",
+        )
+
+    def test_telas_desativam_botao_com_contagem(self):
+        # Reenvio/recuperação e Administração: botão desativado durante a
+        # contagem, fragmento de 1s e espera vinda do servidor.
+        self.assertIn('run_every="1s"', APP)
+        self.assertIn("disabled=_restante_modo > 0", APP)
+        self.assertIn("_cooldown_confirmar_email", APP)
+        self.assertIn("_cooldown_recuperar_email", APP)
+        self.assertIn("_cooldown_admin_confirmacao_", APP)
+        self.assertIn("_cooldown_admin_resetar_", APP)
+        self.assertIn("segundos_espera_envio(e)", APP)

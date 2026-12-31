@@ -17119,10 +17119,51 @@ def _erro_limite_envio_email(exc) -> bool:
     """
     return _auth_confirmacao.erro_limite_envio_email(exc)
 
+def _iniciar_cooldown_envio(chave: str, espera_segundos=None) -> None:
+    """Marca até quando o botão de envio fica desativado com contagem."""
+    st.session_state[chave] = _auth_confirmacao.fim_cooldown(
+        time.time(), espera_segundos
+    )
+
+
+def _restante_cooldown_envio(chave: str) -> int:
+    """Segundos restantes do cooldown guardado na sessão (0 = liberado)."""
+    return _auth_confirmacao.segundos_restantes_cooldown(
+        st.session_state.get(chave), time.time()
+    )
+
+
+def _contagem_cooldown_envio(chave: str) -> None:
+    """Contagem regressiva segundo a segundo, sem recarregar a página.
+
+    O fragmento só existe enquanto há espera: mostra quanto falta e,
+    ao zerar, limpa o cooldown e faz um rerun completo para reabilitar
+    o botão de envio.
+    """
+    if _restante_cooldown_envio(chave) <= 0:
+        return
+
+    @st.fragment(run_every="1s")
+    def _tick_cooldown():
+        restante = _restante_cooldown_envio(chave)
+        if restante <= 0:
+            st.session_state.pop(chave, None)
+            st.rerun(scope="app")
+            return
+        st.caption(
+            f"Novo envio liberado em {restante} "
+            + ("segundo." if restante == 1 else "segundos.")
+        )
+
+    _tick_cooldown()
+
+
 def enviar_recuperacao_senha(email: str):
     """Solicita ao Supabase o e-mail de redefinição de senha.
 
-    A mensagem exibida ao usuário é sempre neutra para não revelar se um
+    Devolve (enviado, erro, espera_segundos): a espera alimenta a
+    contagem regressiva que desativa o botão de envio. A mensagem
+    exibida ao usuário é sempre neutra para não revelar se um
     endereço está ou não cadastrado na plataforma.
     """
     try:
@@ -17132,47 +17173,56 @@ def enviar_recuperacao_senha(email: str):
             email.strip(),
             {"redirect_to": f"{_base_retorno}{_separador}auth_action=nova_senha"},
         )
-        return True, None
+        return True, None, _auth_confirmacao.COOLDOWN_ENVIO_SEGUNDOS
     except Exception as e:
         print(
             f"[AUTH-RECUPERACAO] falha ao enviar e-mail: {_descricao_erro_auth(e)}",
             flush=True,
         )
         if _erro_limite_envio_email(e):
-            return False, _auth_confirmacao.mensagem_erro_envio_email(
-                e, "recuperacao"
+            return (
+                False,
+                _auth_confirmacao.mensagem_erro_envio_email(e, "recuperacao"),
+                _auth_confirmacao.segundos_espera_envio(e)
+                or _auth_confirmacao.COOLDOWN_ENVIO_SEGUNDOS,
             )
         if _erro_supabase_transitorio(e):
             return False, (
                 "O serviço de recuperação está temporariamente indisponível. "
                 "Tente novamente em alguns instantes."
-            )
-        return False, "Não foi possível enviar o e-mail de recuperação agora. Tente novamente."
+            ), None
+        return False, "Não foi possível enviar o e-mail de recuperação agora. Tente novamente.", None
 
 def reenviar_confirmacao_email(email: str):
-    """Reenvia o e-mail de confirmação de cadastro pelo Supabase."""
+    """Reenvia o e-mail de confirmação de cadastro pelo Supabase.
+
+    Devolve (enviado, erro, espera_segundos), como a recuperação.
+    """
     try:
         supabase.auth.resend({
             "type": "signup",
             "email": email.strip(),
             "options": {"email_redirect_to": _url_retorno_auth()},
         })
-        return True, None
+        return True, None, _auth_confirmacao.COOLDOWN_ENVIO_SEGUNDOS
     except Exception as e:
         print(
             f"[AUTH-CONFIRMACAO] falha ao reenviar e-mail: {_descricao_erro_auth(e)}",
             flush=True,
         )
         if _erro_limite_envio_email(e):
-            return False, _auth_confirmacao.mensagem_erro_envio_email(
-                e, "confirmacao"
+            return (
+                False,
+                _auth_confirmacao.mensagem_erro_envio_email(e, "confirmacao"),
+                _auth_confirmacao.segundos_espera_envio(e)
+                or _auth_confirmacao.COOLDOWN_ENVIO_SEGUNDOS,
             )
         if _erro_supabase_transitorio(e):
             return False, (
                 "O serviço de confirmação está temporariamente indisponível. "
                 "Tente novamente em alguns instantes."
-            )
-        return False, "Não foi possível reenviar a confirmação agora. Tente novamente."
+            ), None
+        return False, "Não foi possível reenviar a confirmação agora. Tente novamente.", None
 
 def cadastro_supabase(email: str, senha: str, nome: str = ""):
     """Cria a conta e devolve (usuário, erro, estado).
@@ -20161,6 +20211,20 @@ if not st.session_state.logado:
                     st.session_state[_chave_email_modo] = (
                         st.session_state.get("_login_email_input", "") or ""
                     )
+                _flash_modo = st.session_state.pop("_login_flash_modo", None)
+                if _flash_modo:
+                    if _flash_modo[0] == "success":
+                        st.success(_flash_modo[1])
+                    else:
+                        st.error(_flash_modo[1])
+                _chave_cooldown_modo = (
+                    "_cooldown_recuperar_email"
+                    if _recuperando
+                    else "_cooldown_confirmar_email"
+                )
+                _restante_modo = _restante_cooldown_envio(
+                    _chave_cooldown_modo
+                )
                 with st.form(
                     "form_recuperar_senha" if _recuperando else "form_reenviar_confirmacao"
                 ):
@@ -20170,16 +20234,21 @@ if not st.session_state.logado:
                         key=_chave_email_modo,
                     )
                     _enviar_modo = st.form_submit_button(
-                        "Enviar link de recuperação"
-                        if _recuperando
-                        else "Reenviar e-mail de confirmação",
+                        _auth_confirmacao.rotulo_botao_cooldown(
+                            "Enviar link de recuperação"
+                            if _recuperando
+                            else "Reenviar e-mail de confirmação",
+                            _restante_modo,
+                        ),
                         width="stretch",
+                        disabled=_restante_modo > 0,
                         key=(
                             "_recuperar_submit_button_"
                             if _recuperando
                             else "_confirmar_submit_button_"
                         ),
                     )
+                _contagem_cooldown_envio(_chave_cooldown_modo)
                 if _enviar_modo:
                     _email_modo = (_email_modo or "").strip()
                     if not _email_modo:
@@ -20191,21 +20260,49 @@ if not st.session_state.logado:
                     elif "@" not in _email_modo:
                         st.warning("Digite um endereço de e-mail válido.")
                     elif _recuperando:
-                        _ok_modo, _erro_modo = enviar_recuperacao_senha(_email_modo)
+                        (
+                            _ok_modo,
+                            _erro_modo,
+                            _espera_modo,
+                        ) = enviar_recuperacao_senha(_email_modo)
+                        if _espera_modo:
+                            _iniciar_cooldown_envio(
+                                _chave_cooldown_modo, _espera_modo
+                            )
                         if _ok_modo:
-                            st.success(
-                                "Se o e-mail estiver cadastrado, você receberá as instruções para redefinir sua senha."
+                            st.session_state["_login_flash_modo"] = (
+                                "success",
+                                "Se o e-mail estiver cadastrado, você "
+                                "receberá as instruções para redefinir "
+                                "sua senha.",
                             )
                         else:
-                            st.error(_erro_modo)
+                            st.session_state["_login_flash_modo"] = (
+                                "error",
+                                _erro_modo,
+                            )
+                        st.rerun()
                     else:
-                        _ok_modo, _erro_modo = reenviar_confirmacao_email(_email_modo)
+                        (
+                            _ok_modo,
+                            _erro_modo,
+                            _espera_modo,
+                        ) = reenviar_confirmacao_email(_email_modo)
+                        if _espera_modo:
+                            _iniciar_cooldown_envio(
+                                _chave_cooldown_modo, _espera_modo
+                            )
                         if _ok_modo:
-                            st.success(
-                                _auth_confirmacao.mensagem_reenvio_confirmacao()
+                            st.session_state["_login_flash_modo"] = (
+                                "success",
+                                _auth_confirmacao.mensagem_reenvio_confirmacao(),
                             )
                         else:
-                            st.error(_erro_modo)
+                            st.session_state["_login_flash_modo"] = (
+                                "error",
+                                _erro_modo,
+                            )
+                        st.rerun()
                 if st.button("← Voltar ao login", key="login_voltar_login"):
                     st.session_state["_login_modo"] = "login"
                     st.rerun()
@@ -57158,6 +57255,11 @@ html, body { background: transparent; overflow: hidden; }
             _flash_acao_admin = st.session_state.pop("_admin_acao_flash", None)
             if _flash_acao_admin:
                 st.success(_flash_acao_admin)
+            _flash_erro_admin = st.session_state.pop(
+                "_admin_acao_flash_erro", None
+            )
+            if _flash_erro_admin:
+                st.error(_flash_erro_admin)
 
             _data_conta_disponivel = True
             _bloqueio_disponivel = True
@@ -57604,10 +57706,23 @@ html, body { background: transparent; overflow: hidden; }
                                         "email": _linha_admin["email"],
                                     }
                             with _col_resetar:
+                                _restante_resetar = (
+                                    _restante_cooldown_envio(
+                                        f"_cooldown_admin_resetar_{_uid_linha}"
+                                    )
+                                )
                                 if st.button(
-                                    "Resetar senha",
+                                    _auth_confirmacao.rotulo_botao_cooldown(
+                                        "Resetar senha", _restante_resetar
+                                    ),
                                     key=f"_admin_resetar_senha_{_uid_linha}",
                                     width="stretch",
+                                    disabled=_restante_resetar > 0,
+                                    help=(
+                                        f"Novo envio em {_restante_resetar}s."
+                                        if _restante_resetar > 0
+                                        else None
+                                    ),
                                 ):
                                     st.session_state[
                                         "_admin_acao_pendente"
@@ -57620,13 +57735,28 @@ html, body { background: transparent; overflow: hidden; }
                                 _pendente_linha = _linha_admin.get(
                                     "confirmacao_pendente"
                                 )
+                                _restante_confirmacao = (
+                                    _restante_cooldown_envio(
+                                        "_cooldown_admin_confirmacao_"
+                                        f"{_uid_linha}"
+                                    )
+                                )
                                 if st.button(
-                                    "Reenviar confirmação",
+                                    _auth_confirmacao.rotulo_botao_cooldown(
+                                        "Reenviar confirmação",
+                                        _restante_confirmacao,
+                                    ),
                                     key=f"_admin_reenviar_confirmacao_{_uid_linha}",
                                     width="stretch",
-                                    disabled=_pendente_linha is not True,
+                                    disabled=(
+                                        _pendente_linha is not True
+                                        or _restante_confirmacao > 0
+                                    ),
                                     help=(
-                                        None
+                                        f"Novo envio em "
+                                        f"{_restante_confirmacao}s."
+                                        if _restante_confirmacao > 0
+                                        else None
                                         if _pendente_linha is True
                                         else (
                                             "Conta já confirmou o e-mail."
@@ -57651,6 +57781,17 @@ html, body { background: transparent; overflow: hidden; }
                                 "Admin": bool(_admin_editado),
                             }
                         )
+                # Contagem dos cooldowns de envio desta aba: um fragmento
+                # de 1s por chave ativa mostra o tempo e reabilita o botão
+                # ao zerar (rerun completo), sem recarregar a página.
+                for _chave_cd_admin in list(st.session_state.keys()):
+                    if str(_chave_cd_admin).startswith(
+                        (
+                            "_cooldown_admin_resetar_",
+                            "_cooldown_admin_confirmacao_",
+                        )
+                    ):
+                        _contagem_cooldown_envio(_chave_cd_admin)
                 _alteracoes_admin = _planos.alteracoes_perfis_admin(
                     _origem_admin, _registros_editados
                 )
@@ -57805,11 +57946,20 @@ html, body { background: transparent; overflow: hidden; }
                                             # Mesmo caminho da tela de
                                             # login: o link do e-mail
                                             # abre a tela de nova senha.
-                                            _enviado, _erro_envio = (
-                                                enviar_recuperacao_senha(
-                                                    _email_pendente
-                                                )
+                                            (
+                                                _enviado,
+                                                _erro_envio,
+                                                _espera_envio,
+                                            ) = enviar_recuperacao_senha(
+                                                _email_pendente
                                             )
+                                            if _espera_envio:
+                                                _iniciar_cooldown_envio(
+                                                    "_cooldown_admin_"
+                                                    "resetar_"
+                                                    f"{_alvo_pendente['user_id']}",
+                                                    _espera_envio,
+                                                )
                                             if not _enviado:
                                                 raise RuntimeError(
                                                     _erro_envio
@@ -57827,11 +57977,20 @@ html, body { background: transparent; overflow: hidden; }
                                         elif _nome_acao == "reenviar_confirmacao":
                                             # Mesmo caminho da tela de
                                             # login (resend signup).
-                                            _enviado, _erro_envio = (
-                                                reenviar_confirmacao_email(
-                                                    _email_pendente
-                                                )
+                                            (
+                                                _enviado,
+                                                _erro_envio,
+                                                _espera_envio,
+                                            ) = reenviar_confirmacao_email(
+                                                _email_pendente
                                             )
+                                            if _espera_envio:
+                                                _iniciar_cooldown_envio(
+                                                    "_cooldown_admin_"
+                                                    "confirmacao_"
+                                                    f"{_alvo_pendente['user_id']}",
+                                                    _espera_envio,
+                                                )
                                             if not _enviado:
                                                 raise RuntimeError(
                                                     _erro_envio
@@ -57899,8 +58058,13 @@ html, body { background: transparent; overflow: hidden; }
                                         ):
                                             # Mensagem já pronta para o
                                             # usuário, sem detalhe interno
-                                            # (a causa fica no log).
-                                            st.error(str(_exc_acao_conta))
+                                            # (a causa fica no log). Rerun
+                                            # para o botão já voltar
+                                            # desativado com a contagem.
+                                            st.session_state[
+                                                "_admin_acao_flash_erro"
+                                            ] = str(_exc_acao_conta)
+                                            st.rerun()
                                         else:
                                             st.error(
                                                 "Não foi possível concluir: "

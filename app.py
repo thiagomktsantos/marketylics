@@ -57259,7 +57259,9 @@ html, body { background: transparent; overflow: hidden; }
                     "Clique na seta da coluna Plano para trocar o plano e marque "
                     "ou desmarque Admin. E-mail e Desde são somente leitura. "
                     "Bloquear impede o acesso sem apagar os dados; excluir "
-                    "apaga a conta e os dados, sem volta."
+                    "apaga a conta e os dados, sem volta. Resetar senha "
+                    "envia o e-mail de recuperação para o usuário criar "
+                    "uma nova senha."
                 )
                 st.markdown(
                     """
@@ -57325,7 +57327,7 @@ html, body { background: transparent; overflow: hidden; }
                 )
                 _registros_editados = []
                 with st.container(key="admin_planilha_usuarios"):
-                    _cabecalho_admin = st.columns([3.0, 1.1, 1.4, 0.85, 1.9])
+                    _cabecalho_admin = st.columns([2.55, 1.1, 1.4, 0.85, 2.35])
                     _titulos_cabecalho_admin = [
                         "E-mail", "Desde", "Plano ▾", "Admin ✎", "Ações",
                     ]
@@ -57344,7 +57346,7 @@ html, body { background: transparent; overflow: hidden; }
                             )
                     for _linha_admin in _linhas_admin:
                         _uid_linha = _linha_admin["user_id"]
-                        _cols_linha = st.columns([3.0, 1.1, 1.4, 0.85, 1.9])
+                        _cols_linha = st.columns([2.55, 1.1, 1.4, 0.85, 2.35])
                         with _cols_linha[0]:
                             _rotulo_email = html.escape(_linha_admin["email"])
                             if _uid_linha == _meu_id_admin:
@@ -57389,57 +57391,76 @@ html, body { background: transparent; overflow: hidden; }
                                     _meu_id_admin, _linha_admin
                                 )
                             )
-                            if not _bloqueio_disponivel:
-                                st.markdown(
-                                    "<div style=\"padding:5px 4px;"
-                                    "color:#98a2b3\">—</div>",
-                                    unsafe_allow_html=True,
-                                )
-                            elif not _pode_gerenciar:
-                                st.markdown(
-                                    "<div style=\"padding:5px 4px;"
-                                    "color:#98a2b3\" title=\""
-                                    + html.escape(_motivo_gerenciar, quote=True)
-                                    + "\">—</div>",
-                                    unsafe_allow_html=True,
-                                )
-                            else:
-                                _col_bloquear, _col_excluir = st.columns(
-                                    [1.05, 0.85]
-                                )
-                                _acao_bloqueio = (
-                                    "desbloquear"
-                                    if _linha_admin.get("bloqueado")
-                                    else "bloquear"
-                                )
-                                with _col_bloquear:
-                                    if st.button(
-                                        "Desbloquear"
-                                        if _acao_bloqueio == "desbloquear"
-                                        else "Bloquear",
-                                        key=f"_admin_{_acao_bloqueio}_{_uid_linha}",
-                                        width="stretch",
-                                    ):
-                                        st.session_state[
-                                            "_admin_acao_pendente"
-                                        ] = {
-                                            "acao": _acao_bloqueio,
-                                            "user_id": _uid_linha,
-                                            "email": _linha_admin["email"],
-                                        }
-                                with _col_excluir:
-                                    if st.button(
-                                        "Excluir",
-                                        key=f"_admin_excluir_{_uid_linha}",
-                                        width="stretch",
-                                    ):
-                                        st.session_state[
-                                            "_admin_acao_pendente"
-                                        ] = {
-                                            "acao": "excluir",
-                                            "user_id": _uid_linha,
-                                            "email": _linha_admin["email"],
-                                        }
+                            # Resetar senha vale para qualquer usuário
+                            # (inclusive admin e o próprio): só envia o
+                            # e-mail de recuperação, não altera a conta.
+                            # Bloquear/excluir seguem as regras de antes.
+                            _gerenciar_liberado = (
+                                _bloqueio_disponivel and _pode_gerenciar
+                            )
+                            (
+                                _col_bloquear,
+                                _col_excluir,
+                                _col_resetar,
+                            ) = st.columns([0.95, 0.8, 1.25])
+                            _acao_bloqueio = (
+                                "desbloquear"
+                                if _linha_admin.get("bloqueado")
+                                else "bloquear"
+                            )
+                            with _col_bloquear:
+                                if st.button(
+                                    "Desbloquear"
+                                    if _acao_bloqueio == "desbloquear"
+                                    else "Bloquear",
+                                    key=f"_admin_{_acao_bloqueio}_{_uid_linha}",
+                                    width="stretch",
+                                    disabled=not _gerenciar_liberado,
+                                    help=(
+                                        None
+                                        if _gerenciar_liberado
+                                        else _motivo_gerenciar
+                                    ),
+                                ):
+                                    st.session_state[
+                                        "_admin_acao_pendente"
+                                    ] = {
+                                        "acao": _acao_bloqueio,
+                                        "user_id": _uid_linha,
+                                        "email": _linha_admin["email"],
+                                    }
+                            with _col_excluir:
+                                if st.button(
+                                    "Excluir",
+                                    key=f"_admin_excluir_{_uid_linha}",
+                                    width="stretch",
+                                    disabled=not _gerenciar_liberado,
+                                    help=(
+                                        None
+                                        if _gerenciar_liberado
+                                        else _motivo_gerenciar
+                                    ),
+                                ):
+                                    st.session_state[
+                                        "_admin_acao_pendente"
+                                    ] = {
+                                        "acao": "excluir",
+                                        "user_id": _uid_linha,
+                                        "email": _linha_admin["email"],
+                                    }
+                            with _col_resetar:
+                                if st.button(
+                                    "Resetar senha",
+                                    key=f"_admin_resetar_senha_{_uid_linha}",
+                                    width="stretch",
+                                ):
+                                    st.session_state[
+                                        "_admin_acao_pendente"
+                                    ] = {
+                                        "acao": "resetar_senha",
+                                        "user_id": _uid_linha,
+                                        "email": _linha_admin["email"],
+                                    }
                         _registros_editados.append(
                             {
                                 "user_id": _uid_linha,
@@ -57550,7 +57571,10 @@ html, body { background: transparent; overflow: hidden; }
                 # botões-fantasma abaixo executam a ação no servidor, com a
                 # mesma revalidação de pode_gerenciar_conta de antes.
                 _acao_pendente = st.session_state.get("_admin_acao_pendente")
-                if _acao_pendente and _bloqueio_disponivel:
+                if _acao_pendente and (
+                    _bloqueio_disponivel
+                    or _acao_pendente.get("acao") == "resetar_senha"
+                ):
                     _alvo_pendente = next(
                         (
                             _linha
@@ -57570,11 +57594,18 @@ html, body { background: transparent; overflow: hidden; }
                                 "_confirmar_acao_conta_",
                                 key="_btn_confirmar_acao_conta",
                             ):
-                                _pode_confirmar, _motivo_confirmar = (
-                                    _admin_contas.pode_gerenciar_conta(
-                                        _meu_id_admin, _alvo_pendente
+                                if _nome_acao == "resetar_senha":
+                                    # Enviar o e-mail de recuperação não
+                                    # bloqueia nem exclui: vale também
+                                    # para admin e para o próprio usuário.
+                                    _pode_confirmar = True
+                                    _motivo_confirmar = ""
+                                else:
+                                    _pode_confirmar, _motivo_confirmar = (
+                                        _admin_contas.pode_gerenciar_conta(
+                                            _meu_id_admin, _alvo_pendente
+                                        )
                                     )
-                                )
                                 if not _pode_confirmar:
                                     st.session_state.pop(
                                         "_admin_acao_pendente", None
@@ -57582,7 +57613,30 @@ html, body { background: transparent; overflow: hidden; }
                                     st.error(_motivo_confirmar)
                                 else:
                                     try:
-                                        if _nome_acao == "excluir":
+                                        if _nome_acao == "resetar_senha":
+                                            # Mesmo caminho da tela de
+                                            # login: o link do e-mail
+                                            # abre a tela de nova senha.
+                                            _enviado, _erro_envio = (
+                                                enviar_recuperacao_senha(
+                                                    _email_pendente
+                                                )
+                                            )
+                                            if not _enviado:
+                                                raise RuntimeError(
+                                                    _erro_envio
+                                                    or "Não foi possível "
+                                                    "enviar o e-mail de "
+                                                    "recuperação agora."
+                                                )
+                                            _flash_acao = (
+                                                "E-mail de recuperação "
+                                                f"enviado para "
+                                                f"{_email_pendente}. Ao "
+                                                "abrir o link, a pessoa "
+                                                "cria a nova senha."
+                                            )
+                                        elif _nome_acao == "excluir":
                                             supabase.rpc(
                                                 "admin_excluir_usuario",
                                                 {
@@ -57625,10 +57679,16 @@ html, body { background: transparent; overflow: hidden; }
                                         st.session_state.pop(
                                             "_admin_acao_pendente", None
                                         )
-                                        st.error(
-                                            "Não foi possível concluir: "
-                                            f"{_exc_acao_conta}"
-                                        )
+                                        if _nome_acao == "resetar_senha":
+                                            # Mensagem já pronta para o
+                                            # usuário, sem detalhe interno
+                                            # (a causa fica no log).
+                                            st.error(str(_exc_acao_conta))
+                                        else:
+                                            st.error(
+                                                "Não foi possível concluir: "
+                                                f"{_exc_acao_conta}"
+                                            )
                                     else:
                                         st.session_state.pop(
                                             "_admin_acao_pendente", None
@@ -57684,6 +57744,19 @@ html, body { background: transparent; overflow: hidden; }
                                 ),
                                 "cor": "#22c55e",
                                 "label": "Confirmar desbloqueio",
+                                "exigeEmail": False,
+                            },
+                            "resetar_senha": {
+                                "titulo": "🔑 Resetar senha",
+                                "mensagem": (
+                                    f"Enviar o e-mail de recuperação "
+                                    f"para {_email_pendente}? A pessoa "
+                                    "recebe o link e, ao abrir, cria a "
+                                    "nova senha. A senha atual continua "
+                                    "valendo até ela concluir."
+                                ),
+                                "cor": "#3a9fd6",
+                                "label": "Enviar e-mail de recuperação",
                                 "exigeEmail": False,
                             },
                             "excluir": {

@@ -348,3 +348,19 @@ class TestTokenUsoFundo(unittest.TestCase):
         cabecalhos = uso.cabecalhos_uso_rest("anon", "tok")
         self.assertEqual(cabecalhos["apikey"], "anon")
         self.assertEqual(cabecalhos["Authorization"], "Bearer tok")
+
+
+class TestPrecoRapidapiPadrao(unittest.TestCase):
+    def test_padrao_um_milesimo_por_requisicao(self):
+        # Definido por Thiago em 2026-12-31: US$ 0,001/requisição.
+        self.assertEqual(uso.PRECOS_PADRAO["rapidapi_requisicao_usd"], 0.001)
+        self.assertEqual(
+            uso.precos_com_sobreposicao({})["rapidapi_requisicao_usd"], 0.001
+        )
+        # Secret continua podendo sobrescrever.
+        self.assertEqual(
+            uso.precos_com_sobreposicao(
+                {"rapidapi_requisicao_usd": "0.002"}
+            )["rapidapi_requisicao_usd"],
+            0.002,
+        )

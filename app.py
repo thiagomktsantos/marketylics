@@ -17727,17 +17727,32 @@ def _componente_retorno_recuperacao():
                 parentElement.__authRecuperacao = estado;
                 if (estado.leituraEnviada) return;
                 estado.leituraEnviada = true;
+                // No Streamlit Cloud o app roda dentro de um iframe:
+                // o fragmento do link fica na janela do topo (a barra
+                // de endereços), não no iframe do app nem no deste
+                // componente. Ler só window.parent (PR #77) enxergava
+                // sempre vazio e quem clicava caía no login normal.
                 let fragmento = "";
-                try {
-                    fragmento = window.parent.location.hash || "";
-                } catch (e) {
-                    fragmento = window.location.hash || "";
-                }
-                if (fragmento && fragmento.length > 1) {
+                let janelaFragmento = null;
+                const janelas = [];
+                try { janelas.push(window.top); } catch (e) {}
+                try { janelas.push(window.parent); } catch (e) {}
+                janelas.push(window);
+                for (const janela of janelas) {
                     try {
-                        const url = new URL(window.parent.location.href);
+                        const hash = janela.location.hash || "";
+                        if (hash.length > 1) {
+                            fragmento = hash;
+                            janelaFragmento = janela;
+                            break;
+                        }
+                    } catch (e) {}
+                }
+                if (fragmento && janelaFragmento) {
+                    try {
+                        const url = new URL(janelaFragmento.location.href);
                         url.hash = "";
-                        window.parent.history.replaceState(
+                        janelaFragmento.history.replaceState(
                             null, "", url.toString()
                         );
                     } catch (e) {}
@@ -17766,6 +17781,12 @@ def _estabelecer_sessao_recuperacao(retorno) -> bool:
     erro para a tela oferecer pedir um novo link. Token nenhum vai
     para o log; só a causa resumida do erro.
     """
+    # Diagnóstico sem token: qual formato de retorno chegou.
+    print(
+        "[AUTH-NOVA-SENHA] retorno do link detectado: "
+        f"tipo={retorno.get('tipo')}",
+        flush=True,
+    )
     st.session_state["_recuperacao_link_verificado"] = True
     st.session_state["_auth_cookie_verificado"] = True
     st.session_state["_login_modo"] = "nova_senha"

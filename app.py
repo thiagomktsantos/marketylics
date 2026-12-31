@@ -57701,6 +57701,49 @@ html, body { background: transparent; overflow: hidden; }
                     .st-key-admin_planilha_usuarios div.stButton > button {
                         width: 100% !important;
                     }
+                    /* Linha travada de verdade (captura 31/12, apos
+                       PR #95): fixar so a coluna nao bastava — o
+                       bloco horizontal da linha continuava mais alto
+                       que 36px (invólucros com altura propria) e o
+                       Plano, centrado num invólucro diferente,
+                       ficava acima de textos/botoes com espaco
+                       sobrando em cima. Agora bloco, coluna e
+                       bloco vertical tem os mesmos 36px, todo
+                       contêiner centra o conteudo e nenhum
+                       invólucro soma altura. */
+                    .st-key-admin_planilha_usuarios > [data-testid="stVerticalBlock"] > [data-testid="stElementContainer"] > [data-testid="stHorizontalBlock"],
+                    .st-key-admin_planilha_usuarios [data-testid="stHorizontalBlock"] {
+                        height: 36px !important;
+                        min-height: 36px !important;
+                        max-height: 36px !important;
+                        align-items: center !important;
+                    }
+                    .st-key-admin_planilha_usuarios [data-testid="stColumn"] {
+                        height: 36px !important;
+                        min-height: 36px !important;
+                        max-height: 36px !important;
+                        display: flex !important;
+                        flex-direction: column !important;
+                        justify-content: center !important;
+                    }
+                    .st-key-admin_planilha_usuarios [data-testid="stColumn"] > [data-testid="stVerticalBlock"] {
+                        flex: 1 1 auto !important;
+                        justify-content: center !important;
+                    }
+                    .st-key-admin_planilha_usuarios [data-testid="stElementContainer"],
+                    .st-key-admin_planilha_usuarios .stElementContainer {
+                        display: flex !important;
+                        align-items: center !important;
+                        justify-content: center !important;
+                    }
+                    .st-key-admin_planilha_usuarios div[data-testid="stSelectbox"],
+                    .st-key-admin_planilha_usuarios div[data-testid="stCheckbox"],
+                    .st-key-admin_planilha_usuarios div[data-testid="stButton"],
+                    .st-key-admin_planilha_usuarios div.stButton {
+                        align-self: center !important;
+                        margin-top: auto !important;
+                        margin-bottom: auto !important;
+                    }
                     </style>
                     """,
                     unsafe_allow_html=True,
@@ -58665,7 +58708,11 @@ html, body { background: transparent; overflow: hidden; }
                     _pdfs_funil = None
 
                 _funil = _funil_uso.montar_funil(
-                    _perfis_funil, _ci_por_usuario, _atividades_funil, _pdfs_funil
+                    _perfis_funil, _ci_por_usuario, _atividades_funil, _pdfs_funil,
+                    admin_user_id=(
+                        st.session_state.user.id
+                        if st.session_state.get("user") else None
+                    ),
                 )
 
                 if not _funil["fontes"]["ci_dados"]:
@@ -58678,11 +58725,13 @@ html, body { background: transparent; overflow: hidden; }
                 if _funil["fontes"].get("ci_dados_parcial"):
                     st.warning(
                         "A leitura de Minha Empresa/concorrentes veio "
-                        "parcial (faltam linhas de usuários em ci_dados, "
-                        "provável RLS sem política de leitura do admin) "
-                        "— quem faltou aparece como ?. Rode a migração "
-                        "20261231_admin_le_ci_dados_atividades.sql no "
-                        "Supabase para contar o preenchimento real."
+                        "parcial para algumas contas (sem linha em "
+                        "ci_dados e sem prova de que a leitura do admin "
+                        "alcança os outros usuários) — quem faltou "
+                        "aparece como ?. Se a migração "
+                        "20261231_admin_le_ci_dados_atividades.sql já "
+                        "foi rodada, confira a política de leitura do "
+                        "admin em ci_dados no Supabase."
                     )
                 if not _funil["fontes"]["atividades"]:
                     st.warning(

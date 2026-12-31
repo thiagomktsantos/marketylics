@@ -198,3 +198,12 @@ class AlturaPlanoBotoesAdminTest(unittest.TestCase):
         self.assertIn("height: 28px !important;", bloco)
         self.assertNotIn("height: 44px !important;", bloco)
         self.assertIn("font-size: 13px;", self.codigo)
+    def test_linha_travada_sem_espaco_em_cima(self):
+        # Captura 31/12 apos PR #95: espaco em cima da linha e
+        # Plano acima do centro. Bloco, coluna e contêineres
+        # travados nos mesmos 36px, tudo centrado.
+        bloco = self.codigo.split("Linha travada de verdade", 1)[1][:2600]
+        self.assertIn("max-height: 36px !important;", bloco)
+        self.assertIn("justify-content: center !important;", bloco)
+        self.assertIn("align-self: center !important;", bloco)
+        self.assertIn("margin-top: auto !important;", bloco)

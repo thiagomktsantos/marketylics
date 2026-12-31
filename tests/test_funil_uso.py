@@ -93,7 +93,8 @@ class TestFunilUso(unittest.TestCase):
         self.assertEqual(u2["quantidades"]["coleta_google_ads"], 0)
         self.assertEqual(u2["quantidades"]["coleta_sites_seo"], 0)
         self.assertEqual(u2["quantidades"]["exportacao_pdf"], 0)
-        self.assertIsNone(u3["quantidades"]["concorrentes"])
+        # Sem linha, mas leitura comprovada (u1/u2 lidos): nao preencheu.
+        self.assertEqual(u3["quantidades"]["concorrentes"], 0)
         self.assertEqual(u1["ultima_etapa"], "exportacao_pdf")
         self.assertEqual(u1["ultima_atividade"], "2026-12-25")
 
@@ -104,13 +105,13 @@ class TestFunilUso(unittest.TestCase):
         self.assertEqual(u2["ultima_atividade"], "2026-12-24")
 
         self.assertTrue(u3["etapas"]["conta"])
-        self.assertIsNone(u3["etapas"]["concorrentes"])
+        self.assertFalse(u3["etapas"]["concorrentes"])
         self.assertEqual(u3["ultima_atividade"], "")
 
         resumo = {linha["chave"]: linha for linha in funil["resumo"]}
         self.assertEqual(resumo["conta"]["usuarios"], 3)
         self.assertEqual(resumo["minha_empresa"]["usuarios"], 1)
-        self.assertAlmostEqual(resumo["minha_empresa"]["pct_total"], 50.0)
+        self.assertAlmostEqual(resumo["minha_empresa"]["pct_total"], 100.0 / 3)
         self.assertAlmostEqual(resumo["minha_empresa"]["pct_anterior"], 100.0 / 3)
         self.assertEqual(resumo["coleta_redes"]["pararam"], 0)
         self.assertEqual(resumo["conta"]["pararam"], 2)
@@ -145,7 +146,8 @@ class TestFunilUso(unittest.TestCase):
         perfis = [_perfil("admin"), _perfil("teste")]
         ci = {"admin": {"minha_empresa": {"nome": "Loja"},
                         "concorrentes": [{"nome": "A"}]}}
-        funil = funil_uso.montar_funil(perfis, ci, [], [])
+        funil = funil_uso.montar_funil(
+            perfis, ci, [], [], admin_user_id="admin")
         admin, teste = funil["usuarios"]
         self.assertTrue(admin["etapas"]["minha_empresa"])
         self.assertIsNone(teste["etapas"]["minha_empresa"])
@@ -157,6 +159,40 @@ class TestFunilUso(unittest.TestCase):
         self.assertEqual(funil_uso.formatar_data("2026-12-25T09:00:00Z"), "25/12/2026")
         self.assertEqual(funil_uso.formatar_data(""), "—")
         self.assertEqual(funil_uso.formatar_data("lixo"), "—")
+
+
+
+class TestLeituraCiComprovada(unittest.TestCase):
+    def test_sem_linha_com_leitura_comprovada_eh_nao_preencheu(self):
+        # Migração rodada: linha de outro usuário foi lida, então
+        # quem não tem linha nunca preencheu (—), sem caixa amarela.
+        perfis = [_perfil("admin"), _perfil("teste"), _perfil("novo")]
+        ci = {
+            "admin": {"minha_empresa": {"nome": "Loja"},
+                      "concorrentes": [{"nome": "A"}]},
+            "teste": {"minha_empresa": {"nome": "Teste"},
+                      "concorrentes": [{"nome": "B"}]},
+        }
+        funil = funil_uso.montar_funil(
+            perfis, ci, [], [], admin_user_id="admin")
+        novo = funil["usuarios"][2]
+        self.assertFalse(novo["etapas"]["minha_empresa"])
+        self.assertFalse(novo["etapas"]["concorrentes"])
+        self.assertEqual(novo["qtd_concorrentes"], 0)
+        self.assertFalse(funil["fontes"]["ci_dados_parcial"])
+
+    def test_atividade_sem_linha_continua_desconhecido(self):
+        perfis = [_perfil("admin"), _perfil("teste"), _perfil("sumiu")]
+        ci = {"teste": {"minha_empresa": {"nome": "Teste"},
+                        "concorrentes": []}}
+        atividades = [{"user_id": "sumiu", "tipo": "coleta_redes",
+                       "status": "concluido",
+                       "criado_em": "2026-12-31T10:00:00Z"}]
+        funil = funil_uso.montar_funil(
+            perfis, ci, atividades, [], admin_user_id="admin")
+        sumiu = funil["usuarios"][2]
+        self.assertIsNone(sumiu["etapas"]["minha_empresa"])
+        self.assertTrue(funil["fontes"]["ci_dados_parcial"])
 
 
 if __name__ == "__main__":

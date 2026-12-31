@@ -58138,6 +58138,15 @@ html, body { background: transparent; overflow: hidden; }
                         "? em vez de um zero inventado. Pode ser a "
                         "permissão de leitura do admin no banco (RLS)."
                     )
+                if _funil["fontes"].get("ci_dados_parcial"):
+                    st.warning(
+                        "A leitura de Minha Empresa/concorrentes veio "
+                        "parcial (faltam linhas de usuários em ci_dados, "
+                        "provável RLS sem política de leitura do admin) "
+                        "— quem faltou aparece como ?. Rode a migração "
+                        "20261231_admin_le_ci_dados_atividades.sql no "
+                        "Supabase para contar o preenchimento real."
+                    )
                 if not _funil["fontes"]["atividades"]:
                     st.warning(
                         "Não consegui ler o histórico de atividades — as "

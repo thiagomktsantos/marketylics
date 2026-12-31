@@ -37,7 +37,7 @@ class TestFunilUso(unittest.TestCase):
                 "concorrentes": [{"nome": "A"}, {"nome": "B"}],
             },
             "u2": {"minha_empresa": {"nome": ""}, "concorrentes": []},
-            # u3 sem linha em ci_dados: nada preenchido.
+            # u3 sem linha lida em ci_dados: desconhecido (RLS), não zero.
         }
         atividades = [
             {"user_id": "u1", "tipo": "coleta_redes", "status": "concluido",
@@ -93,7 +93,7 @@ class TestFunilUso(unittest.TestCase):
         self.assertEqual(u2["quantidades"]["coleta_google_ads"], 0)
         self.assertEqual(u2["quantidades"]["coleta_sites_seo"], 0)
         self.assertEqual(u2["quantidades"]["exportacao_pdf"], 0)
-        self.assertEqual(u3["quantidades"]["concorrentes"], 0)
+        self.assertIsNone(u3["quantidades"]["concorrentes"])
         self.assertEqual(u1["ultima_etapa"], "exportacao_pdf")
         self.assertEqual(u1["ultima_atividade"], "2026-12-25")
 
@@ -104,13 +104,13 @@ class TestFunilUso(unittest.TestCase):
         self.assertEqual(u2["ultima_atividade"], "2026-12-24")
 
         self.assertTrue(u3["etapas"]["conta"])
-        self.assertFalse(u3["etapas"]["concorrentes"])
+        self.assertIsNone(u3["etapas"]["concorrentes"])
         self.assertEqual(u3["ultima_atividade"], "")
 
         resumo = {linha["chave"]: linha for linha in funil["resumo"]}
         self.assertEqual(resumo["conta"]["usuarios"], 3)
         self.assertEqual(resumo["minha_empresa"]["usuarios"], 1)
-        self.assertAlmostEqual(resumo["minha_empresa"]["pct_total"], 100.0 / 3)
+        self.assertAlmostEqual(resumo["minha_empresa"]["pct_total"], 50.0)
         self.assertAlmostEqual(resumo["minha_empresa"]["pct_anterior"], 100.0 / 3)
         self.assertEqual(resumo["coleta_redes"]["pararam"], 0)
         self.assertEqual(resumo["conta"]["pararam"], 2)
@@ -134,8 +134,24 @@ class TestFunilUso(unittest.TestCase):
         self.assertIsNone(resumo["coleta_redes"]["pct_total"])
         self.assertEqual(
             funil["fontes"],
-            {"ci_dados": False, "atividades": False, "pdf": False},
+            {"ci_dados": False, "ci_dados_parcial": False,
+             "atividades": False, "pdf": False},
         )
+
+    def test_sem_linha_ci_eh_desconhecido_nao_zero(self):
+        # RLS sem política de admin: a consulta devolve só a linha do
+        # próprio admin; os demais somem sem erro. Isso é "?", nunca
+        # "não preencheu" (—).
+        perfis = [_perfil("admin"), _perfil("teste")]
+        ci = {"admin": {"minha_empresa": {"nome": "Loja"},
+                        "concorrentes": [{"nome": "A"}]}}
+        funil = funil_uso.montar_funil(perfis, ci, [], [])
+        admin, teste = funil["usuarios"]
+        self.assertTrue(admin["etapas"]["minha_empresa"])
+        self.assertIsNone(teste["etapas"]["minha_empresa"])
+        self.assertIsNone(teste["etapas"]["concorrentes"])
+        self.assertIsNone(teste["qtd_concorrentes"])
+        self.assertTrue(funil["fontes"]["ci_dados_parcial"])
 
     def test_formatar_data(self):
         self.assertEqual(funil_uso.formatar_data("2026-12-25T09:00:00Z"), "25/12/2026")

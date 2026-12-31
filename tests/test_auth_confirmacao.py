@@ -154,3 +154,33 @@ class TestContagemCooldown(unittest.TestCase):
         self.assertIn("_cooldown_admin_confirmacao_", APP)
         self.assertIn("_cooldown_admin_resetar_", APP)
         self.assertIn("segundos_espera_envio(e)", APP)
+
+
+class TestContaJaVerificada(unittest.TestCase):
+    def test_normalizar_estado_conta(self):
+        self.assertEqual(ac.normalizar_estado_conta("confirmada"), ac.CONTA_CONFIRMADA)
+        self.assertEqual(ac.normalizar_estado_conta(" Pendente "), ac.CONTA_PENDENTE)
+        self.assertEqual(ac.normalizar_estado_conta("inexistente"), ac.CONTA_INEXISTENTE)
+        self.assertIsNone(ac.normalizar_estado_conta(None))
+        self.assertIsNone(ac.normalizar_estado_conta("outro"))
+
+    def test_mensagem_ja_verificada_sem_promessa_de_email(self):
+        mensagem = ac.mensagem_conta_ja_verificada()
+        self.assertIn("já está verificada", mensagem)
+        self.assertIn("nenhum e-mail novo foi enviado", mensagem)
+        self.assertIn("Faça login", mensagem)
+
+    def test_app_consulta_estado_antes_do_reenvio(self):
+        self.assertIn("estado_confirmacao_email", APP)
+        self.assertIn("mensagem_conta_ja_verificada", APP)
+        self.assertIn("20261231_estado_confirmacao_email.sql", APP)
+
+    def test_migracao_estado_restrita(self):
+        migracao = (
+            RAIZ / "supabase" / "migrations"
+            / "20261231_estado_confirmacao_email.sql"
+        ).read_text(encoding="utf-8")
+        self.assertIn("estado_confirmacao_email", migracao)
+        self.assertIn("security definer", migracao)
+        self.assertIn("grant execute", migracao)
+        self.assertIn("email_confirmado_em", migracao)

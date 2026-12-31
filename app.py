@@ -17193,6 +17193,30 @@ def enviar_recuperacao_senha(email: str):
             ), None
         return False, "Não foi possível enviar o e-mail de recuperação agora. Tente novamente.", None
 
+def estado_confirmacao_conta(email: str):
+    """'confirmada'/'pendente'/'inexistente' via RPC restrita, ou None.
+
+    A leitura direta de perfis_usuario deslogada é barrada pelo RLS;
+    a função estado_confirmacao_email (migração
+    20261231_estado_confirmacao_email.sql) só responde esse estado
+    para o e-mail informado. Sem a migração ou em erro, devolve None
+    e a tela mantém a mensagem genérica de antes.
+    """
+    try:
+        res = supabase.rpc(
+            "estado_confirmacao_email", {"p_email": email.strip()}
+        ).execute()
+        estado = _auth_confirmacao.normalizar_estado_conta(res.data)
+        print(f"[AUTH-CONFIRMACAO] estado da conta: {estado}", flush=True)
+        return estado
+    except Exception as e:
+        print(
+            "[AUTH-CONFIRMACAO] estado da conta indisponível: "
+            f"{_descricao_erro_auth(e)}",
+            flush=True,
+        )
+        return None
+
 def reenviar_confirmacao_email(email: str):
     """Reenvia o e-mail de confirmação de cadastro pelo Supabase.
 
@@ -20281,6 +20305,22 @@ if not st.session_state.logado:
                                 "error",
                                 _erro_modo,
                             )
+                        st.rerun()
+                    elif (_estado_conta := estado_confirmacao_conta(_email_modo)) == (
+                        _auth_confirmacao.CONTA_CONFIRMADA
+                    ):
+                        st.session_state["_login_flash_modo"] = (
+                            "success",
+                            _auth_confirmacao.mensagem_conta_ja_verificada(),
+                        )
+                        st.rerun()
+                    elif _estado_conta == (
+                        _auth_confirmacao.CONTA_INEXISTENTE
+                    ):
+                        st.session_state["_login_flash_modo"] = (
+                            "error",
+                            _auth_confirmacao.mensagem_conta_inexistente(),
+                        )
                         st.rerun()
                     else:
                         (

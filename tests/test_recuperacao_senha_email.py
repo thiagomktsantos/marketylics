@@ -20,8 +20,15 @@ class TestRecuperacaoSenhaEmail(unittest.TestCase):
         self.assertIn("def _descricao_erro_auth", self.codigo)
 
     def test_limite_envio_tem_mensagem_propria(self):
-        self.assertIn("over_email_send_rate_limit", self.codigo)
-        self.assertIn("Muitas solicitações de recuperação em pouco tempo", self.codigo)
+        # A regra mora em auth_confirmacao (limite por hora + cooldown
+        # de intervalo mínimo com os segundos de espera).
+        modulo = (
+            pathlib.Path(__file__).resolve().parents[1] / "auth_confirmacao.py"
+        ).read_text(encoding="utf-8")
+        self.assertIn("over_email_send_rate_limit", modulo)
+        self.assertIn("you can only request this after", modulo)
+        self.assertIn("Muitas solicitações de", modulo)
+        self.assertIn("mensagem_erro_envio_email", self.codigo)
 
     def test_url_retorno_padrao_plataforma(self):
         self.assertIn("https://marketylics.streamlit.app/", self.codigo)

@@ -17762,7 +17762,8 @@ def _tabela_usuarios_admin(chave, linhas, opcoes_plano):
                 text-align: left; padding: 11px 12px;
                 background: #16283f; color: #ffffff;
                 font-weight: 700; font-size: 14px;
-                white-space: nowrap;
+                line-height: 1.25; vertical-align: middle;
+                white-space: normal; overflow-wrap: break-word;
                 border-right: 1px solid rgba(255,255,255,0.28);
             }
             .tabela th.ultima { border-right: none; }
@@ -26189,7 +26190,9 @@ def _render_admin_precificacao(precos, perfis, mes_referencia):
         "usuário, custo por ação, custo de cada plano com a cota cheia "
         "atual e, com os preços que você informar, margem e ponto de "
         "equilíbrio. Foto oficial de fornecedor fica fora desta conta "
-        "para não duplicar o que a plataforma mede por evento."
+        "para não duplicar o que a plataforma mede por evento. "
+        f"Valores em reais, câmbio US$ 1 = R$ {precos['usd_brl']:.2f} "
+        "(configurado em USO_USD_BRL); US$ só como referência nos cards."
     )
     col_mes_precificacao, col_atualizar_precificacao = st.columns([2, 1])
     with col_mes_precificacao:
@@ -26397,12 +26400,12 @@ def _render_admin_precificacao(precos, perfis, mes_referencia):
         (
             "sem medição"
             if sem_base_precificacao
-            else _uso.formatar_usd(fontes["total_precificacao_usd"])
+            else _uso.formatar_brl(fontes["total_precificacao_usd"], precos)
         ),
         (
             "nenhum evento no mês"
             if sem_base_precificacao
-            else _uso.formatar_brl(fontes["total_precificacao_usd"], precos)
+            else "ref. " + _uso.formatar_usd(fontes["total_precificacao_usd"])
         ),
     )
     cols[1].metric(
@@ -26415,12 +26418,12 @@ def _render_admin_precificacao(precos, perfis, mes_referencia):
         (
             "—"
             if sem_base_precificacao
-            else _uso.formatar_usd(geral["medio_usd"])
+            else _uso.formatar_brl(geral["medio_usd"], precos)
         ),
         (
             "sem usuário medido"
             if sem_base_precificacao
-            else _uso.formatar_brl(geral["medio_usd"], precos)
+            else "ref. " + _uso.formatar_usd(geral["medio_usd"])
         ),
     )
     cols[3].metric(
@@ -26428,13 +26431,13 @@ def _render_admin_precificacao(precos, perfis, mes_referencia):
         (
             "—"
             if sem_base_precificacao
-            else _uso.formatar_usd(geral["mediana_usd"])
+            else _uso.formatar_brl(geral["mediana_usd"], precos)
         ),
         (
             "sem usuário medido"
             if sem_base_precificacao
-            else f"p80 {_uso.formatar_usd(geral['p80_usd'])} · "
-            f"maior {_uso.formatar_usd(geral['maior_usd'])}"
+            else f"p80 {_uso.formatar_brl(geral['p80_usd'], precos)} · "
+            f"maior {_uso.formatar_brl(geral['maior_usd'], precos)}"
         ),
     )
 
@@ -26487,25 +26490,25 @@ def _render_admin_precificacao(precos, perfis, mes_referencia):
         {
             "Fonte": "Medido pelo fornecedor (Apify usageTotalUsd)",
             "Eventos": fontes["medido_fornecedor"]["eventos"],
-            "Custo (US$)": round(fontes["medido_fornecedor"]["custo_usd"], 6),
+            "Custo (R$)": round(fontes["medido_fornecedor"]["custo_usd"] * precos["usd_brl"], 4),
             "Entra na precificação": "Sim",
         },
         {
             "Fonte": "Estimado (tokens Gemini, RapidAPI, R2, CPU local)",
             "Eventos": fontes["estimado"]["eventos"],
-            "Custo (US$)": round(fontes["estimado"]["custo_usd"], 6),
+            "Custo (R$)": round(fontes["estimado"]["custo_usd"] * precos["usd_brl"], 4),
             "Entra na precificação": "Sim, rotulado como estimativa",
         },
         {
             "Fonte": "Sem custo direto (ex.: exportação de PDF)",
             "Eventos": fontes["sem_custo"]["eventos"],
-            "Custo (US$)": round(fontes["sem_custo"]["custo_usd"], 6),
+            "Custo (R$)": round(fontes["sem_custo"]["custo_usd"] * precos["usd_brl"], 4),
             "Entra na precificação": "Sim, custo zero",
         },
         {
             "Fonte": "Foto oficial de fornecedor (snapshot manual)",
             "Eventos": fontes["foto_oficial"]["eventos"],
-            "Custo (US$)": round(fontes["foto_oficial"]["custo_usd"], 6),
+            "Custo (R$)": round(fontes["foto_oficial"]["custo_usd"] * precos["usd_brl"], 4),
             "Entra na precificação": "Não, para não duplicar a medição",
         },
     ])
@@ -26518,20 +26521,16 @@ def _render_admin_precificacao(precos, perfis, mes_referencia):
             "Base da contagem": linha["base_contagem"],
             "Eventos medidos": linha["eventos"],
             "Itens (anúncios/requisições)": round(linha["quantidade_itens"], 1),
-            "Custo total (US$)": (
-                round(linha["custo_usd"], 6)
+            "Custo total (R$)": (
+                round(linha["custo_usd"] * precos["usd_brl"], 4)
                 if linha["custo_conhecido"] else None
             ),
-            "Custo/ação (US$)": (
-                round(linha["custo_por_acao_usd"], 6)
-                if linha["custo_por_acao_usd"] is not None else None
-            ),
-            "Custo/ação (R$ aprox.)": (
+            "Custo/ação (R$)": (
                 round(linha["custo_por_acao_usd"] * precos["usd_brl"], 4)
                 if linha["custo_por_acao_usd"] is not None else None
             ),
-            "Custo/item (US$)": (
-                round(linha["custo_por_item_usd"], 6)
+            "Custo/item (R$)": (
+                round(linha["custo_por_item_usd"] * precos["usd_brl"], 4)
                 if linha["custo_por_item_usd"] is not None else None
             ),
             "Erros": linha["erros"],
@@ -26557,20 +26556,20 @@ def _render_admin_precificacao(precos, perfis, mes_referencia):
         {
             "Recorte": "Todos os usuários ativos medidos",
             "Usuários": geral["quantidade"],
-            "Custo médio (US$)": (
-                round(geral["medio_usd"], 6) if geral["quantidade"] else None
+            "Custo médio (R$)": (
+                round(geral["medio_usd"] * precos["usd_brl"], 4) if geral["quantidade"] else None
             ),
-            "Mediana (US$)": (
-                round(geral["mediana_usd"], 6) if geral["quantidade"] else None
+            "Mediana (R$)": (
+                round(geral["mediana_usd"] * precos["usd_brl"], 4) if geral["quantidade"] else None
             ),
-            "p80 (US$)": (
-                round(geral["p80_usd"], 6) if geral["quantidade"] else None
+            "p80 (R$)": (
+                round(geral["p80_usd"] * precos["usd_brl"], 4) if geral["quantidade"] else None
             ),
-            "p95 (US$)": (
-                round(geral["p95_usd"], 6) if geral["quantidade"] else None
+            "p95 (R$)": (
+                round(geral["p95_usd"] * precos["usd_brl"], 4) if geral["quantidade"] else None
             ),
-            "Maior custo (US$)": (
-                round(geral["maior_usd"], 6) if geral["quantidade"] else None
+            "Maior custo (R$)": (
+                round(geral["maior_usd"] * precos["usd_brl"], 4) if geral["quantidade"] else None
             ),
         },
         *[
@@ -26580,11 +26579,11 @@ def _render_admin_precificacao(precos, perfis, mes_referencia):
                     + _planos.PLANO_LABELS.get(plano, plano)
                 ),
                 "Usuários": dados["quantidade"],
-                "Custo médio (US$)": round(dados["medio_usd"], 6),
-                "Mediana (US$)": round(dados["mediana_usd"], 6),
-                "p80 (US$)": round(dados["p80_usd"], 6),
-                "p95 (US$)": round(dados["p95_usd"], 6),
-                "Maior custo (US$)": round(dados["maior_usd"], 6),
+                "Custo médio (R$)": round(dados["medio_usd"] * precos["usd_brl"], 4),
+                "Mediana (R$)": round(dados["mediana_usd"] * precos["usd_brl"], 4),
+                "p80 (R$)": round(dados["p80_usd"] * precos["usd_brl"], 4),
+                "p95 (R$)": round(dados["p95_usd"] * precos["usd_brl"], 4),
+                "Maior custo (R$)": round(dados["maior_usd"] * precos["usd_brl"], 4),
             }
             for plano, dados in resultado["usuarios"]["por_plano"].items()
         ],
@@ -26617,25 +26616,25 @@ def _render_admin_precificacao(precos, perfis, mes_referencia):
                     f"{cotas_por_plano[linha['plano']]['analise_ia']}"
                 )
             ),
-            "Cota cheia mín–máx (US$)": (
+            "Cota cheia mín–máx (R$)": (
                 None
                 if cheia.get("custo_central_usd") is None
                 else (
-                    f"{cheia['custo_minimo_usd']:.4f} – "
-                    f"{cheia['custo_maximo_usd']:.4f}"
+                    f"{cheia['custo_minimo_usd'] * precos['usd_brl']:.2f} – "
+                    f"{cheia['custo_maximo_usd'] * precos['usd_brl']:.2f}"
                 ).replace(".", ",")
             ),
-            "Cota cheia central (R$ aprox.)": (
+            "Cota cheia central (R$)": (
                 round(cheia["custo_central_usd"] * precos["usd_brl"], 2)
                 if cheia.get("custo_central_usd") is not None else None
             ),
-            "Observado médio/p80/maior (US$)": (
+            "Observado médio/p80/maior (R$)": (
                 None
                 if not observado["quantidade"]
                 else (
-                    f"{observado['medio_usd']:.4f} / "
-                    f"{observado['p80_usd']:.4f} / "
-                    f"{observado['maior_usd']:.4f}"
+                    f"{observado['medio_usd'] * precos['usd_brl']:.2f} / "
+                    f"{observado['p80_usd'] * precos['usd_brl']:.2f} / "
+                    f"{observado['maior_usd'] * precos['usd_brl']:.2f}"
                 ).replace(".", ",")
             ),
             "Cenário do custo variável": linha["cenario_usado"],
@@ -27430,9 +27429,9 @@ div[data-testid="stMetric"] {
                 "Plano ideal": _planos.PLANO_LABELS.get(linha["plano"], linha["plano"]),
                 "Usuários": linha["usuarios_ideais"],
                 "Participação (%)": round(linha["participacao_pct"], 1),
-                "Custo médio (US$)": round(linha["custo_medio_usd"], 6),
+                "Custo médio (R$)": round(linha["custo_medio_usd"], 6),
                 "Custo p80 (US$)": round(linha["custo_p80_usd"], 6),
-                "Maior custo (US$)": round(linha["maior_custo_usd"], 6),
+                "Maior custo (R$)": round(linha["maior_custo_usd"], 6),
                 "Preço informado (R$)": linha["preco_brl"] or None,
                 "Margem média (R$)": (
                     round(linha["margem_media_brl"], 2)

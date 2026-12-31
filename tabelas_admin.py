@@ -3,7 +3,8 @@
 O mesmo desenho refinado da tabela de Usuários refeita (PR #100),
 que o Thiago aprovou e mandou aplicar às outras tabelas da seção:
 cabeçalho escuro (#16283f, texto branco, peso 700, fonte 14px) com
-divisória branca sutil entre as colunas, linhas com fonte 12px,
+divisória branca sutil entre as colunas e títulos quebrando em
+duas linhas nas tabelas largas (nunca espremidos/cortados), linhas com fonte 12px,
 dados centrados verticalmente, altura justa, linha horizontal
 #d9dee7 entre as linhas, divisória vertical contínua #e6eaf0
 entre as colunas (sem divisória na última coluna nem borda
@@ -26,7 +27,8 @@ DIVISORIA_TH = "border-right:1px solid rgba(255,255,255,0.28)"
 _ESTILO_TH_BASE = (
     "text-align:left;padding:11px 12px;"
     "background:#16283f;color:#ffffff;font-weight:700;"
-    "font-size:14px;white-space:nowrap"
+    "font-size:14px;line-height:1.25;vertical-align:middle;"
+    "white-space:normal;overflow-wrap:break-word"
 )
 ESTILO_TH = _ESTILO_TH_BASE + ";" + DIVISORIA_TH
 # Última coluna não leva divisória: a moldura externa já fecha a tabela.

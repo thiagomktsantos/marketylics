@@ -57294,26 +57294,43 @@ html, body { background: transparent; overflow: hidden; }
                         border-right: 1px solid #e6eaf0;
                         padding: 3px 8px;
                     }
-                    /* Campo Plano na mesma altura dos botões de ação:
-                       altura fixa de 32px nos dois (só min-height deixava
-                       o select mais alto pelo padding interno). */
+                    /* Campo Plano na mesma altura dos botões de ação
+                       (ativos e inativos): altura fixa de 32px em toda
+                       a estrutura interna do select (BaseWeb) e nos
+                       botões, inclusive desabilitados. Só a caixa
+                       externa não bastava: o contêiner interno do
+                       valor e o input empurravam o select para cima
+                       dos 32px, e o botão desabilitado escapava do
+                       seletor antigo. */
+                    .st-key-admin_planilha_usuarios div[data-testid="stSelectbox"] > div,
+                    .st-key-admin_planilha_usuarios div[data-baseweb="select"],
                     .st-key-admin_planilha_usuarios div[data-baseweb="select"] > div,
-                    .st-key-admin_planilha_usuarios div[data-testid="stSelectbox"] div:has(input[role="combobox"]),
+                    .st-key-admin_planilha_usuarios div[data-baseweb="select"] > div > div,
+                    .st-key-admin_planilha_usuarios div[data-testid="stSelectbox"] div:has(> input[role="combobox"]),
                     .st-key-admin_planilha_usuarios div[data-testid="stSelectbox"] input[role="combobox"] {
                         height: 32px !important;
                         min-height: 32px !important;
                         max-height: 32px !important;
                         padding-top: 0 !important;
                         padding-bottom: 0 !important;
+                        margin-top: 0 !important;
+                        margin-bottom: 0 !important;
                         box-sizing: border-box !important;
                         font-size: 14px !important;
+                        line-height: 32px !important;
                     }
-                    .st-key-admin_planilha_usuarios div.stButton > button {
+                    .st-key-admin_planilha_usuarios div.stButton > button,
+                    .st-key-admin_planilha_usuarios div[data-testid="stButton"] > button,
+                    .st-key-admin_planilha_usuarios button[data-testid^="stBaseButton"],
+                    .st-key-admin_planilha_usuarios div.stButton > button:disabled,
+                    .st-key-admin_planilha_usuarios div[data-testid="stButton"] > button:disabled,
+                    .st-key-admin_planilha_usuarios button[data-testid^="stBaseButton"]:disabled {
                         height: 32px !important;
                         min-height: 32px !important;
                         max-height: 32px !important;
                         box-sizing: border-box !important;
                         padding: 3px 10px !important;
+                        line-height: 1.2 !important;
                     }
                     .st-key-admin_planilha_usuarios [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:last-child {
                         border-right: none;

@@ -96,6 +96,16 @@ class AlturaPlanoBotoesAdminTest(unittest.TestCase):
             cls.codigo = arquivo.read()
 
     def test_select_e_botoes_com_altura_fixa_igual(self):
-        bloco = self.codigo.split("Campo Plano na mesma altura", 1)[1][:1200]
-        self.assertEqual(bloco.count("\n                        height: 32px !important;"), 2)
+        bloco = self.codigo.split("Campo Plano na mesma altura", 1)[1][:2600]
+        self.assertEqual(bloco.count("height: 32px !important;"), 7)
         self.assertEqual(bloco.count("max-height: 32px !important;"), 2)
+
+    def test_altura_alcanca_estrutura_interna_e_desabilitados(self):
+        # Regressão: seletor antigo não alcançava o contêiner interno
+        # do select (BaseWeb) nem o botão desabilitado, que continuavam
+        # maiores que os demais controles da linha.
+        bloco = self.codigo.split("Campo Plano na mesma altura", 1)[1][:2600]
+        self.assertIn('div[data-baseweb="select"] > div > div', bloco)
+        self.assertIn('div[data-testid="stSelectbox"] > div', bloco)
+        self.assertIn("button:disabled", bloco)
+        self.assertIn('button[data-testid^="stBaseButton"]:disabled', bloco)

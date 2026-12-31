@@ -17714,6 +17714,72 @@ if "user" not in st.session_state:
 # servidor fazia todo F5 pedir login de novo. st.context.cookies continua
 # como caminho rápido opcional (funciona local/fora do Cloud).
 
+def _campo_plano_admin(chave, plano_atual, opcoes):
+    """Select nativo do Plano (componente v2), sem o invólucro do
+    st.selectbox que ficava acima do centro da linha mesmo com CSS
+    (PRs #84-#96). Altura fixa de 28px, igual aos botões, centrado
+    na linha de 36px. Devolve o plano escolhido; sem componentes v2,
+    devolve None e quem chama usa o st.selectbox de antes."""
+    if not hasattr(st.components, "v2"):
+        return None
+    componente = st.components.v2.component(
+        "admin_campo_plano",
+        html='<select class="campo-plano" aria-label="Plano"></select>',
+        css="""
+            :host { display: flex; align-items: center; height: 36px; }
+            .campo-plano {
+                width: 100%; height: 28px; box-sizing: border-box;
+                margin: 0; padding: 0 24px 0 8px;
+                font-size: 12px; line-height: 28px; color: #1f2937;
+                background-color: #fff; border: 1px solid #d9dee7;
+                border-radius: 8px; cursor: pointer; outline: none;
+                appearance: none; -webkit-appearance: none;
+                background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23667085' stroke-width='1.5'/%3E%3C/svg%3E");
+                background-repeat: no-repeat;
+                background-position: right 8px center;
+            }
+            .campo-plano:focus { border-color: #3a9fd6; }
+        """,
+        js=r"""
+            export default function ({ parentElement, data, setStateValue }) {
+                const select = parentElement.querySelector(".campo-plano");
+                if (!select) return;
+                const opcoes = data?.opcoes || [];
+                const atual = data?.atual || "";
+                const assinatura = opcoes.map(o => o.valor).join("|");
+                if (select.dataset.assinatura !== assinatura) {
+                    select.dataset.assinatura = assinatura;
+                    select.innerHTML = "";
+                    for (const opcao of opcoes) {
+                        const item = document.createElement("option");
+                        item.value = opcao.valor;
+                        item.textContent = opcao.rotulo;
+                        select.appendChild(item);
+                    }
+                }
+                if (!select.dataset.inicializado) {
+                    select.dataset.inicializado = "1";
+                    select.value = atual;
+                }
+                if (!select.dataset.ligado) {
+                    select.dataset.ligado = "1";
+                    select.addEventListener("change", () => {
+                        setStateValue("plano", select.value);
+                    });
+                }
+            }
+        """,
+    )
+    resultado = componente(
+        key=chave,
+        data={"atual": plano_atual, "opcoes": opcoes},
+        default={"plano": plano_atual},
+        on_plano_change=lambda: None,
+    )
+    escolhido = getattr(resultado, "plano", None)
+    return escolhido if escolhido in {o["valor"] for o in opcoes} else plano_atual
+
+
 def _componente_cookie_auth(acao, token="", acao_id=0):
     """Componente invisível que lê/grava/remove o cookie no navegador.
 
@@ -57475,7 +57541,7 @@ html, body { background: transparent; overflow: hidden; }
                         overflow: hidden;
                         /* Fonte das linhas 1px menor, a pedido do
                            Thiago (cabeçalho mantido em 14px). */
-                        font-size: 13px;
+                        font-size: 12px;
                     }
                     /* Linhas compactas: sem o gap vertical padrão do
                        Streamlit entre as linhas e com controles mais
@@ -57577,7 +57643,7 @@ html, body { background: transparent; overflow: hidden; }
                         margin-top: 0 !important;
                         margin-bottom: 0 !important;
                         box-sizing: border-box !important;
-                        font-size: 13px !important;
+                        font-size: 12px !important;
                         line-height: 28px !important;
                     }
                     .st-key-admin_planilha_usuarios div.stButton > button,
@@ -57591,7 +57657,7 @@ html, body { background: transparent; overflow: hidden; }
                         max-height: 28px !important;
                         box-sizing: border-box !important;
                         padding: 2px 10px !important;
-                        font-size: 13px !important;
+                        font-size: 12px !important;
                         line-height: 1.2 !important;
                     }
                     .st-key-admin_planilha_usuarios [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:last-child {
@@ -57809,14 +57875,28 @@ html, body { background: transparent; overflow: hidden; }
                                 unsafe_allow_html=True,
                             )
                         with _cols_linha[2]:
-                            _plano_editado = st.selectbox(
-                                "Plano",
-                                options=list(_planos.PLANOS),
-                                index=list(_planos.PLANOS).index(_linha_admin["plano"]),
-                                format_func=lambda plano: _planos.PLANO_LABELS[plano],
-                                key=f"_admin_plano_{_chave_tabela_admin}_{_uid_linha}",
-                                label_visibility="collapsed",
+                            _plano_editado = _campo_plano_admin(
+                                f"_admin_plano_{_chave_tabela_admin}_{_uid_linha}",
+                                _linha_admin["plano"],
+                                [
+                                    {
+                                        "valor": _plano_opcao,
+                                        "rotulo": _planos.PLANO_LABELS[_plano_opcao],
+                                    }
+                                    for _plano_opcao in _planos.PLANOS
+                                ],
                             )
+                            if _plano_editado is None:
+                                _plano_editado = st.selectbox(
+                                    "Plano",
+                                    options=list(_planos.PLANOS),
+                                    index=list(_planos.PLANOS).index(
+                                        _linha_admin["plano"]
+                                    ),
+                                    format_func=lambda plano: _planos.PLANO_LABELS[plano],
+                                    key=f"_admin_plano_fb_{_chave_tabela_admin}_{_uid_linha}",
+                                    label_visibility="collapsed",
+                                )
                         with _cols_linha[3]:
                             _admin_editado = st.checkbox(
                                 "Admin",

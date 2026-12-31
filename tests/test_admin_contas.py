@@ -185,19 +185,19 @@ class AlturaPlanoBotoesAdminTest(unittest.TestCase):
         self.assertIn("height: 28px !important;", bloco)
         self.assertIn("align-items: center !important;", bloco)
         # Fonte das linhas 1px menor (14 -> 13), cabeçalho em 14.
-        self.assertIn("font-size: 13px;", self.codigo)
+        self.assertIn("font-size: 12px;", self.codigo)
         self.assertIn("font-weight:700;font-size:14px;", self.codigo)
 
     def test_linha_ainda_menor(self):
         # Pedido do Thiago (captura 31/12): a linha ainda podia
         # ficar menor — 44px -> 36px e controles 32px -> 28px,
-        # tudo centrado, fonte das linhas mantida em 13px.
+        # tudo centrado, fonte das linhas em 12px.
         bloco = self.codigo.split("Plano por cima dos demais", 1)[1][:2200]
         self.assertIn("height: 36px !important;", bloco)
         self.assertIn("max-height: 36px !important;", bloco)
         self.assertIn("height: 28px !important;", bloco)
         self.assertNotIn("height: 44px !important;", bloco)
-        self.assertIn("font-size: 13px;", self.codigo)
+        self.assertIn("font-size: 12px;", self.codigo)
     def test_linha_travada_sem_espaco_em_cima(self):
         # Captura 31/12 apos PR #95: espaco em cima da linha e
         # Plano acima do centro. Bloco, coluna e contêineres
@@ -207,3 +207,15 @@ class AlturaPlanoBotoesAdminTest(unittest.TestCase):
         self.assertIn("justify-content: center !important;", bloco)
         self.assertIn("align-self: center !important;", bloco)
         self.assertIn("margin-top: auto !important;", bloco)
+
+    def test_campo_plano_refeito_select_nativo(self):
+        # Captura 31/12 apos PR #96: Plano ainda por cima da linha.
+        # Campo refeito como select nativo (componente v2), 28px
+        # centrado na linha de 36px, fonte das linhas 12px.
+        self.assertIn("def _campo_plano_admin(", self.codigo)
+        self.assertIn('"admin_campo_plano"', self.codigo)
+        self.assertIn('class="campo-plano"', self.codigo)
+        self.assertIn("height: 28px", self.codigo)
+        self.assertIn('setStateValue("plano", select.value)', self.codigo)
+        self.assertIn("_plano_editado = _campo_plano_admin(", self.codigo)
+        self.assertIn("font-size: 12px;", self.codigo)

@@ -56,3 +56,32 @@ class ConfirmacaoExclusaoTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ResetarSenhaAdminTest(unittest.TestCase):
+    """Botão Resetar senha na aba Usuários (Administração).
+
+    A tela inteira não roda aqui; o teste trava o contrato no código:
+    botão por usuário, confirmação em modal e envio pelo mesmo caminho
+    da recuperação da tela de login (link abre a tela de nova senha).
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        with open("app.py", encoding="utf-8") as arquivo:
+            cls.codigo = arquivo.read()
+
+    def test_botao_resetar_senha_por_usuario(self):
+        self.assertIn('"Resetar senha"', self.codigo)
+        self.assertIn('"_admin_resetar_senha_{_uid_linha}"', self.codigo)
+        self.assertIn('"acao": "resetar_senha"', self.codigo)
+
+    def test_confirmacao_em_modal_com_email(self):
+        self.assertIn('"titulo": "🔑 Resetar senha"', self.codigo)
+        self.assertIn('"label": "Enviar e-mail de recuperação"', self.codigo)
+
+    def test_envio_pelo_mesmo_caminho_da_recuperacao(self):
+        self.assertRegex(
+            self.codigo,
+            r"enviar_recuperacao_senha\(\s+_email_pendente",
+        )

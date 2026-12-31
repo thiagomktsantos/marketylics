@@ -28,6 +28,7 @@ import httpx
 import planos as _planos
 import uso as _uso
 import precificacao as _precificacao
+import fornecedores_oficiais as _fornecedores_oficiais
 import funil_uso as _funil_uso
 import auth_sessao as _auth_sessao
 import auth_recuperacao as _auth_recuperacao
@@ -1426,26 +1427,15 @@ def _inventario_r2_admin(limite_objetos=250000):
 
 
 def _uso_apify_conta():
-    """Uso mensal oficial da conta Apify, com o token já usado pelo app."""
-    token = str(_secret_uso("APIFY_TOKEN", "") or "")
-    if not token:
-        return {"disponivel": False, "erro": "APIFY_TOKEN não configurado."}
-    try:
-        resposta = requests.get(
-            "https://api.apify.com/v2/users/me/usage/monthly",
-            headers={"Authorization": f"Bearer {token}"},
-            timeout=20,
-        )
-        dados = resposta.json() if resposta.content else {}
-        if not resposta.ok:
-            return {
-                "disponivel": False,
-                "erro": f"Apify respondeu HTTP {resposta.status_code}.",
-                "dados": dados,
-            }
-        return {"disponivel": True, "dados": dados.get("data") or dados}
-    except Exception as exc:
-        return {"disponivel": False, "erro": f"{type(exc).__name__}: {exc}"}
+    """Uso mensal oficial + limites + runs recentes, direto da Apify."""
+    return _fornecedores_oficiais.consultar_apify(
+        str(_secret_uso("APIFY_TOKEN", "") or ""), requests.get)
+
+
+def _uso_gemini_direto():
+    """Valida a chave Gemini; uso agregado nao vem da chave da API."""
+    return _fornecedores_oficiais.consultar_gemini(
+        str(_secret_uso("GEMINI_API_KEY", "") or ""), requests.get)
 
 
 def _uso_supabase_management():
@@ -28410,6 +28400,8 @@ div[data-testid="stMetric"] {
             with st.spinner("Consultando a Apify..."):
                 st.session_state["_admin_apify_oficial"] = _uso_apify_conta()
         apify_oficial_tela = st.session_state.get("_admin_apify_oficial") or {}
+        if apify_oficial_tela.get("limite_credito_usd"):
+            limite_credito_apify = apify_oficial_tela["limite_credito_usd"]
         if apify_oficial_tela:
             if apify_oficial_tela.get("disponivel"):
                 dados_apify_tela = apify_oficial_tela.get("dados") or {}
@@ -29174,19 +29166,34 @@ div[data-testid="stMetric"] {
     with aba_oficial:
         st.markdown("### Consulta oficial aos fornecedores")
         st.caption(
-            "Apify usa o token já configurado no app. Supabase e Cloudflare "
-            "precisam de tokens de leitura próprios nos secrets; sem eles, a "
-            "tela mostra exatamente o que falta, sem inventar fatura."
+            "Direto da API de cada fornecedor, com cache de 15 minutos "
+            "para não travar a página. Apify e Gemini usam as chaves já "
+            "configuradas no app; Supabase e Cloudflare precisam de "
+            "tokens de leitura próprios nos secrets. Oficial, medido e "
+            "estimado ficam separados e reconciliados, sem duplicar."
         )
+        _consultado_em = st.session_state.get("_admin_uso_oficial_em")
+        _atualizar_oficial = _fornecedores_oficiais.deve_atualizar(
+            _consultado_em, time.time())
         if st.button("Consultar fornecedores agora", key="_admin_uso_consultar_fornecedores"):
-            with st.spinner("Consultando Apify, Supabase e Cloudflare..."):
+            _atualizar_oficial = True
+        if _atualizar_oficial:
+            with st.spinner("Consultando os fornecedores..."):
                 st.session_state["_admin_uso_oficial"] = {
                     "apify": _uso_apify_conta(),
+                    "gemini": _uso_gemini_direto(),
                     "supabase": _uso_supabase_management(),
                     "cloudflare": _uso_cloudflare_r2(
                         f"{inicio}T00:00:00Z", f"{fim}T00:00:00Z"
                     ),
                 }
+                st.session_state["_admin_uso_oficial_em"] = time.time()
+        elif _consultado_em:
+            st.caption(
+                "Última consulta direta às "
+                + datetime.datetime.fromtimestamp(
+                    _consultado_em).strftime("%H:%M:%S")
+                + " (cache de 15 minutos; o botão força uma nova).")
         oficial = st.session_state.get("_admin_uso_oficial") or {}
         if oficial:
             apify_oficial = oficial.get("apify") or {}
@@ -29215,6 +29222,65 @@ div[data-testid="stMetric"] {
                 if apify_oficial.get("dados"):
                     with st.expander("Resposta da Apify"):
                         st.json(apify_oficial["dados"])
+
+            st.markdown("#### Reconciliação oficial × medido")
+            _total_apify_oficial = (oficial.get("apify") or {}).get("total_usd")
+            _rec_apify = _fornecedores_oficiais.reconciliar(
+                _total_apify_oficial, apify["custo_usd"])
+            _tabela_admin([{
+                "Fornecedor": "Apify",
+                "Oficial direto (ciclo da conta)": (
+                    _uso.formatar_usd(_rec_apify["oficial_usd"])
+                    if _rec_apify["oficial_usd"] is not None else "—"),
+                "Medido pela plataforma (período do filtro)":
+                    _uso.formatar_usd(_rec_apify["medido_usd"]),
+                "Diferença": (
+                    _uso.formatar_usd(_rec_apify["diferenca_usd"])
+                    if _rec_apify["diferenca_usd"] is not None else "—"),
+                "Leitura": (
+                    "Períodos diferentes (ciclo Apify × filtro): a "
+                    "diferença é esperada e não entra duas vezes na conta."
+                ),
+            }])
+            _runs_oficiais = (oficial.get("apify") or {}).get("runs_recentes") or []
+            if _runs_oficiais:
+                st.caption("Runs recentes direto da Apify (últimos 20):")
+                _tabela_admin([{
+                    "Run": r.get("run_id"), "Ator": r.get("ator"),
+                    "Status": r.get("status"), "Início": r.get("inicio"),
+                    "Custo oficial (US$)": r.get("custo_usd"),
+                } for r in _runs_oficiais])
+
+            gemini_oficial = oficial.get("gemini") or {}
+            st.markdown("#### Gemini — direto da Google")
+            if gemini_oficial.get("disponivel"):
+                st.caption(
+                    "Chave válida e modelos acessíveis "
+                    f"({len(gemini_oficial.get('modelos') or [])} modelos). "
+                    "A chave da API não expõe uso agregado: tokens e custo "
+                    "continuam medidos chamada a chamada pela plataforma. "
+                    "Uso oficial agregado exige Google Cloud "
+                    "(Monitoring/Billing) com credencial própria do "
+                    "projeto — opcional, configure direto nos secrets, "
+                    "nunca no chat.")
+            else:
+                st.info(gemini_oficial.get("erro") or "Consulta Gemini indisponível.")
+
+            st.markdown("#### RapidAPI — quota oficial das respostas")
+            _quota_rapidapi = _fornecedores_oficiais.rapidapi_quota_recente(eventos)
+            if _quota_rapidapi:
+                _tabela_admin([{
+                    "API": _uso.rotulo_rapidapi(item["host"]),
+                    "Última resposta": item["quando"],
+                    "Quota (header oficial)": " · ".join(
+                        f"{k}: {v}" for k, v in item["quota"].items()),
+                } for item in _quota_rapidapi])
+            else:
+                st.caption(
+                    "Sem header de quota nas respostas medidas ainda. A "
+                    "RapidAPI não expõe uso da conta pela chave; chamadas, "
+                    "erros e latência seguem medidos pela plataforma e o "
+                    "histórico do console entra como foto oficial.")
 
             supabase_oficial = oficial.get("supabase") or {}
             st.markdown("#### Supabase — Management API")
@@ -29292,7 +29358,10 @@ div[data-testid="stMetric"] {
                 "`USO_CPU_LOCAL_HORA_USD`, `USO_USD_BRL` e "
                 "`USO_ALERTA_CUSTO_USD`.\n\n"
                 "Secrets opcionais de leitura oficial: "
-                "`SUPABASE_MANAGEMENT_TOKEN` e `CLOUDFLARE_API_TOKEN`. "
+                "`SUPABASE_MANAGEMENT_TOKEN` (Supabase) e "
+                "`CLOUDFLARE_API_TOKEN` (R2). Gemini agregado exige "
+                "credencial Google Cloud do projeto; RapidAPI não tem "
+                "API de uso da conta pela chave. "
                 "Nunca cole esses valores no chat; configure direto nos "
                 "secrets do app."
             )

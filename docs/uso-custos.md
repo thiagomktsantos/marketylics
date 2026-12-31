@@ -174,3 +174,7 @@ Google Ads Scraper da Apify (antigo até 13/01, novo de 14/01) porque o
 custo por coleta é o real medido, run a run. Os preços informados na
 aba Precificação são os mesmos usados pela visão mercadológica da aba
 Mensal e viabilidade.
+
+## Dados diretos dos fornecedores
+
+Consulta oficial (Fornecedores → Consulta oficial) consulta direto, com cache de 15 minutos: Apify (uso mensal, limites e runs recentes, com o token do app), Gemini (valida a chave/modelos; uso agregado não vem da chave e exige credencial Google Cloud do projeto), RapidAPI (quota oficial dos headers das respostas; não há API de uso da conta pela chave), Supabase e Cloudflare R2 (tokens de leitura opcionais `SUPABASE_MANAGEMENT_TOKEN`/`CLOUDFLARE_API_TOKEN`). Oficial × medido aparece reconciliado lado a lado, sem duplicar custo.

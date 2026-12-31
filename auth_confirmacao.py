@@ -12,7 +12,13 @@ tempo de espera, classificar o retorno do cadastro e montar as
 mensagens que o usuário vê, sem detalhe interno.
 """
 
+import math
 import re
+
+# Intervalo mínimo entre envios de e-mail de autenticação para o mesmo
+# endereço (configurado no Supabase). A contagem na tela usa este valor;
+# se o servidor devolver outro tempo de espera, ele prevalece.
+COOLDOWN_ENVIO_SEGUNDOS = 60
 
 # Estados possíveis do retorno de sign_up.
 CADASTRO_PENDENTE = "pendente"        # conta criada, falta confirmar o e-mail
@@ -188,3 +194,36 @@ class _Ausente:
 
 
 _AUSENTE = _Ausente()
+
+
+def fim_cooldown(agora, espera_segundos=None):
+    """Instante em que o botão de envio volta a ficar ativo.
+
+    ``espera_segundos`` é o tempo devolvido pelo servidor no erro de
+    limite; sem ele, vale o intervalo mínimo configurado.
+    """
+    try:
+        espera = int(espera_segundos)
+    except (TypeError, ValueError):
+        espera = 0
+    if espera <= 0:
+        espera = COOLDOWN_ENVIO_SEGUNDOS
+    return float(agora) + espera
+
+
+def segundos_restantes_cooldown(fim, agora) -> int:
+    """Segundos inteiros que faltam para reenviar (0 = liberado)."""
+    try:
+        restante = float(fim) - float(agora)
+    except (TypeError, ValueError):
+        return 0
+    if restante <= 0:
+        return 0
+    return int(math.ceil(restante))
+
+
+def rotulo_botao_cooldown(rotulo_base: str, restante: int) -> str:
+    """Rótulo do botão durante a contagem regressiva."""
+    if restante and restante > 0:
+        return f"Aguarde {restante}s para enviar novamente"
+    return rotulo_base

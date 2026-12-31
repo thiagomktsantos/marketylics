@@ -57292,7 +57292,20 @@ html, body { background: transparent; overflow: hidden; }
                     .st-key-admin_planilha_usuarios [data-testid="stColumn"] {
                         border-bottom: 1px solid #d9dee7;
                         border-right: 1px solid #e6eaf0;
-                        padding: 3px 8px;
+                        padding: 2px 8px;
+                    }
+                    /* Linha baixa: sem margem/padding dos contêineres
+                       internos do Streamlit nem do parágrafo do
+                       markdown, que somavam espaço vertical acima e
+                       abaixo dos controles de 32px. */
+                    .st-key-admin_planilha_usuarios [data-testid="stElementContainer"],
+                    .st-key-admin_planilha_usuarios .stElementContainer {
+                        margin: 0 !important;
+                        padding: 0 !important;
+                    }
+                    .st-key-admin_planilha_usuarios [data-testid="stMarkdownContainer"] p {
+                        margin: 0 !important;
+                        padding: 0 !important;
                     }
                     /* Campo Plano na mesma altura dos botões de ação
                        (ativos e inativos): altura fixa de 32px em toda
@@ -57368,7 +57381,7 @@ html, body { background: transparent; overflow: hidden; }
                         with _col_cabecalho:
                             st.markdown(
                                 "<div style=\"background:#16283f;color:#ffffff;"
-                                "font-weight:700;padding:11px 12px;margin:-3px -8px;\">"
+                                "font-weight:700;padding:11px 12px;margin:-2px -8px;\">"
                                 f"{_titulo_cabecalho}</div>",
                                 unsafe_allow_html=True,
                             )
@@ -57387,14 +57400,14 @@ html, body { background: transparent; overflow: hidden; }
                                     'font-weight:700">Bloqueado</span>'
                                 )
                             st.markdown(
-                                "<div style=\"padding:5px 4px;color:#1f2937;"
+                                "<div style=\"padding:4px;color:#1f2937;"
                                 "overflow-wrap:anywhere;\">"
                                 f"{_rotulo_email}</div>",
                                 unsafe_allow_html=True,
                             )
                         with _cols_linha[1]:
                             st.markdown(
-                                "<div style=\"padding:5px 4px;color:#667085;\">"
+                                "<div style=\"padding:4px;color:#667085;\">"
                                 f"{html.escape(_linha_admin['desde'])}</div>",
                                 unsafe_allow_html=True,
                             )

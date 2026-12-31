@@ -109,3 +109,9 @@ class AlturaPlanoBotoesAdminTest(unittest.TestCase):
         self.assertIn('div[data-testid="stSelectbox"] > div', bloco)
         self.assertIn("button:disabled", bloco)
         self.assertIn('button[data-testid^="stBaseButton"]:disabled', bloco)
+
+    def test_linha_da_planilha_compacta(self):
+        bloco = self.codigo.split("Linha baixa", 1)[1][:700]
+        self.assertIn('[data-testid="stElementContainer"]', bloco)
+        self.assertIn("margin: 0 !important;", bloco)
+        self.assertIn('[data-testid="stMarkdownContainer"] p', bloco)

@@ -26191,6 +26191,35 @@ def _render_admin_precificacao(precos, perfis, mes_referencia):
         "equilíbrio. Foto oficial de fornecedor fica fora desta conta "
         "para não duplicar o que a plataforma mede por evento."
     )
+    col_mes_precificacao, col_atualizar_precificacao = st.columns([2, 1])
+    with col_mes_precificacao:
+        meses_precificacao = _uso.meses_recentes(12)
+        mes_referencia = st.selectbox(
+            "Mês de referência da precificação",
+            options=[mes["chave"] for mes in meses_precificacao],
+            index=next(
+                (
+                    indice
+                    for indice, mes in enumerate(meses_precificacao)
+                    if mes["chave"] == mes_referencia
+                ),
+                0,
+            ),
+            format_func=_uso.rotulo_mes,
+            key="_admin_precificacao_mes",
+            help=(
+                "A precificação é sempre de um mês fechado de uso, "
+                "independente do período e dos filtros do topo."
+            ),
+        )
+    with col_atualizar_precificacao:
+        st.markdown("&nbsp;", unsafe_allow_html=True)
+        if st.button(
+            "Atualizar precificação", key="_admin_precificacao_atualizar"
+        ):
+            _eventos_uso_admin_cache.clear()
+            _atividades_precificacao_cache.clear()
+            st.rerun()
     inicio_mes, fim_mes = _uso.periodo_mes(mes_referencia)
     eventos_mes = []
     erro_precificacao = None
@@ -26205,10 +26234,64 @@ def _render_admin_precificacao(precos, perfis, mes_referencia):
         atividades_mes = _atividades_precificacao_cache(inicio_mes, fim_mes)
     except Exception:
         atividades_mes = None
+    # Sem evento Gemini medido no mês, a análise de IA entra pelo
+    # histórico de atividades com custo estimado pela média da foto
+    # oficial (mesmo padrão da aba Gemini). Com medição, o histórico
+    # não entra, para não contar a mesma análise duas vezes.
+    usando_historico_ia = False
+    tem_gemini_medido = any(
+        str(evento.get("fornecedor") or "").lower() == "gemini"
+        and not _precificacao.eh_snapshot_oficial(evento)
+        for evento in eventos_mes
+        if isinstance(evento, dict)
+    )
+    if not tem_gemini_medido and atividades_mes:
+        foto_gemini_precificacao = _uso.DADOS_ENVIADOS_20261217["gemini"]
+        solicitacoes_foto = foto_gemini_precificacao["solicitacoes"] or 1
+        custo_analise_historico = _uso.custo_gemini_usd(
+            round(
+                foto_gemini_precificacao["tokens_entrada"]
+                / solicitacoes_foto
+            ),
+            round(
+                foto_gemini_precificacao["tokens_saida"] / solicitacoes_foto
+            ),
+            0,
+            precos,
+        )
+        eventos_historicos_ia = _precificacao.eventos_historicos_ia(
+            atividades_mes, custo_analise_historico
+        )
+        if eventos_historicos_ia:
+            usando_historico_ia = True
+            eventos_mes = [*eventos_mes, *eventos_historicos_ia]
+    contagens_precificacao = _precificacao.contagens_atividades(
+        atividades_mes
+    )
+    estado_precificacao = _precificacao.resumo_estado(
+        eventos_mes, contagens_precificacao
+    )
     if erro_precificacao is not None:
         st.warning(
             "Não consegui ler os eventos medidos do mês para a "
             f"precificação: {erro_precificacao}"
+        )
+    if not estado_precificacao["tem_medicao"]:
+        st.warning(
+            "Sem evento de custo medido em "
+            f"{_uso.rotulo_mes(mes_referencia)}: os valores abaixo não "
+            "são zero de verdade, são falta de medição neste mês. "
+            + (
+                "A análise de IA entrou pelo histórico de atividades, "
+                "com custo estimado pela média da foto oficial do "
+                "Google, rotulado como estimativa. "
+                if usando_historico_ia
+                else ""
+            )
+            + "Coletas sem evento medido aparecem com a contagem do "
+            "histórico e custo desconhecido (—), nunca US$ 0. Para "
+            "medir de verdade, faça uma coleta ou análise nova e "
+            "clique em Atualizar precificação."
         )
     if atividades_mes is None:
         st.caption(
@@ -26302,16 +26385,25 @@ def _render_admin_precificacao(precos, perfis, mes_referencia):
         margem_alvo_pct=margem_alvo_pct,
         cenario_custo=cenario_custo,
         usd_brl=precos["usd_brl"],
-        contagens=_precificacao.contagens_atividades(atividades_mes),
+        contagens=contagens_precificacao,
     )
     fontes = resultado["fontes"]
     geral = resultado["usuarios"]["geral"]
 
+    sem_base_precificacao = geral["quantidade"] == 0
     cols = st.columns(4)
     cols[0].metric(
         "Custo do mês (precificação)",
-        _uso.formatar_usd(fontes["total_precificacao_usd"]),
-        _uso.formatar_brl(fontes["total_precificacao_usd"], precos),
+        (
+            "sem medição"
+            if sem_base_precificacao
+            else _uso.formatar_usd(fontes["total_precificacao_usd"])
+        ),
+        (
+            "nenhum evento no mês"
+            if sem_base_precificacao
+            else _uso.formatar_brl(fontes["total_precificacao_usd"], precos)
+        ),
     )
     cols[1].metric(
         "Usuários ativos medidos",
@@ -26320,15 +26412,75 @@ def _render_admin_precificacao(precos, perfis, mes_referencia):
     )
     cols[2].metric(
         "Custo médio/usuário",
-        _uso.formatar_usd(geral["medio_usd"]),
-        _uso.formatar_brl(geral["medio_usd"], precos),
+        (
+            "—"
+            if sem_base_precificacao
+            else _uso.formatar_usd(geral["medio_usd"])
+        ),
+        (
+            "sem usuário medido"
+            if sem_base_precificacao
+            else _uso.formatar_brl(geral["medio_usd"], precos)
+        ),
     )
     cols[3].metric(
         "Custo mediano/usuário",
-        _uso.formatar_usd(geral["mediana_usd"]),
-        f"p80 {_uso.formatar_usd(geral['p80_usd'])} · "
-        f"maior {_uso.formatar_usd(geral['maior_usd'])}",
+        (
+            "—"
+            if sem_base_precificacao
+            else _uso.formatar_usd(geral["mediana_usd"])
+        ),
+        (
+            "sem usuário medido"
+            if sem_base_precificacao
+            else f"p80 {_uso.formatar_usd(geral['p80_usd'])} · "
+            f"maior {_uso.formatar_usd(geral['maior_usd'])}"
+        ),
     )
+
+    st.markdown("#### O que existe neste mês")
+    foto_enviada = _uso.DADOS_ENVIADOS_20261217
+    _tabela_admin([
+        {
+            "Fonte": "Eventos de custo medidos (uso_eventos)",
+            "Quantidade": estado_precificacao["eventos_medidos"],
+            "Como entra": "Conta de precificação",
+        },
+        {
+            "Fonte": "Análises de IA do histórico (estimativa)",
+            "Quantidade": estado_precificacao[
+                "eventos_historicos_estimados"
+            ],
+            "Como entra": (
+                "Conta, rotulada como estimativa"
+                if usando_historico_ia
+                else "Fora: já há medição ou não há histórico"
+            ),
+        },
+        {
+            "Fonte": "Coletas/análises concluídas (atividades)",
+            "Quantidade": (
+                estado_precificacao["atividades_concluidas"]
+                if contagens_precificacao is not None else None
+            ),
+            "Como entra": "Contagem das ações; custo só se medido",
+        },
+        {
+            "Fonte": "Foto oficial salva no mês (snapshot)",
+            "Quantidade": estado_precificacao["eventos_foto_oficial"],
+            "Como entra": "Fora da conta, para não duplicar",
+        },
+        {
+            "Fonte": "Foto enviada em 17/12/2026 (referência)",
+            "Quantidade": (
+                f"Gemini {foto_enviada['gemini']['solicitacoes']} "
+                "solicitações/90 dias · RapidAPI "
+                f"{foto_enviada['rapidapi']['chamadas']} chamadas/7 dias "
+                f"· R2 {foto_enviada['cloudflare_r2']['bucket_gb']} GB"
+            ),
+            "Como entra": "Referência rotulada, fora da conta do mês",
+        },
+    ])
 
     st.markdown("#### De onde vem o custo do mês")
     _tabela_admin([
@@ -26366,7 +26518,10 @@ def _render_admin_precificacao(precos, perfis, mes_referencia):
             "Base da contagem": linha["base_contagem"],
             "Eventos medidos": linha["eventos"],
             "Itens (anúncios/requisições)": round(linha["quantidade_itens"], 1),
-            "Custo total (US$)": round(linha["custo_usd"], 6),
+            "Custo total (US$)": (
+                round(linha["custo_usd"], 6)
+                if linha["custo_conhecido"] else None
+            ),
             "Custo/ação (US$)": (
                 round(linha["custo_por_acao_usd"], 6)
                 if linha["custo_por_acao_usd"] is not None else None
@@ -26393,15 +26548,30 @@ def _render_admin_precificacao(precos, perfis, mes_referencia):
     )
 
     st.markdown("#### Custo por usuário no mês")
+    if sem_base_precificacao:
+        st.caption(
+            "Nenhum usuário com evento de custo neste mês: sem média, "
+            "mediana ou p80 para mostrar, em vez de uma linha zerada."
+        )
     _tabela_admin([
         {
             "Recorte": "Todos os usuários ativos medidos",
             "Usuários": geral["quantidade"],
-            "Custo médio (US$)": round(geral["medio_usd"], 6),
-            "Mediana (US$)": round(geral["mediana_usd"], 6),
-            "p80 (US$)": round(geral["p80_usd"], 6),
-            "p95 (US$)": round(geral["p95_usd"], 6),
-            "Maior custo (US$)": round(geral["maior_usd"], 6),
+            "Custo médio (US$)": (
+                round(geral["medio_usd"], 6) if geral["quantidade"] else None
+            ),
+            "Mediana (US$)": (
+                round(geral["mediana_usd"], 6) if geral["quantidade"] else None
+            ),
+            "p80 (US$)": (
+                round(geral["p80_usd"], 6) if geral["quantidade"] else None
+            ),
+            "p95 (US$)": (
+                round(geral["p95_usd"], 6) if geral["quantidade"] else None
+            ),
+            "Maior custo (US$)": (
+                round(geral["maior_usd"], 6) if geral["quantidade"] else None
+            ),
         },
         *[
             {
@@ -26460,12 +26630,18 @@ def _render_admin_precificacao(precos, perfis, mes_referencia):
                 if cheia.get("custo_central_usd") is not None else None
             ),
             "Observado médio/p80/maior (US$)": (
-                f"{observado['medio_usd']:.4f} / {observado['p80_usd']:.4f} / "
-                f"{observado['maior_usd']:.4f}"
-            ).replace(".", ","),
+                None
+                if not observado["quantidade"]
+                else (
+                    f"{observado['medio_usd']:.4f} / "
+                    f"{observado['p80_usd']:.4f} / "
+                    f"{observado['maior_usd']:.4f}"
+                ).replace(".", ",")
+            ),
             "Cenário do custo variável": linha["cenario_usado"],
-            "Custo variável/assinante (R$)": round(
-                linha["custo_variavel_brl"], 2
+            "Custo variável/assinante (R$)": (
+                round(linha["custo_variavel_brl"], 2)
+                if linha["custo_variavel_brl"] is not None else None
             ),
             "Preço informado (R$)": linha["preco_brl"] or None,
             "Margem (R$)": (
@@ -26476,8 +26652,10 @@ def _render_admin_precificacao(precos, perfis, mes_referencia):
                 round(linha["margem_pct"], 1)
                 if linha["margem_pct"] is not None else None
             ),
-            "Preço mínimo p/ margem alvo (R$)": round(
-                linha["preco_minimo_margem_alvo_brl"], 2
+            "Preço mínimo p/ margem alvo (R$)": (
+                round(linha["preco_minimo_margem_alvo_brl"], 2)
+                if linha["preco_minimo_margem_alvo_brl"] is not None
+                else None
             ),
             "Assinantes p/ equilíbrio": equilibrio,
         })

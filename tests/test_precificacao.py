@@ -206,6 +206,51 @@ class TestPrecificacao(unittest.TestCase):
         self.assertIn("ilimitado", planos["agencia"]["cenario_usado"])
         self.assertIsNone(planos["agencia"]["margem_brl"])
 
+    def test_sem_medicao_nao_vira_zero_disfarcado(self):
+        # Coletas no histórico, nenhum evento de custo: custo/ação,
+        # cota cheia e margem são desconhecidos (None), não US$ 0.
+        contagens = {"coleta_meta": 3, "analise_ia": 2}
+        resultado = precificacao.montar_precificacao(
+            [], [], cotas_por_plano=COTAS,
+            precos_brl={"free": 50}, custo_fixo_mensal_brl=500,
+            margem_alvo_pct=70, usd_brl=5.0, contagens=contagens,
+        )
+        acoes = {l["acao"]: l for l in resultado["acoes"]}
+        self.assertEqual(acoes["coleta_meta"]["acoes_executadas"], 3)
+        self.assertIsNone(acoes["coleta_meta"]["custo_por_acao_usd"])
+        self.assertFalse(acoes["coleta_meta"]["custo_conhecido"])
+        planos = {l["plano"]: l for l in resultado["planos"]}
+        self.assertIsNone(planos["free"]["cota_cheia"]["custo_central_usd"])
+        self.assertIsNone(planos["free"]["custo_variavel_brl"])
+        self.assertIsNone(planos["free"]["margem_brl"])
+        self.assertIsNone(planos["free"]["preco_minimo_margem_alvo_brl"])
+        self.assertFalse(resultado["estado"]["tem_medicao"])
+        self.assertTrue(resultado["estado"]["tem_historico"])
+        self.assertEqual(resultado["estado"]["atividades_concluidas"], 5)
+
+    def test_historico_ia_estimado_sem_duplicar(self):
+        atividades = [
+            {"user_id": "u1", "tipo": "analise_ia", "status": "concluido"},
+            {"user_id": "u1", "tipo": "analise_ia", "status": "erro"},
+            {"user_id": "u2", "tipo": "coleta_ads", "status": "concluido"},
+        ]
+        eventos = precificacao.eventos_historicos_ia(atividades, 0.01)
+        self.assertEqual(len(eventos), 1)
+        self.assertEqual(eventos[0]["custo_fonte"], "estimado_historico")
+        estado = precificacao.resumo_estado(eventos, {"analise_ia": 1})
+        self.assertFalse(estado["tem_medicao"])
+        self.assertEqual(estado["eventos_historicos_estimados"], 1)
+        resultado = precificacao.montar_precificacao(
+            eventos, [{"user_id": "u1", "email": "a@x", "plano": "pro"}],
+            cotas_por_plano=COTAS, contagens={"analise_ia": 1},
+        )
+        acoes = {l["acao"]: l for l in resultado["acoes"]}
+        self.assertAlmostEqual(acoes["analise_ia"]["custo_por_acao_usd"], 0.01)
+        # Cota cheia parcial: só IA conhecida, dito no cenário.
+        planos = {l["plano"]: l for l in resultado["planos"]}
+        self.assertTrue(planos["pro"]["cota_cheia"]["parcial"])
+        self.assertIn("parcial", planos["pro"]["cenario_usado"])
+
 
 if __name__ == "__main__":
     unittest.main()

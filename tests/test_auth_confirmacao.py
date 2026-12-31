@@ -97,7 +97,8 @@ class TestIntegracaoApp(unittest.TestCase):
     def test_admin_mostra_pendente_e_reenvia(self):
         self.assertIn("email_confirmado_em", APP)
         self.assertIn("Confirmação pendente", APP)
-        self.assertIn('"Reenviar confirmação"', APP)
+        self.assertIn('"Confirmar e-mail"', APP)
+        self.assertIn("Reenviar o e-mail de ", APP)
         self.assertIn("reenviar_confirmacao_email(", APP)
         self.assertIn("_email_pendente\n                                            )", APP)
         self.assertIn("20261231_confirmacao_cadastro_admin.sql", APP)

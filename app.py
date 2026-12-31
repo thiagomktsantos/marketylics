@@ -17714,19 +17714,73 @@ if "user" not in st.session_state:
 # servidor fazia todo F5 pedir login de novo. st.context.cookies continua
 # como caminho rápido opcional (funciona local/fora do Cloud).
 
-def _campo_plano_admin(chave, plano_atual, opcoes):
-    """Select nativo do Plano (componente v2), sem o invólucro do
-    st.selectbox que ficava acima do centro da linha mesmo com CSS
-    (PRs #84-#96). Altura fixa de 28px, igual aos botões, centrado
-    na linha de 32px. Devolve o plano escolhido; sem componentes v2,
-    devolve None e quem chama usa o st.selectbox de antes."""
+def _tabela_usuarios_admin(chave, linhas, opcoes_plano):
+    """Tabela de Usuários refeita no padrão das outras tabelas da
+    Administração (tabelas_admin.py): uma tabela HTML de verdade,
+    num único componente v2, em vez de colunas do Streamlit
+    empilhadas com CSS — era isso que fazia as divisórias verticais
+    ficarem incompletas e sobrar espaço acima dos dados, mesmo
+    depois dos PRs #84-#99, enquanto as outras tabelas (HTML)
+    estavam certinhas.
+
+    Dentro das células ficam o select do Plano, o checkbox Admin e
+    os botões de ação, todos com 28px e centrados na linha.
+    Devolve (edicoes, acao): edicoes é {user_id: {"plano": ...,
+    "admin": bool}} só com o que foi mexido, e acao é
+    {"acao": ..., "user_id": ..., "seq": ...} do último botão
+    clicado (o seq evita reabrir o modal a cada rerun). Sem
+    componentes v2, devolve None e quem chama mostra a tabela
+    somente leitura no mesmo padrão visual.
+    """
     if not hasattr(st.components, "v2"):
         return None
     componente = st.components.v2.component(
-        "admin_campo_plano",
-        html='<select class="campo-plano" aria-label="Plano"></select>',
+        "admin_tabela_usuarios",
+        html='<div class="moldura"><table class="tabela">'
+        "<colgroup>"
+        '<col style="width:33.5%"><col style="width:8.9%">'
+        '<col style="width:10%"><col style="width:7.8%">'
+        '<col style="width:39.8%">'
+        "</colgroup>"
+        "<thead><tr>"
+        "<th>E-mail</th><th>Desde</th><th>Plano \u25be</th>"
+        "<th>Admin</th><th class=\"ultima\">Ações</th>"
+        "</tr></thead><tbody></tbody></table></div>",
         css="""
-            :host { display: flex; align-items: center; height: 28px; }
+            :host { display: block; }
+            .moldura {
+                border: 1px solid #e6eaf0; border-radius: 8px;
+                overflow: hidden;
+            }
+            .tabela {
+                width: 100%; border-collapse: collapse;
+                font-size: 12px; color: #1f2937;
+                font-family: inherit;
+            }
+            .tabela th {
+                text-align: left; padding: 11px 12px;
+                background: #16283f; color: #ffffff;
+                font-weight: 700; font-size: 14px;
+                white-space: nowrap;
+                border-right: 1px solid rgba(255,255,255,0.28);
+            }
+            .tabela th.ultima { border-right: none; }
+            .tabela td {
+                padding: 2px 8px; vertical-align: middle;
+                border-bottom: 1px solid #d9dee7;
+                border-right: 1px solid #e6eaf0;
+            }
+            .tabela td.ultima { border-right: none; }
+            .tabela tbody tr:last-child td { border-bottom: none; }
+            .email { overflow-wrap: anywhere; line-height: 1.2; }
+            .desde { color: #667085; white-space: nowrap; }
+            .selo {
+                border-radius: 999px; padding: 1px 8px;
+                font-size: 11px; font-weight: 700;
+                white-space: nowrap; margin-left: 6px;
+            }
+            .selo-bloqueado { background: #4a1f24; color: #f28b95; }
+            .selo-pendente { background: #4a3a1f; color: #f2c94c; }
             .campo-plano {
                 width: 100%; height: 28px; box-sizing: border-box;
                 margin: 0; padding: 0 24px 0 8px;
@@ -17739,46 +17793,130 @@ def _campo_plano_admin(chave, plano_atual, opcoes):
                 background-position: right 8px center;
             }
             .campo-plano:focus { border-color: #3a9fd6; }
+            .admin {
+                display: flex; align-items: center; gap: 6px;
+                height: 28px; cursor: pointer; white-space: nowrap;
+            }
+            .admin input {
+                width: 16px; height: 16px; margin: 0;
+                accent-color: #3a9fd6; cursor: pointer;
+            }
+            .acoes { display: flex; gap: 6px; }
+            .acoes button {
+                height: 28px; box-sizing: border-box;
+                padding: 0 10px; font-size: 12px; color: #1f2937;
+                background: #fff; border: 1px solid #d9dee7;
+                border-radius: 8px; cursor: pointer;
+                white-space: nowrap; flex: 1 1 auto;
+            }
+            .acoes button:hover:not(:disabled) {
+                border-color: #3a9fd6; color: #0b7bd4;
+            }
+            .acoes button:disabled {
+                color: #98a2b3; cursor: not-allowed;
+                background: #f9fafb;
+            }
         """,
         js=r"""
             export default function ({ parentElement, data, setStateValue }) {
-                const select = parentElement.querySelector(".campo-plano");
-                if (!select) return;
+                const corpo = parentElement.querySelector("tbody");
+                if (!corpo) return;
+                const linhas = data?.linhas || [];
                 const opcoes = data?.opcoes || [];
-                const atual = data?.atual || "";
-                const assinatura = opcoes.map(o => o.valor).join("|");
-                if (select.dataset.assinatura !== assinatura) {
-                    select.dataset.assinatura = assinatura;
-                    select.innerHTML = "";
-                    for (const opcao of opcoes) {
-                        const item = document.createElement("option");
-                        item.value = opcao.valor;
-                        item.textContent = opcao.rotulo;
-                        select.appendChild(item);
+                // Edições locais sobrevivem aos reruns (cooldown,
+                // modal): só a lista de usuários nova zera o mapa.
+                const estado = parentElement.__tabelaUsuarios ?? {
+                    edicoes: {}, assinatura: "",
+                };
+                parentElement.__tabelaUsuarios = estado;
+                const assinatura = linhas.map(l => l.user_id).join("|");
+                if (estado.assinatura !== assinatura) {
+                    estado.assinatura = assinatura;
+                    estado.edicoes = {};
+                }
+                const dadosJson = JSON.stringify(data);
+                if (estado.dadosJson === dadosJson && corpo.children.length) {
+                    return;
+                }
+                estado.dadosJson = dadosJson;
+                const esc = (texto) => String(texto ?? "")
+                    .replaceAll("&", "&amp;").replaceAll("<", "&lt;")
+                    .replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+                corpo.innerHTML = linhas.map((linha) => {
+                    const edicao = estado.edicoes[linha.user_id] || {};
+                    const plano = edicao.plano ?? linha.plano;
+                    const admin = edicao.admin ?? linha.is_admin;
+                    let email = esc(linha.email);
+                    if (linha.voce) {
+                        email += ' <strong style="white-space:nowrap">(você)</strong>';
                     }
-                }
-                if (!select.dataset.inicializado) {
-                    select.dataset.inicializado = "1";
-                    select.value = atual;
-                }
-                if (!select.dataset.ligado) {
-                    select.dataset.ligado = "1";
-                    select.addEventListener("change", () => {
-                        setStateValue("plano", select.value);
+                    if (linha.bloqueado) {
+                        email += ' <span class="selo selo-bloqueado">Bloqueado</span>';
+                    }
+                    if (linha.confirmacao_pendente) {
+                        email += ' <span class="selo selo-pendente">Confirmação pendente</span>';
+                    }
+                    const opcoesHtml = opcoes.map((opcao) =>
+                        `<option value="${esc(opcao.valor)}"` +
+                        (opcao.valor === plano ? " selected" : "") +
+                        `>${esc(opcao.rotulo)}</option>`
+                    ).join("");
+                    const botoes = (linha.botoes || []).map((botao) =>
+                        `<button type="button" data-acao="${esc(botao.acao)}"` +
+                        ` data-uid="${esc(linha.user_id)}"` +
+                        (botao.desabilitado ? " disabled" : "") +
+                        (botao.motivo ? ` title="${esc(botao.motivo)}"` : "") +
+                        `>${esc(botao.rotulo)}</button>`
+                    ).join("");
+                    return "<tr>" +
+                        `<td class="email">${email}</td>` +
+                        `<td class="desde">${esc(linha.desde)}</td>` +
+                        `<td><select class="campo-plano" aria-label="Plano"` +
+                        ` data-uid="${esc(linha.user_id)}">${opcoesHtml}</select></td>` +
+                        `<td><label class="admin">` +
+                        `<input type="checkbox" data-uid="${esc(linha.user_id)}"` +
+                        (admin ? " checked" : "") +
+                        `>Admin</label></td>` +
+                        `<td class="ultima"><div class="acoes">${botoes}</div></td>` +
+                        "</tr>";
+                }).join("");
+                const registrar = (uid, campo, valor) => {
+                    estado.edicoes[uid] = {
+                        ...(estado.edicoes[uid] || {}), [campo]: valor,
+                    };
+                    setStateValue("edicoes", { ...estado.edicoes });
+                };
+                corpo.querySelectorAll("select.campo-plano").forEach((sel) => {
+                    sel.addEventListener("change", () =>
+                        registrar(sel.dataset.uid, "plano", sel.value));
+                });
+                corpo.querySelectorAll('input[type="checkbox"]').forEach((chk) => {
+                    chk.addEventListener("change", () =>
+                        registrar(chk.dataset.uid, "admin", chk.checked));
+                });
+                corpo.querySelectorAll("button[data-acao]").forEach((btn) => {
+                    btn.addEventListener("click", () => {
+                        setStateValue("acao", {
+                            acao: btn.dataset.acao,
+                            user_id: btn.dataset.uid,
+                            seq: Date.now(),
+                        });
                     });
-                }
+                });
             }
         """,
     )
     resultado = componente(
         key=chave,
-        data={"atual": plano_atual, "opcoes": opcoes},
-        default={"plano": plano_atual},
-        on_plano_change=lambda: None,
+        data={"linhas": linhas, "opcoes": opcoes_plano},
+        default={"edicoes": {}, "acao": None},
+        on_edicoes_change=lambda: None,
+        on_acao_change=lambda: None,
     )
-    escolhido = getattr(resultado, "plano", None)
-    return escolhido if escolhido in {o["valor"] for o in opcoes} else plano_atual
-
+    return (
+        getattr(resultado, "edicoes", None) or {},
+        getattr(resultado, "acao", None),
+    )
 
 def _componente_cookie_auth(acao, token="", acao_id=0):
     """Componente invisível que lê/grava/remove o cookie no navegador.
@@ -57526,586 +57664,105 @@ html, body { background: transparent; overflow: hidden; }
                     "ainda não confirmou o e-mail: Reenviar confirmação "
                     "manda um novo link para ela."
                 )
-                st.markdown(
-                    """
-                    <style>
-                    /* Divisória branca entre as colunas do cabeçalho,
-                       igual às outras tabelas da Administração (a última
-                       coluna não leva, a moldura já fecha a tabela). */
-                    .st-key-admin_planilha_usuarios [data-testid="stColumn"]:not(:last-child) div[style*="background:#16283f"] {
-                        border-right: 1px solid rgba(255,255,255,0.28);
-                    }
-                    .st-key-admin_planilha_usuarios {
-                        border: 1px solid #e6eaf0;
-                        border-radius: 8px;
-                        overflow: hidden;
-                        /* Fonte das linhas 1px menor, a pedido do
-                           Thiago (cabeçalho mantido em 14px). */
-                        font-size: 12px;
-                    }
-                    /* Linhas compactas: sem o gap vertical padrão do
-                       Streamlit entre as linhas e com controles mais
-                       baixos, na altura das outras tabelas da
-                       Administração (~36px por linha). */
-                    .st-key-admin_planilha_usuarios [data-testid="stVerticalBlock"] {
-                        gap: 0 !important;
-                    }
-                    .st-key-admin_planilha_usuarios [data-testid="stHorizontalBlock"] {
-                        gap: 0 !important;
-                        /* Colunas esticadas na altura da linha: com
-                           align-items:center cada coluna ficava com a
-                           altura do próprio conteúdo e a divisória
-                           inferior quebrava entre colunas. */
-                        align-items: stretch !important;
-                    }
-                    /* Conteúdo centrado verticalmente na linha
-                       (textos E-mail/Desde alinhados aos controles),
-                       com a coluna ocupando a linha inteira para a
-                       divisória ficar contínua. */
-                    .st-key-admin_planilha_usuarios [data-testid="stColumn"] > [data-testid="stVerticalBlock"] {
-                        height: 100% !important;
-                        min-height: 0 !important;
-                        justify-content: center !important;
-                    }
-                    .st-key-admin_planilha_usuarios [data-testid="stColumn"] {
-                        border-bottom: 1px solid #d9dee7;
-                        border-right: 1px solid #e6eaf0;
-                        padding: 0 8px;
-                        min-height: 0 !important;
-                        align-self: stretch !important;
-                    }
-                    /* Linha baixa: sem margem/padding dos contêineres
-                       internos do Streamlit nem do parágrafo do
-                       markdown, que somavam espaço vertical acima e
-                       abaixo dos controles de 28px. */
-                    .st-key-admin_planilha_usuarios [data-testid="stElementContainer"],
-                    .st-key-admin_planilha_usuarios .stElementContainer {
-                        margin: 0 !important;
-                        padding: 0 !important;
-                    }
-                    .st-key-admin_planilha_usuarios [data-testid="stMarkdownContainer"] p {
-                        margin: 0 !important;
-                        padding: 0 !important;
-                        line-height: 1.2 !important;
-                    }
-                    /* Espaço vertical restante da linha: o rótulo
-                       recolhido do select, os invólucros dos widgets
-                       (select/checkbox/botão) e a linha do checkbox
-                       Admin empurravam a altura para além dos
-                       controles de 28px. Tudo zerado e o checkbox
-                       alinhado na mesma altura dos demais. */
-                    /* Só o rótulo recolhido do select some: o seletor
-                       genérico de stWidgetLabel escondia também o
-                       texto "Admin" ao lado do checkbox. */
-                    .st-key-admin_planilha_usuarios div[data-testid="stSelectbox"] label,
-                    .st-key-admin_planilha_usuarios div[data-testid="stSelectbox"] div[data-testid="stWidgetLabel"] {
-                        display: none !important;
-                        height: 0 !important;
-                        min-height: 0 !important;
-                        margin: 0 !important;
-                        padding: 0 !important;
-                    }
-                    .st-key-admin_planilha_usuarios div[data-testid="stSelectbox"],
-                    .st-key-admin_planilha_usuarios div[data-testid="stCheckbox"],
-                    .st-key-admin_planilha_usuarios div[data-testid="stButton"],
-                    .st-key-admin_planilha_usuarios div.stButton {
-                        margin: 0 !important;
-                        padding: 0 !important;
-                        min-height: 0 !important;
-                    }
-                    .st-key-admin_planilha_usuarios div[data-testid="stCheckbox"] label {
-                        display: flex !important;
-                        min-height: 28px !important;
-                        height: 28px !important;
-                        margin: 0 !important;
-                        padding: 0 !important;
-                        align-items: center !important;
-                    }
-                    /* Campo Plano na mesma altura dos botões de ação
-                       (ativos e inativos): altura fixa de 28px em toda
-                       a estrutura interna do select (BaseWeb) e nos
-                       botões, inclusive desabilitados. Só a caixa
-                       externa não bastava: o contêiner interno do
-                       valor e o input empurravam o select para cima
-                       dos 28px, e o botão desabilitado escapava do
-                       seletor antigo. */
-                    .st-key-admin_planilha_usuarios div[data-testid="stSelectbox"] > div,
-                    .st-key-admin_planilha_usuarios div[data-baseweb="select"],
-                    .st-key-admin_planilha_usuarios div[data-baseweb="select"] > div,
-                    .st-key-admin_planilha_usuarios div[data-baseweb="select"] > div > div,
-                    .st-key-admin_planilha_usuarios div[data-testid="stSelectbox"] div:has(> input[role="combobox"]),
-                    .st-key-admin_planilha_usuarios div[data-testid="stSelectbox"] input[role="combobox"] {
-                        height: 28px !important;
-                        min-height: 28px !important;
-                        max-height: 28px !important;
-                        padding-top: 0 !important;
-                        padding-bottom: 0 !important;
-                        margin-top: 0 !important;
-                        margin-bottom: 0 !important;
-                        box-sizing: border-box !important;
-                        font-size: 12px !important;
-                        line-height: 28px !important;
-                    }
-                    .st-key-admin_planilha_usuarios div.stButton > button,
-                    .st-key-admin_planilha_usuarios div[data-testid="stButton"] > button,
-                    .st-key-admin_planilha_usuarios button[data-testid^="stBaseButton"],
-                    .st-key-admin_planilha_usuarios div.stButton > button:disabled,
-                    .st-key-admin_planilha_usuarios div[data-testid="stButton"] > button:disabled,
-                    .st-key-admin_planilha_usuarios button[data-testid^="stBaseButton"]:disabled {
-                        height: 28px !important;
-                        min-height: 28px !important;
-                        max-height: 28px !important;
-                        box-sizing: border-box !important;
-                        padding: 2px 10px !important;
-                        font-size: 12px !important;
-                        line-height: 1.2 !important;
-                    }
-                    .st-key-admin_planilha_usuarios [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:last-child {
-                        border-right: none;
-                    }
-                    .st-key-admin_planilha_usuarios [data-testid="stCheckbox"] {
-                        padding-top: 0;
-                    }
-                    /* Colunas internas da coluna Ações (Bloquear/Excluir):
-                       sem o padding/borda das colunas da planilha, para os
-                       botões ficarem alinhados com o select de plano, sem
-                       margem em cima/nas laterais nem linha embaixo. */
-                    .st-key-admin_planilha_usuarios [data-testid="stColumn"] [data-testid="stHorizontalBlock"] {
-                        gap: 6px !important;
-                    }
-                    .st-key-admin_planilha_usuarios [data-testid="stColumn"] [data-testid="stColumn"] {
-                        border: none;
-                        padding: 0;
-                    }
-                    /* Espaço vertical que ainda sobrava entre as
-                       linhas: invólucros do Streamlit em volta de cada
-                       widget/markdown (border wrapper, markdown e
-                       bloco horizontal) somavam altura acima e abaixo
-                       dos controles de 28px. Zerados, com os
-                       invólucros dos widgets presos aos mesmos 28px,
-                       a linha fica só com a altura dos controles. */
-                    .st-key-admin_planilha_usuarios [data-testid="stVerticalBlockBorderWrapper"],
-                    .st-key-admin_planilha_usuarios [data-testid="stMarkdown"],
-                    .st-key-admin_planilha_usuarios [data-testid="stMarkdownContainer"] {
-                        margin: 0 !important;
-                        padding: 0 !important;
-                        min-height: 0 !important;
-                    }
-                    .st-key-admin_planilha_usuarios [data-testid="stHorizontalBlock"] {
-                        margin: 0 !important;
-                        padding: 0 !important;
-                        min-height: 0 !important;
-                    }
-                    .st-key-admin_planilha_usuarios [data-testid="stElementContainer"],
-                    .st-key-admin_planilha_usuarios .stElementContainer {
-                        min-height: 0 !important;
-                    }
-                    .st-key-admin_planilha_usuarios div[data-testid="stSelectbox"],
-                    .st-key-admin_planilha_usuarios div[data-testid="stCheckbox"],
-                    .st-key-admin_planilha_usuarios div[data-testid="stButton"],
-                    .st-key-admin_planilha_usuarios div.stButton {
-                        height: 28px !important;
-                        max-height: 28px !important;
-                        box-sizing: border-box !important;
-                    }
-                    /* Todos os dados da linha centrados na vertical:
-                       E-mail, Desde, Plano, Admin e botões no mesmo
-                       centro, nenhum caído para a base ou para o topo.
-                       O contêiner de cada elemento centra o conteúdo e
-                       o bloco interno das Ações também. */
-                    .st-key-admin_planilha_usuarios [data-testid="stColumn"] > [data-testid="stVerticalBlock"] > [data-testid="stElementContainer"] {
-                        display: flex !important;
-                        align-items: center !important;
-                    }
-                    .st-key-admin_planilha_usuarios [data-testid="stColumn"] > [data-testid="stVerticalBlock"] > [data-testid="stElementContainer"] > * {
-                        width: 100% !important;
-                    }
-                    .st-key-admin_planilha_usuarios [data-testid="stColumn"] [data-testid="stHorizontalBlock"] {
-                        align-items: center !important;
-                    }
-                    .st-key-admin_planilha_usuarios div[data-testid="stCheckbox"] label > span,
-                    .st-key-admin_planilha_usuarios div[data-testid="stCheckbox"] label > div {
-                        align-self: center !important;
-                    }
-                    /* Plano por cima dos demais (captura 31/12): o
-                       rótulo do select é um <label data-testid=
-                       "stWidgetLabel">, não uma div — o seletor antigo
-                       não o alcançava e cada coluna centrava um
-                       invólucro de altura diferente, com o Plano
-                       acima de textos/botões e espaço sobrando em
-                       cima da linha. Agora toda coluna tem a mesma
-                       altura de linha (36px) e todo contêiner de
-                       elemento os mesmos 28px centrados, então
-                       Plano, textos, Admin e botões dividem o
-                       mesmo centro vertical. */
-                    .st-key-admin_planilha_usuarios div[data-testid="stSelectbox"] label[data-testid="stWidgetLabel"] {
-                        display: none !important;
-                        height: 0 !important;
-                        min-height: 0 !important;
-                        margin: 0 !important;
-                        padding: 0 !important;
-                    }
-                    .st-key-admin_planilha_usuarios [data-testid="stColumn"] > [data-testid="stVerticalBlock"] {
-                        height: 36px !important;
-                        min-height: 36px !important;
-                        max-height: 36px !important;
-                    }
-                    .st-key-admin_planilha_usuarios [data-testid="stColumn"] > [data-testid="stVerticalBlock"] > [data-testid="stElementContainer"] {
-                        height: 28px !important;
-                        min-height: 28px !important;
-                        max-height: 28px !important;
-                    }
-                    .st-key-admin_planilha_usuarios div[data-testid="stSelectbox"],
-                    .st-key-admin_planilha_usuarios div[data-testid="stCheckbox"],
-                    .st-key-admin_planilha_usuarios div[data-testid="stButton"],
-                    .st-key-admin_planilha_usuarios div.stButton {
-                        display: flex !important;
-                        align-items: center !important;
-                    }
-                    .st-key-admin_planilha_usuarios div[data-testid="stSelectbox"] > div,
-                    .st-key-admin_planilha_usuarios div[data-testid="stButton"] > button,
-                    .st-key-admin_planilha_usuarios div.stButton > button {
-                        width: 100% !important;
-                    }
-                    /* Linha travada de verdade (captura 31/12, apos
-                       PR #95): fixar so a coluna nao bastava — o
-                       bloco horizontal da linha continuava mais alto
-                       que 36px (invólucros com altura propria) e o
-                       Plano, centrado num invólucro diferente,
-                       ficava acima de textos/botoes com espaco
-                       sobrando em cima. Agora bloco, coluna e
-                       bloco vertical tem os mesmos 36px, todo
-                       contêiner centra o conteudo e nenhum
-                       invólucro soma altura. */
-                    .st-key-admin_planilha_usuarios > [data-testid="stVerticalBlock"] > [data-testid="stElementContainer"] > [data-testid="stHorizontalBlock"],
-                    .st-key-admin_planilha_usuarios [data-testid="stHorizontalBlock"] {
-                        height: 36px !important;
-                        min-height: 36px !important;
-                        max-height: 36px !important;
-                        align-items: center !important;
-                    }
-                    .st-key-admin_planilha_usuarios [data-testid="stColumn"] {
-                        height: 36px !important;
-                        min-height: 36px !important;
-                        max-height: 36px !important;
-                        display: flex !important;
-                        flex-direction: column !important;
-                        justify-content: center !important;
-                    }
-                    .st-key-admin_planilha_usuarios [data-testid="stColumn"] > [data-testid="stVerticalBlock"] {
-                        flex: 1 1 auto !important;
-                        justify-content: center !important;
-                    }
-                    .st-key-admin_planilha_usuarios [data-testid="stElementContainer"],
-                    .st-key-admin_planilha_usuarios .stElementContainer {
-                        display: flex !important;
-                        align-items: center !important;
-                        justify-content: center !important;
-                    }
-                    .st-key-admin_planilha_usuarios div[data-testid="stSelectbox"],
-                    .st-key-admin_planilha_usuarios div[data-testid="stCheckbox"],
-                    .st-key-admin_planilha_usuarios div[data-testid="stButton"],
-                    .st-key-admin_planilha_usuarios div.stButton {
-                        align-self: center !important;
-                        margin-top: auto !important;
-                        margin-bottom: auto !important;
-                    }
-                    /* Linha justa nos dados (captura 31/12, apos
-                       PR #97): o campo Plano corrigiu, mas a linha
-                       travada em 36px ainda ficava maior que os
-                       controles de 28px, com espaco sobrando em
-                       cima/embaixo. Agora a linha tem no minimo
-                       32px (2px de respiro de cada lado) e so
-                       cresce o necessario — ex.: e-mail longo em
-                       duas linhas —, sem teto fixo cortando o
-                       conteudo. Tudo segue centrado na vertical. */
-                    .st-key-admin_planilha_usuarios [data-testid="stHorizontalBlock"] {
-                        height: auto !important;
-                        min-height: 32px !important;
-                        max-height: none !important;
-                    }
-                    .st-key-admin_planilha_usuarios [data-testid="stColumn"] {
-                        height: auto !important;
-                        min-height: 32px !important;
-                        max-height: none !important;
-                    }
-                    .st-key-admin_planilha_usuarios [data-testid="stColumn"] > [data-testid="stVerticalBlock"] {
-                        height: 100% !important;
-                        min-height: 32px !important;
-                        max-height: none !important;
-                        justify-content: center !important;
-                    }
-                    .st-key-admin_planilha_usuarios [data-testid="stColumn"] > [data-testid="stVerticalBlock"] > [data-testid="stElementContainer"] {
-                        height: auto !important;
-                        min-height: 28px !important;
-                        max-height: none !important;
-                        align-items: center !important;
-                    }
-                    /* Divisorias verticais incompletas (captura
-                       31/12, apos PR #98): o align-items:center do
-                       bloco horizontal vencia o stretch, a coluna
-                       ficava mais baixa que a linha e a divisoria
-                       nao chegava ao topo, com espaco sobrando
-                       acima dos dados. E os seletores de filho
-                       direto (stColumn > stVerticalBlock) nao
-                       alcancam o involucro que o Streamlit poe
-                       entre a coluna e o bloco vertical. Agora a
-                       linha estica as colunas de cima a baixo,
-                       todos os involucros ocupam a altura inteira
-                       da linha e so o conteudo centra: divisoria
-                       continua do topo a base, sem espaco acima. */
-                    .st-key-admin_planilha_usuarios > [data-testid="stVerticalBlockBorderWrapper"],
-                    .st-key-admin_planilha_usuarios > [data-testid="stVerticalBlockBorderWrapper"] > [data-testid="stVerticalBlock"] {
-                        margin: 0 !important;
-                        padding: 0 !important;
-                        gap: 0 !important;
-                        row-gap: 0 !important;
-                    }
-                    .st-key-admin_planilha_usuarios [data-testid="stHorizontalBlock"] {
-                        align-items: stretch !important;
-                        margin: 0 !important;
-                        padding: 0 !important;
-                    }
-                    .st-key-admin_planilha_usuarios [data-testid="stColumn"] {
-                        align-self: stretch !important;
-                        height: auto !important;
-                        min-height: 32px !important;
-                        max-height: none !important;
-                        display: flex !important;
-                        flex-direction: column !important;
-                        margin: 0 !important;
-                    }
-                    .st-key-admin_planilha_usuarios [data-testid="stColumn"] [data-testid="stVerticalBlockBorderWrapper"],
-                    .st-key-admin_planilha_usuarios [data-testid="stColumn"] [data-testid="stVerticalBlock"] {
-                        flex: 1 1 auto !important;
-                        height: 100% !important;
-                        min-height: 0 !important;
-                        max-height: none !important;
-                        margin: 0 !important;
-                        padding: 0 !important;
-                        gap: 0 !important;
-                        row-gap: 0 !important;
-                        display: flex !important;
-                        flex-direction: column !important;
-                        justify-content: center !important;
-                    }
-                    .st-key-admin_planilha_usuarios [data-testid="stColumn"] [data-testid="stElementContainer"] {
-                        margin: 0 !important;
-                        padding: 0 !important;
-                        min-height: 28px !important;
-                        display: flex !important;
-                        align-items: center !important;
-                    }
-                    .st-key-admin_planilha_usuarios [data-testid="stColumn"] [data-testid="stElementContainer"] > * {
-                        width: 100% !important;
-                        margin-top: 0 !important;
-                        margin-bottom: 0 !important;
-                    }
-                    </style>
-                    """,
-                    unsafe_allow_html=True,
-                )
-                _registros_editados = []
-                with st.container(key="admin_planilha_usuarios"):
-                    _cabecalho_admin = st.columns([3.0, 0.8, 0.9, 0.7, 3.55])
-                    _titulos_cabecalho_admin = [
-                        "E-mail", "Desde", "Plano ▾", "Admin", "Ações",
-                    ]
-                    for _indice_cabecalho, (
-                        _col_cabecalho,
-                        _titulo_cabecalho,
-                    ) in enumerate(
-                        zip(_cabecalho_admin, _titulos_cabecalho_admin)
-                    ):
-                        with _col_cabecalho:
-                            st.markdown(
-                                "<div style=\"background:#16283f;color:#ffffff;"
-                                "font-weight:700;font-size:14px;padding:8px 12px;margin:0 -8px;\">"
-                                f"{_titulo_cabecalho}</div>",
-                                unsafe_allow_html=True,
-                            )
-                    for _linha_admin in _linhas_admin:
-                        _uid_linha = _linha_admin["user_id"]
-                        _cols_linha = st.columns([3.0, 0.8, 0.9, 0.7, 3.55])
-                        with _cols_linha[0]:
-                            _rotulo_email = html.escape(_linha_admin["email"])
-                            if _uid_linha == _meu_id_admin:
-                                _rotulo_email += (
-                                    ' <strong style="white-space:nowrap">'
-                                    "(você)</strong>"
-                                )
-                            if _linha_admin.get("bloqueado"):
-                                _rotulo_email += (
-                                    ' <span style="background:#4a1f24;'
-                                    "color:#f28b95;border-radius:999px;"
-                                    "padding:1px 8px;font-size:11px;white-space:nowrap;"
-                                    'font-weight:700">Bloqueado</span>'
-                                )
-                            if _linha_admin.get("confirmacao_pendente"):
-                                _rotulo_email += (
-                                    ' <span style="background:#4a3a1f;'
-                                    "color:#f2c94c;border-radius:999px;"
-                                    "padding:1px 8px;font-size:11px;white-space:nowrap;"
-                                    'font-weight:700">Confirmação pendente</span>'
-                                )
-                            st.markdown(
-                                "<div style=\"min-height:28px;display:flex;"
-                                "flex-wrap:wrap;align-items:center;"
-                                "column-gap:6px;padding:0 4px;"
-                                "box-sizing:border-box;"
-                                "line-height:1.2;color:#1f2937;"
-                                "overflow-wrap:anywhere;\">"
-                                f"<span>{_rotulo_email}</span></div>",
-                                unsafe_allow_html=True,
-                            )
-                        with _cols_linha[1]:
-                            st.markdown(
-                                "<div style=\"height:28px;display:flex;align-items:center;"
-                                "padding:0 4px;line-height:1.2;color:#667085;\">"
-                                f"{html.escape(_linha_admin['desde'])}</div>",
-                                unsafe_allow_html=True,
-                            )
-                        with _cols_linha[2]:
-                            _plano_editado = _campo_plano_admin(
-                                f"_admin_plano_{_chave_tabela_admin}_{_uid_linha}",
-                                _linha_admin["plano"],
-                                [
-                                    {
-                                        "valor": _plano_opcao,
-                                        "rotulo": _planos.PLANO_LABELS[_plano_opcao],
-                                    }
-                                    for _plano_opcao in _planos.PLANOS
-                                ],
-                            )
-                            if _plano_editado is None:
-                                _plano_editado = st.selectbox(
-                                    "Plano",
-                                    options=list(_planos.PLANOS),
-                                    index=list(_planos.PLANOS).index(
-                                        _linha_admin["plano"]
+                # Tabela refeita no padrão HTML das outras tabelas
+                # da Administração (tabelas_admin.py), num único
+                # componente: as colunas do Streamlit com CSS
+                # empilhado faziam as divisórias verticais ficarem
+                # incompletas e sobrar espaço acima dos dados.
+                _dados_tabela_admin = []
+                for _linha_admin in _linhas_admin:
+                    _uid_linha = _linha_admin["user_id"]
+                    _pode_gerenciar, _motivo_gerenciar = (
+                        _admin_contas.pode_gerenciar_conta(
+                            _meu_id_admin, _linha_admin
+                        )
+                    )
+                    # Resetar senha vale para qualquer usuário
+                    # (inclusive admin e o próprio): só envia o
+                    # e-mail de recuperação, não altera a conta.
+                    # Bloquear/excluir seguem as regras de antes.
+                    _gerenciar_liberado = (
+                        _bloqueio_disponivel and _pode_gerenciar
+                    )
+                    _acao_bloqueio = (
+                        "desbloquear"
+                        if _linha_admin.get("bloqueado")
+                        else "bloquear"
+                    )
+                    _restante_resetar = _restante_cooldown_envio(
+                        f"_cooldown_admin_resetar_{_uid_linha}"
+                    )
+                    _pendente_linha = _linha_admin.get(
+                        "confirmacao_pendente"
+                    )
+                    _restante_confirmacao = _restante_cooldown_envio(
+                        "_cooldown_admin_confirmacao_" f"{_uid_linha}"
+                    )
+                    _dados_tabela_admin.append(
+                        {
+                            "user_id": _uid_linha,
+                            "email": _linha_admin["email"],
+                            "voce": _uid_linha == _meu_id_admin,
+                            "bloqueado": bool(
+                                _linha_admin.get("bloqueado")
+                            ),
+                            "confirmacao_pendente": bool(_pendente_linha),
+                            "desde": _linha_admin["desde"],
+                            "plano": _linha_admin["plano"],
+                            "is_admin": bool(_linha_admin["is_admin"]),
+                            "botoes": [
+                                {
+                                    "acao": _acao_bloqueio,
+                                    "rotulo": (
+                                        "Desbloquear"
+                                        if _acao_bloqueio == "desbloquear"
+                                        else "Bloquear"
                                     ),
-                                    format_func=lambda plano: _planos.PLANO_LABELS[plano],
-                                    key=f"_admin_plano_fb_{_chave_tabela_admin}_{_uid_linha}",
-                                    label_visibility="collapsed",
-                                )
-                        with _cols_linha[3]:
-                            _admin_editado = st.checkbox(
-                                "Admin",
-                                value=_linha_admin["is_admin"],
-                                key=f"_admin_is_admin_{_chave_tabela_admin}_{_uid_linha}",
-                            )
-                        with _cols_linha[4]:
-                            _pode_gerenciar, _motivo_gerenciar = (
-                                _admin_contas.pode_gerenciar_conta(
-                                    _meu_id_admin, _linha_admin
-                                )
-                            )
-                            # Resetar senha vale para qualquer usuário
-                            # (inclusive admin e o próprio): só envia o
-                            # e-mail de recuperação, não altera a conta.
-                            # Bloquear/excluir seguem as regras de antes.
-                            _gerenciar_liberado = (
-                                _bloqueio_disponivel and _pode_gerenciar
-                            )
-                            (
-                                _col_bloquear,
-                                _col_excluir,
-                                _col_resetar,
-                                _col_confirmacao,
-                            ) = st.columns([0.95, 0.8, 1.25, 1.5])
-                            _acao_bloqueio = (
-                                "desbloquear"
-                                if _linha_admin.get("bloqueado")
-                                else "bloquear"
-                            )
-                            with _col_bloquear:
-                                if st.button(
-                                    "Desbloquear"
-                                    if _acao_bloqueio == "desbloquear"
-                                    else "Bloquear",
-                                    key=f"_admin_{_acao_bloqueio}_{_uid_linha}",
-                                    width="stretch",
-                                    disabled=not _gerenciar_liberado,
-                                    help=(
-                                        None
+                                    "desabilitado": not _gerenciar_liberado,
+                                    "motivo": (
+                                        ""
                                         if _gerenciar_liberado
                                         else _motivo_gerenciar
                                     ),
-                                ):
-                                    st.session_state[
-                                        "_admin_acao_pendente"
-                                    ] = {
-                                        "acao": _acao_bloqueio,
-                                        "user_id": _uid_linha,
-                                        "email": _linha_admin["email"],
-                                    }
-                            with _col_excluir:
-                                if st.button(
-                                    "Excluir",
-                                    key=f"_admin_excluir_{_uid_linha}",
-                                    width="stretch",
-                                    disabled=not _gerenciar_liberado,
-                                    help=(
-                                        None
+                                },
+                                {
+                                    "acao": "excluir",
+                                    "rotulo": "Excluir",
+                                    "desabilitado": not _gerenciar_liberado,
+                                    "motivo": (
+                                        ""
                                         if _gerenciar_liberado
                                         else _motivo_gerenciar
                                     ),
-                                ):
-                                    st.session_state[
-                                        "_admin_acao_pendente"
-                                    ] = {
-                                        "acao": "excluir",
-                                        "user_id": _uid_linha,
-                                        "email": _linha_admin["email"],
-                                    }
-                            with _col_resetar:
-                                _restante_resetar = (
-                                    _restante_cooldown_envio(
-                                        f"_cooldown_admin_resetar_{_uid_linha}"
-                                    )
-                                )
-                                if st.button(
-                                    _auth_confirmacao.rotulo_botao_cooldown(
-                                        "Resetar senha", _restante_resetar
+                                },
+                                {
+                                    "acao": "resetar_senha",
+                                    "rotulo": (
+                                        _auth_confirmacao.rotulo_botao_cooldown(
+                                            "Resetar senha",
+                                            _restante_resetar,
+                                        )
                                     ),
-                                    key=f"_admin_resetar_senha_{_uid_linha}",
-                                    width="stretch",
-                                    disabled=_restante_resetar > 0,
-                                    help=(
+                                    "desabilitado": _restante_resetar > 0,
+                                    "motivo": (
                                         f"Novo envio em {_restante_resetar}s."
                                         if _restante_resetar > 0
-                                        else None
+                                        else ""
                                     ),
-                                ):
-                                    st.session_state[
-                                        "_admin_acao_pendente"
-                                    ] = {
-                                        "acao": "resetar_senha",
-                                        "user_id": _uid_linha,
-                                        "email": _linha_admin["email"],
-                                    }
-                            with _col_confirmacao:
-                                _pendente_linha = _linha_admin.get(
-                                    "confirmacao_pendente"
-                                )
-                                _restante_confirmacao = (
-                                    _restante_cooldown_envio(
-                                        "_cooldown_admin_confirmacao_"
-                                        f"{_uid_linha}"
-                                    )
-                                )
-                                if st.button(
-                                    _auth_confirmacao.rotulo_botao_cooldown(
-                                        "Confirmar e-mail",
-                                        _restante_confirmacao,
+                                },
+                                {
+                                    "acao": "reenviar_confirmacao",
+                                    "rotulo": (
+                                        _auth_confirmacao.rotulo_botao_cooldown(
+                                            "Confirmar e-mail",
+                                            _restante_confirmacao,
+                                        )
                                     ),
-                                    key=f"_admin_reenviar_confirmacao_{_uid_linha}",
-                                    width="stretch",
-                                    disabled=(
+                                    "desabilitado": (
                                         _pendente_linha is not True
                                         or _restante_confirmacao > 0
                                     ),
-                                    help=(
+                                    "motivo": (
                                         f"Novo envio em "
                                         f"{_restante_confirmacao}s."
                                         if _restante_confirmacao > 0
@@ -58120,21 +57777,114 @@ html, body { background: transparent; overflow: hidden; }
                                             "está pendente."
                                         )
                                     ),
-                                ):
-                                    st.session_state[
-                                        "_admin_acao_pendente"
-                                    ] = {
-                                        "acao": "reenviar_confirmacao",
-                                        "user_id": _uid_linha,
-                                        "email": _linha_admin["email"],
-                                    }
-                        _registros_editados.append(
-                            {
-                                "user_id": _uid_linha,
-                                "Plano": _planos.PLANO_LABELS[_plano_editado],
-                                "Admin": bool(_admin_editado),
-                            }
+                                },
+                            ],
+                        }
+                    )
+                _resultado_tabela_admin = _tabela_usuarios_admin(
+                    f"_admin_tabela_usuarios_{_chave_tabela_admin}",
+                    _dados_tabela_admin,
+                    [
+                        {
+                            "valor": _plano_opcao,
+                            "rotulo": _planos.PLANO_LABELS[_plano_opcao],
+                        }
+                        for _plano_opcao in _planos.PLANOS
+                    ],
+                )
+                if _resultado_tabela_admin is None:
+                    # Sem componentes v2: mesma tabela visual,
+                    # somente leitura, sem fingir que dá para editar.
+                    st.warning(
+                        "A edição de plano/Admin não está disponível "
+                        "nesta versão do Streamlit; a tabela abaixo é "
+                        "somente leitura."
+                    )
+                    st.markdown(
+                        _tabelas_admin.tabela_html(
+                            ["E-mail", "Desde", "Plano", "Admin"],
+                            [
+                                [
+                                    _linha_admin["email"],
+                                    _linha_admin["desde"],
+                                    _planos.PLANO_LABELS[
+                                        _linha_admin["plano"]
+                                    ],
+                                    "Sim" if _linha_admin["is_admin"] else "Não",
+                                ]
+                                for _linha_admin in _linhas_admin
+                            ],
+                        ),
+                        unsafe_allow_html=True,
+                    )
+                    _edicoes_tabela_admin, _acao_tabela_admin = {}, None
+                else:
+                    (
+                        _edicoes_tabela_admin,
+                        _acao_tabela_admin,
+                    ) = _resultado_tabela_admin
+                # Ação clicada na tabela: valida contra a lista do
+                # servidor (e-mail vem daqui, nunca do navegador) e
+                # abre o mesmo modal de confirmação de antes. O seq
+                # impede o mesmo clique de reabrir o modal nos
+                # reruns seguintes.
+                if isinstance(_acao_tabela_admin, dict):
+                    _seq_acao_admin = _acao_tabela_admin.get("seq")
+                    if _seq_acao_admin != st.session_state.get(
+                        "_admin_tabela_acao_seq"
+                    ):
+                        st.session_state["_admin_tabela_acao_seq"] = (
+                            _seq_acao_admin
                         )
+                        _linha_acao_admin = next(
+                            (
+                                _linha_admin
+                                for _linha_admin in _linhas_admin
+                                if _linha_admin["user_id"]
+                                == _acao_tabela_admin.get("user_id")
+                            ),
+                            None,
+                        )
+                        if (
+                            _linha_acao_admin is not None
+                            and _acao_tabela_admin.get("acao")
+                            in {
+                                "bloquear",
+                                "desbloquear",
+                                "excluir",
+                                "resetar_senha",
+                                "reenviar_confirmacao",
+                            }
+                        ):
+                            st.session_state["_admin_acao_pendente"] = {
+                                "acao": _acao_tabela_admin["acao"],
+                                "user_id": _linha_acao_admin["user_id"],
+                                "email": _linha_acao_admin["email"],
+                            }
+                _registros_editados = []
+                for _linha_admin in _linhas_admin:
+                    _edicao_linha = (
+                        _edicoes_tabela_admin.get(_linha_admin["user_id"])
+                        if isinstance(_edicoes_tabela_admin, dict)
+                        else None
+                    ) or {}
+                    _plano_editado = _edicao_linha.get(
+                        "plano", _linha_admin["plano"]
+                    )
+                    if _plano_editado not in _planos.PLANOS:
+                        _plano_editado = _linha_admin["plano"]
+                    _admin_editado = _edicao_linha.get(
+                        "admin", _linha_admin["is_admin"]
+                    )
+                    if not isinstance(_admin_editado, bool):
+                        _admin_editado = _linha_admin["is_admin"]
+                    _registros_editados.append(
+                        {
+                            "user_id": _linha_admin["user_id"],
+                            "Plano": _planos.PLANO_LABELS[_plano_editado],
+                            "Admin": bool(_admin_editado),
+                        }
+                    )
                 # Contagem dos cooldowns de envio desta aba: um fragmento
                 # de 1s por chave ativa mostra o tempo e reabilita o botão
                 # ao zerar (rerun completo), sem recarregar a página.

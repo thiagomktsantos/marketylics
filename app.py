@@ -30,6 +30,7 @@ import uso as _uso
 import funil_uso as _funil_uso
 import auth_sessao as _auth_sessao
 import auth_recuperacao as _auth_recuperacao
+import auth_confirmacao as _auth_confirmacao
 import admin_contas as _admin_contas
 import tabelas_admin as _tabelas_admin
 import diagnostico_ui as _diagnostico_ui
@@ -17110,16 +17111,13 @@ def _url_retorno_auth() -> str:
     ).strip()
 
 def _erro_limite_envio_email(exc) -> bool:
-    """Limite de envio de e-mails do Supabase (429 / rate limit)."""
-    texto = str(exc or "").lower()
-    codigo = str(getattr(exc, "code", "") or "").lower()
-    return (
-        "over_email_send_rate_limit" in texto
-        or "over_email_send_rate_limit" in codigo
-        or "email rate limit" in texto
-        or "rate limit" in texto
-        or getattr(exc, "status", None) == 429
-    )
+    """Limite/cooldown de envio de e-mails do Supabase (429).
+
+    Inclui o intervalo mínimo entre envios ("you can only request
+    this after X seconds"), que antes escapava da detecção e virava
+    erro genérico sem explicar a espera.
+    """
+    return _auth_confirmacao.erro_limite_envio_email(exc)
 
 def enviar_recuperacao_senha(email: str):
     """Solicita ao Supabase o e-mail de redefinição de senha.
@@ -17141,9 +17139,8 @@ def enviar_recuperacao_senha(email: str):
             flush=True,
         )
         if _erro_limite_envio_email(e):
-            return False, (
-                "Muitas solicitações de recuperação em pouco tempo. "
-                "Aguarde alguns minutos e tente novamente."
+            return False, _auth_confirmacao.mensagem_erro_envio_email(
+                e, "recuperacao"
             )
         if _erro_supabase_transitorio(e):
             return False, (
@@ -17167,9 +17164,8 @@ def reenviar_confirmacao_email(email: str):
             flush=True,
         )
         if _erro_limite_envio_email(e):
-            return False, (
-                "Muitas solicitações de confirmação em pouco tempo. "
-                "Aguarde alguns minutos e tente novamente."
+            return False, _auth_confirmacao.mensagem_erro_envio_email(
+                e, "confirmacao"
             )
         if _erro_supabase_transitorio(e):
             return False, (
@@ -17179,20 +17175,38 @@ def reenviar_confirmacao_email(email: str):
         return False, "Não foi possível reenviar a confirmação agora. Tente novamente."
 
 def cadastro_supabase(email: str, senha: str, nome: str = ""):
+    """Cria a conta e devolve (usuário, erro, estado).
+
+    O estado distingue conta pendente de confirmação, conta já
+    confirmada e e-mail que já tinha conta (caso em que o Supabase
+    não envia e-mail novo). Sem isso a tela prometia um e-mail que
+    nunca chegava. A causa de falha vai para o log interno; para o
+    usuário, só a mensagem clara de auth_confirmacao.
+    """
     try:
         payload = {
-            "email": email,
+            "email": email.strip(),
             "password": senha,
             "options": {"email_redirect_to": _url_retorno_auth()},
         }
         if nome.strip():
             payload["options"]["data"] = {"full_name": nome.strip()}
         res = supabase.auth.sign_up(payload)
+        estado = _auth_confirmacao.classificar_retorno_cadastro(
+            res.user, res.session
+        )
+        print(f"[AUTH-CADASTRO] retorno do cadastro: estado={estado}", flush=True)
         if res.user and res.session:
             garantir_linha_usuario(res.user.id)
-        return res.user, None
+        if estado == _auth_confirmacao.CADASTRO_SEM_USUARIO:
+            return None, _auth_confirmacao.mensagem_erro_cadastro(None), estado
+        return res.user, None, estado
     except Exception as e:
-        return None, str(e)
+        print(
+            f"[AUTH-CADASTRO] falha ao criar conta: {_descricao_erro_auth(e)}",
+            flush=True,
+        )
+        return None, _auth_confirmacao.mensagem_erro_cadastro(e), None
 
 def _html(bloco: str) -> str:
     """Remove a indentação de cada linha antes de mandar pro st.markdown.
@@ -20188,7 +20202,7 @@ if not st.session_state.logado:
                         _ok_modo, _erro_modo = reenviar_confirmacao_email(_email_modo)
                         if _ok_modo:
                             st.success(
-                                "Se o cadastro estiver pendente, um novo e-mail de confirmação será enviado."
+                                _auth_confirmacao.mensagem_reenvio_confirmacao()
                             )
                         else:
                             st.error(_erro_modo)
@@ -20611,11 +20625,19 @@ if not st.session_state.logado:
                         st.error("A senha deve ter pelo menos 6 caracteres.")
                     else:
                         with st.spinner("Criando conta..."):
-                            user, err = cadastro_supabase(email_cad, senha_cad, nome_cad)
+                            user, err, _estado_cad = cadastro_supabase(
+                                email_cad, senha_cad, nome_cad
+                            )
                         if user:
-                            st.success("Conta criada! Verifique seu e-mail para confirmar, depois faça login.")
+                            _msg_cad = _auth_confirmacao.mensagem_cadastro(
+                                _estado_cad
+                            )
+                            if _estado_cad == _auth_confirmacao.CADASTRO_JA_EXISTE:
+                                st.warning(_msg_cad)
+                            else:
+                                st.success(_msg_cad)
                         else:
-                            st.error(f"Erro: {err}")
+                            st.error(err)
 
         st.markdown("""
         <div class="login-footer" style="text-align:center;font-size:11px;color:#696969;margin-top:10px;margin-bottom:0;padding:8px 0 7px;border-top:1px solid #d7dce2">
@@ -57139,13 +57161,18 @@ html, body { background: transparent; overflow: hidden; }
 
             _data_conta_disponivel = True
             _bloqueio_disponivel = True
+            _confirmacao_disponivel = True
 
-            def _consultar_perfis_admin(com_data_conta, com_bloqueio=True):
+            def _consultar_perfis_admin(
+                com_data_conta, com_bloqueio=True, com_confirmacao=True
+            ):
                 _campos_lista = ["user_id", "email", "plano", "is_admin"]
                 if com_bloqueio:
                     _campos_lista.append("bloqueado")
                 if com_data_conta:
                     _campos_lista.append("conta_criada_em")
+                if com_confirmacao:
+                    _campos_lista.append("email_confirmado_em")
                 _campos_lista += ["criado_em", "atualizado_em"]
                 _campos_perfis = ",".join(_campos_lista)
                 _consulta = (
@@ -57164,21 +57191,29 @@ html, body { background: transparent; overflow: hidden; }
 
             try:
                 try:
-                    _perfis_admin = _consultar_perfis_admin(True, True)
+                    _perfis_admin = _consultar_perfis_admin(True, True, True)
                 except Exception as _exc_consulta_admin:
                     # Banco ainda sem alguma migração: lista os usuários
                     # mesmo assim. Sem conta_criada_em, Desde mostra "—"
                     # em vez de uma data incorreta; sem bloqueado, as
-                    # ações de bloquear/excluir ficam indisponíveis.
+                    # ações de bloquear/excluir ficam indisponíveis;
+                    # sem email_confirmado_em, a confirmação pendente
+                    # fica desconhecida (nunca afirmada sem a coluna).
                     _msg_consulta_admin = str(_exc_consulta_admin)
                     _sem_data = "conta_criada_em" in _msg_consulta_admin
                     _sem_bloqueio = "bloqueado" in _msg_consulta_admin
-                    if not _sem_data and not _sem_bloqueio:
+                    _sem_confirmacao = (
+                        "email_confirmado_em" in _msg_consulta_admin
+                    )
+                    if not _sem_data and not _sem_bloqueio and not _sem_confirmacao:
                         raise
                     _data_conta_disponivel = not _sem_data
                     _bloqueio_disponivel = not _sem_bloqueio
+                    _confirmacao_disponivel = not _sem_confirmacao
                     _perfis_admin = _consultar_perfis_admin(
-                        _data_conta_disponivel, _bloqueio_disponivel
+                        _data_conta_disponivel,
+                        _bloqueio_disponivel,
+                        _confirmacao_disponivel,
                     )
                 _erro_perfis_admin = None
             except Exception as _exc_perfis:
@@ -57206,6 +57241,17 @@ html, body { background: transparent; overflow: hidden; }
                         "supabase/migrations/20261217_conta_criada_em.sql no SQL "
                         "Editor do Supabase e recarregue esta página. Até lá, a "
                         "coluna Desde mostra — em vez de uma data incorreta."
+                    )
+                if not _confirmacao_disponivel:
+                    st.warning(
+                        "Contas aguardando confirmação de e-mail ainda não "
+                        "aparecem aqui. Rode o arquivo "
+                        "supabase/migrations/"
+                        "20261231_confirmacao_cadastro_admin.sql no SQL "
+                        "Editor do Supabase e recarregue esta página. Até "
+                        "lá, quem se cadastrou e não confirmou o e-mail não "
+                        "aparece nesta lista nem tem o botão de reenviar a "
+                        "confirmação."
                     )
                 _meu_id_admin = str(st.session_state.user.id) if st.session_state.get("user") else ""
                 _origem_admin = []
@@ -57237,6 +57283,13 @@ html, body { background: transparent; overflow: hidden; }
                             "plano": _plano_alvo,
                             "is_admin": bool(_perfil_admin.get("is_admin")),
                             "bloqueado": bool(_perfil_admin.get("bloqueado")),
+                            "confirmacao_pendente": (
+                                _auth_confirmacao.confirmacao_pendente(
+                                    _perfil_admin.get("email_confirmado_em")
+                                )
+                                if _confirmacao_disponivel
+                                else None
+                            ),
                         }
                     )
                 # Chave derivada da busca + usuários/valores listados: trocar a
@@ -57261,7 +57314,9 @@ html, body { background: transparent; overflow: hidden; }
                     "Bloquear impede o acesso sem apagar os dados; excluir "
                     "apaga a conta e os dados, sem volta. Resetar senha "
                     "envia o e-mail de recuperação para o usuário criar "
-                    "uma nova senha."
+                    "uma nova senha. Conta com o selo Confirmação pendente "
+                    "ainda não confirmou o e-mail: Reenviar confirmação "
+                    "manda um novo link para ela."
                 )
                 st.markdown(
                     """
@@ -57417,7 +57472,7 @@ html, body { background: transparent; overflow: hidden; }
                 )
                 _registros_editados = []
                 with st.container(key="admin_planilha_usuarios"):
-                    _cabecalho_admin = st.columns([2.55, 1.1, 1.4, 0.85, 2.35])
+                    _cabecalho_admin = st.columns([2.2, 1.1, 1.4, 0.85, 3.4])
                     _titulos_cabecalho_admin = [
                         "E-mail", "Desde", "Plano ▾", "Admin ✎", "Ações",
                     ]
@@ -57436,7 +57491,7 @@ html, body { background: transparent; overflow: hidden; }
                             )
                     for _linha_admin in _linhas_admin:
                         _uid_linha = _linha_admin["user_id"]
-                        _cols_linha = st.columns([2.55, 1.1, 1.4, 0.85, 2.35])
+                        _cols_linha = st.columns([2.2, 1.1, 1.4, 0.85, 3.4])
                         with _cols_linha[0]:
                             _rotulo_email = html.escape(_linha_admin["email"])
                             if _uid_linha == _meu_id_admin:
@@ -57447,6 +57502,13 @@ html, body { background: transparent; overflow: hidden; }
                                     "color:#f28b95;border-radius:999px;"
                                     "padding:1px 8px;font-size:11px;"
                                     'font-weight:700">Bloqueado</span>'
+                                )
+                            if _linha_admin.get("confirmacao_pendente"):
+                                _rotulo_email += (
+                                    ' <span style="background:#4a3a1f;'
+                                    "color:#f2c94c;border-radius:999px;"
+                                    "padding:1px 8px;font-size:11px;"
+                                    'font-weight:700">Confirmação pendente</span>'
                                 )
                             st.markdown(
                                 "<div style=\"height:32px;display:flex;align-items:center;"
@@ -57494,7 +57556,8 @@ html, body { background: transparent; overflow: hidden; }
                                 _col_bloquear,
                                 _col_excluir,
                                 _col_resetar,
-                            ) = st.columns([0.95, 0.8, 1.25])
+                                _col_confirmacao,
+                            ) = st.columns([0.95, 0.8, 1.25, 1.5])
                             _acao_bloqueio = (
                                 "desbloquear"
                                 if _linha_admin.get("bloqueado")
@@ -57550,6 +57613,34 @@ html, body { background: transparent; overflow: hidden; }
                                         "_admin_acao_pendente"
                                     ] = {
                                         "acao": "resetar_senha",
+                                        "user_id": _uid_linha,
+                                        "email": _linha_admin["email"],
+                                    }
+                            with _col_confirmacao:
+                                _pendente_linha = _linha_admin.get(
+                                    "confirmacao_pendente"
+                                )
+                                if st.button(
+                                    "Reenviar confirmação",
+                                    key=f"_admin_reenviar_confirmacao_{_uid_linha}",
+                                    width="stretch",
+                                    disabled=_pendente_linha is not True,
+                                    help=(
+                                        None
+                                        if _pendente_linha is True
+                                        else (
+                                            "Conta já confirmou o e-mail."
+                                            if _pendente_linha is False
+                                            else "Ative a migração de "
+                                            "confirmação para saber quem "
+                                            "está pendente."
+                                        )
+                                    ),
+                                ):
+                                    st.session_state[
+                                        "_admin_acao_pendente"
+                                    ] = {
+                                        "acao": "reenviar_confirmacao",
                                         "user_id": _uid_linha,
                                         "email": _linha_admin["email"],
                                     }
@@ -57665,7 +57756,8 @@ html, body { background: transparent; overflow: hidden; }
                 _acao_pendente = st.session_state.get("_admin_acao_pendente")
                 if _acao_pendente and (
                     _bloqueio_disponivel
-                    or _acao_pendente.get("acao") == "resetar_senha"
+                    or _acao_pendente.get("acao")
+                    in ("resetar_senha", "reenviar_confirmacao")
                 ):
                     _alvo_pendente = next(
                         (
@@ -57686,10 +57778,14 @@ html, body { background: transparent; overflow: hidden; }
                                 "_confirmar_acao_conta_",
                                 key="_btn_confirmar_acao_conta",
                             ):
-                                if _nome_acao == "resetar_senha":
-                                    # Enviar o e-mail de recuperação não
-                                    # bloqueia nem exclui: vale também
-                                    # para admin e para o próprio usuário.
+                                if _nome_acao in (
+                                    "resetar_senha",
+                                    "reenviar_confirmacao",
+                                ):
+                                    # Enviar e-mail de recuperação ou de
+                                    # confirmação não bloqueia nem exclui:
+                                    # vale também para admin e para o
+                                    # próprio usuário.
                                     _pode_confirmar = True
                                     _motivo_confirmar = ""
                                 else:
@@ -57727,6 +57823,32 @@ html, body { background: transparent; overflow: hidden; }
                                                 f"{_email_pendente}. Ao "
                                                 "abrir o link, a pessoa "
                                                 "cria a nova senha."
+                                            )
+                                        elif _nome_acao == "reenviar_confirmacao":
+                                            # Mesmo caminho da tela de
+                                            # login (resend signup).
+                                            _enviado, _erro_envio = (
+                                                reenviar_confirmacao_email(
+                                                    _email_pendente
+                                                )
+                                            )
+                                            if not _enviado:
+                                                raise RuntimeError(
+                                                    _erro_envio
+                                                    or "Não foi possível "
+                                                    "reenviar a confirmação "
+                                                    "agora."
+                                                )
+                                            _flash_acao = (
+                                                "E-mail de confirmação "
+                                                f"reenviado para "
+                                                f"{_email_pendente}. A "
+                                                "pessoa confirma pelo link "
+                                                "e depois faz login. Se "
+                                                "não chegar, confira o "
+                                                "spam e aguarde pelo menos "
+                                                "1 minuto antes de "
+                                                "reenviar de novo."
                                             )
                                         elif _nome_acao == "excluir":
                                             supabase.rpc(
@@ -57771,7 +57893,10 @@ html, body { background: transparent; overflow: hidden; }
                                         st.session_state.pop(
                                             "_admin_acao_pendente", None
                                         )
-                                        if _nome_acao == "resetar_senha":
+                                        if _nome_acao in (
+                                            "resetar_senha",
+                                            "reenviar_confirmacao",
+                                        ):
                                             # Mensagem já pronta para o
                                             # usuário, sem detalhe interno
                                             # (a causa fica no log).
@@ -57849,6 +57974,22 @@ html, body { background: transparent; overflow: hidden; }
                                 ),
                                 "cor": "#3a9fd6",
                                 "label": "Enviar e-mail de recuperação",
+                                "exigeEmail": False,
+                            },
+                            "reenviar_confirmacao": {
+                                "titulo": "✉️ Reenviar confirmação",
+                                "mensagem": (
+                                    f"Reenviar o e-mail de confirmação "
+                                    f"para {_email_pendente}? A conta "
+                                    "ainda não confirmou o e-mail. A "
+                                    "pessoa recebe um novo link, confirma "
+                                    "e depois faz login. Se um link foi "
+                                    "enviado há menos de 1 minuto, o "
+                                    "envio pode ser recusado por espera "
+                                    "mínima entre e-mails."
+                                ),
+                                "cor": "#d97706",
+                                "label": "Reenviar e-mail de confirmação",
                                 "exigeEmail": False,
                             },
                             "excluir": {

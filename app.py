@@ -57473,7 +57473,9 @@ html, body { background: transparent; overflow: hidden; }
                         border: 1px solid #e6eaf0;
                         border-radius: 8px;
                         overflow: hidden;
-                        font-size: 14px;
+                        /* Fonte das linhas 1px menor, a pedido do
+                           Thiago (cabeçalho mantido em 14px). */
+                        font-size: 13px;
                     }
                     /* Linhas compactas: sem o gap vertical padrão do
                        Streamlit entre as linhas e com controles mais
@@ -57575,7 +57577,7 @@ html, body { background: transparent; overflow: hidden; }
                         margin-top: 0 !important;
                         margin-bottom: 0 !important;
                         box-sizing: border-box !important;
-                        font-size: 14px !important;
+                        font-size: 13px !important;
                         line-height: 32px !important;
                     }
                     .st-key-admin_planilha_usuarios div.stButton > button,
@@ -57589,6 +57591,7 @@ html, body { background: transparent; overflow: hidden; }
                         max-height: 32px !important;
                         box-sizing: border-box !important;
                         padding: 3px 10px !important;
+                        font-size: 13px !important;
                         line-height: 1.2 !important;
                     }
                     .st-key-admin_planilha_usuarios [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:last-child {
@@ -57658,6 +57661,46 @@ html, body { background: transparent; overflow: hidden; }
                     .st-key-admin_planilha_usuarios div[data-testid="stCheckbox"] label > div {
                         align-self: center !important;
                     }
+                    /* Plano por cima dos demais (captura 31/12): o
+                       rótulo do select é um <label data-testid=
+                       "stWidgetLabel">, não uma div — o seletor antigo
+                       não o alcançava e cada coluna centrava um
+                       invólucro de altura diferente, com o Plano
+                       acima de textos/botões e espaço sobrando em
+                       cima da linha. Agora toda coluna tem a mesma
+                       altura de linha (44px) e todo contêiner de
+                       elemento os mesmos 32px centrados, então
+                       Plano, textos, Admin e botões dividem o
+                       mesmo centro vertical. */
+                    .st-key-admin_planilha_usuarios div[data-testid="stSelectbox"] label[data-testid="stWidgetLabel"] {
+                        display: none !important;
+                        height: 0 !important;
+                        min-height: 0 !important;
+                        margin: 0 !important;
+                        padding: 0 !important;
+                    }
+                    .st-key-admin_planilha_usuarios [data-testid="stColumn"] > [data-testid="stVerticalBlock"] {
+                        height: 44px !important;
+                        min-height: 44px !important;
+                        max-height: 44px !important;
+                    }
+                    .st-key-admin_planilha_usuarios [data-testid="stColumn"] > [data-testid="stVerticalBlock"] > [data-testid="stElementContainer"] {
+                        height: 32px !important;
+                        min-height: 32px !important;
+                        max-height: 32px !important;
+                    }
+                    .st-key-admin_planilha_usuarios div[data-testid="stSelectbox"],
+                    .st-key-admin_planilha_usuarios div[data-testid="stCheckbox"],
+                    .st-key-admin_planilha_usuarios div[data-testid="stButton"],
+                    .st-key-admin_planilha_usuarios div.stButton {
+                        display: flex !important;
+                        align-items: center !important;
+                    }
+                    .st-key-admin_planilha_usuarios div[data-testid="stSelectbox"] > div,
+                    .st-key-admin_planilha_usuarios div[data-testid="stButton"] > button,
+                    .st-key-admin_planilha_usuarios div.stButton > button {
+                        width: 100% !important;
+                    }
                     </style>
                     """,
                     unsafe_allow_html=True,
@@ -57677,7 +57720,7 @@ html, body { background: transparent; overflow: hidden; }
                         with _col_cabecalho:
                             st.markdown(
                                 "<div style=\"background:#16283f;color:#ffffff;"
-                                "font-weight:700;padding:11px 12px;margin:0 -8px;\">"
+                                "font-weight:700;font-size:14px;padding:11px 12px;margin:0 -8px;\">"
                                 f"{_titulo_cabecalho}</div>",
                                 unsafe_allow_html=True,
                             )

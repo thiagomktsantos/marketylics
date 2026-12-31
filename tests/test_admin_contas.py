@@ -171,3 +171,19 @@ class AlturaPlanoBotoesAdminTest(unittest.TestCase):
         )[1][:1400]
         self.assertIn("align-items: center !important;", bloco_centro)
         self.assertIn("align-self: center !important;", bloco_centro)
+
+    def test_plano_no_mesmo_centro_e_fonte_da_linha(self):
+        # Regressão (captura 31/12): Plano acima de textos/botões e
+        # espaço sobrando em cima da linha. O rótulo do select é
+        # <label data-testid="stWidgetLabel"> (não div) e cada
+        # coluna centrava um invólucro de altura diferente.
+        bloco = self.codigo.split("Plano por cima dos demais", 1)[1][:2200]
+        self.assertIn(
+            'label[data-testid="stWidgetLabel"]', bloco
+        )
+        self.assertIn("height: 44px !important;", bloco)
+        self.assertIn("height: 32px !important;", bloco)
+        self.assertIn("align-items: center !important;", bloco)
+        # Fonte das linhas 1px menor (14 -> 13), cabeçalho em 14.
+        self.assertIn("font-size: 13px;", self.codigo)
+        self.assertIn("font-weight:700;font-size:14px;", self.codigo)

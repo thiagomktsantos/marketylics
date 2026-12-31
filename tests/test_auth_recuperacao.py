@@ -37,6 +37,31 @@ class TestInterpretarRetorno(unittest.TestCase):
         )
         self.assertEqual(retorno["tipo"], "erro")
 
+    def test_token_hash_pkce_sem_auth_action(self):
+        # Caso real do Thiago (31/12): URL so com
+        # ?token_hash=pkce_<hash>&type=recovery, sem auth_action.
+        retorno = ar.interpretar_retorno_recuperacao(
+            query="token_hash=pkce_abc123&type=recovery"
+        )
+        self.assertEqual(retorno["tipo"], "token_hash")
+        self.assertEqual(retorno["token_hash"], "pkce_abc123")
+
+    def test_recovery_sem_token_e_erro(self):
+        retorno = ar.interpretar_retorno_recuperacao(
+            query={"type": "recovery"}
+        )
+        self.assertEqual(retorno["tipo"], "erro")
+
+    def test_impressao_nao_expoe_token(self):
+        retorno = ar.interpretar_retorno_recuperacao(
+            query="token_hash=pkce_segredo&type=recovery"
+        )
+        impressao = ar.impressao_retorno(retorno)
+        self.assertTrue(impressao)
+        self.assertNotIn("segredo", impressao)
+        self.assertEqual(impressao, ar.impressao_retorno(retorno))
+        self.assertEqual(ar.impressao_retorno({"tipo": "nenhum"}), "")
+
     def test_visita_normal(self):
         self.assertEqual(
             ar.interpretar_retorno_recuperacao()["tipo"], "nenhum"
@@ -87,6 +112,14 @@ class TestIntegracaoApp(unittest.TestCase):
     def test_link_expirado_oferece_novo(self):
         self.assertIn("Pedir novo link de recuperação", self.codigo)
         self.assertIn("expirou ou já foi usado", self.codigo)
+
+    def test_query_do_topo_lida_por_js(self):
+        # A query do link fica na janela do topo (iframe): o JS le
+        # location.search e entrega como "busca" ao app.
+        self.assertIn("location.search", self.codigo)
+        self.assertIn('busca: busca.replace', self.codigo)
+        self.assertIn('query=_leitura_retorno.get("busca", "")', self.codigo)
+        self.assertIn("impressao_retorno", self.codigo)
 
     def test_redirect_com_marcador(self):
         self.assertIn("auth_action=nova_senha", self.codigo)

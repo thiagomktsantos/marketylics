@@ -16,6 +16,7 @@ Formatos possíveis do retorno:
 Nenhum valor de token é registrado em log por este módulo.
 """
 
+import hashlib
 from urllib.parse import parse_qsl
 
 # Mínimo do Supabase Auth (o mesmo já usado no cadastro e no perfil).
@@ -76,7 +77,27 @@ def interpretar_retorno_recuperacao(fragmento=None, query=None) -> dict:
     if codigo:
         return {"tipo": "codigo", "code": codigo}
 
+    if tipo_link == "recovery":
+        # Veio do link de recuperação, mas sem token utilizável:
+        # tela de link expirado, nunca o login normal sem explicação.
+        return {"tipo": "erro"}
+
     return {"tipo": "nenhum"}
+
+
+def impressao_retorno(retorno) -> str:
+    """Impressão curta do retorno para não verificar o mesmo link 2x.
+
+    É um resumo (hash) do token, nunca o token: pode ficar na sessão
+    sem expor o valor do link.
+    """
+    if not retorno or retorno.get("tipo") in (None, "nenhum"):
+        return ""
+    material = "|".join(
+        str(retorno.get(chave) or "")
+        for chave in ("tipo", "token_hash", "code", "access_token")
+    )
+    return hashlib.sha256(material.encode("utf-8")).hexdigest()[:16]
 
 
 def validar_nova_senha(senha: str, confirmacao: str):

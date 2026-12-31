@@ -29,6 +29,7 @@ import planos as _planos
 import uso as _uso
 import funil_uso as _funil_uso
 import auth_sessao as _auth_sessao
+import auth_recuperacao as _auth_recuperacao
 import admin_contas as _admin_contas
 import tabelas_admin as _tabelas_admin
 import diagnostico_ui as _diagnostico_ui
@@ -17127,9 +17128,11 @@ def enviar_recuperacao_senha(email: str):
     endereço está ou não cadastrado na plataforma.
     """
     try:
+        _base_retorno = _url_retorno_auth()
+        _separador = "&" if "?" in _base_retorno else "?"
         supabase.auth.reset_password_for_email(
             email.strip(),
-            {"redirect_to": _url_retorno_auth()},
+            {"redirect_to": f"{_base_retorno}{_separador}auth_action=nova_senha"},
         )
         return True, None
     except Exception as e:
@@ -17701,6 +17704,121 @@ def _agendar_acao_cookie(acao, token=""):
         st.session_state["_auth_refresh_atual"] = token
 
 
+def _componente_retorno_recuperacao():
+    """Componente invisível que lê o fragmento (#...) do link do e-mail.
+
+    O Supabase devolve os tokens de recuperação no fragmento da URL,
+    que nunca chega ao servidor: só o JS no navegador enxerga. O JS
+    entrega os valores ao app e apaga o fragmento do endereço na hora,
+    para o token não ficar exposto na barra de endereços nem no
+    histórico. Retorna None sem componentes v2.
+    """
+    if not hasattr(st.components, "v2"):
+        return None
+    componente = st.components.v2.component(
+        "auth_recuperacao",
+        html="<span></span>",
+        css=":host { display: block; height: 0; overflow: hidden; }",
+        js=r"""
+            export default function ({ parentElement, setStateValue }) {
+                const estado = parentElement.__authRecuperacao ?? {
+                    leituraEnviada: false,
+                };
+                parentElement.__authRecuperacao = estado;
+                if (estado.leituraEnviada) return;
+                estado.leituraEnviada = true;
+                let fragmento = "";
+                try {
+                    fragmento = window.parent.location.hash || "";
+                } catch (e) {
+                    fragmento = window.location.hash || "";
+                }
+                if (fragmento && fragmento.length > 1) {
+                    try {
+                        const url = new URL(window.parent.location.href);
+                        url.hash = "";
+                        window.parent.history.replaceState(
+                            null, "", url.toString()
+                        );
+                    } catch (e) {}
+                }
+                setStateValue("retorno", {
+                    fragmento: fragmento.replace(/^#/, ""),
+                    lido: true,
+                });
+            }
+        """,
+    )
+    resultado = componente(
+        key="auth_recuperacao_comp",
+        data={},
+        default={"retorno": {"fragmento": "", "lido": False}},
+        on_retorno_change=lambda: None,
+    )
+    return getattr(resultado, "retorno", None)
+
+
+def _estabelecer_sessao_recuperacao(retorno) -> bool:
+    """Troca o retorno do link por uma sessão de recuperação.
+
+    Em sucesso, deixa a tela de nova senha pronta (modo nova_senha,
+    sem logar no app). Em falha (link expirado/inválido), marca o
+    erro para a tela oferecer pedir um novo link. Token nenhum vai
+    para o log; só a causa resumida do erro.
+    """
+    st.session_state["_recuperacao_link_verificado"] = True
+    st.session_state["_auth_cookie_verificado"] = True
+    st.session_state["_login_modo"] = "nova_senha"
+    st.session_state.logado = False
+    st.session_state.user = None
+    if retorno.get("tipo") == "erro":
+        st.session_state["_recuperacao_sessao_pronta"] = False
+        st.session_state["_recuperacao_link_erro"] = True
+        return False
+    try:
+        if retorno.get("tipo") == "sessao":
+            resultado = supabase.auth.set_session(
+                retorno.get("access_token", ""),
+                retorno.get("refresh_token", ""),
+            )
+        elif retorno.get("tipo") == "codigo":
+            resultado = supabase.auth.exchange_code_for_session(
+                {"auth_code": retorno.get("code", "")}
+            )
+        elif retorno.get("tipo") == "token_hash":
+            resultado = supabase.auth.verify_otp(
+                {"token_hash": retorno.get("token_hash", ""), "type": "recovery"}
+            )
+        else:
+            return False
+        usuario = getattr(resultado, "user", None)
+        if not usuario:
+            raise RuntimeError("sessao de recuperacao sem usuario")
+        if _conta_esta_bloqueada(usuario.id):
+            try:
+                supabase.auth.sign_out()
+            except Exception:
+                pass
+            st.session_state["_recuperacao_sessao_pronta"] = False
+            st.session_state["_recuperacao_link_erro"] = True
+            st.session_state["_login_erro"] = (
+                _admin_contas.mensagem_conta_bloqueada()
+            )
+            return False
+    except Exception as exc:
+        print(
+            "[AUTH-NOVA-SENHA] link de recuperacao recusado: "
+            f"{_descricao_erro_auth(exc)}",
+            flush=True,
+        )
+        st.session_state["_recuperacao_sessao_pronta"] = False
+        st.session_state["_recuperacao_link_erro"] = True
+        return False
+    st.session_state["_recuperacao_sessao_pronta"] = True
+    st.session_state["_recuperacao_link_erro"] = False
+    return True
+
+
 def _tentar_restaurar_sessao(refresh_token):
     """Restaura a sessão a partir do refresh token do cookie.
 
@@ -17759,6 +17877,63 @@ def _tentar_restaurar_sessao(refresh_token):
     st.session_state.seo_cache = dados_restaurados.get("seo_cache", {})
     return True
 
+
+
+# Retorno do link de recuperação de senha: precisa ser tratado antes
+# da restauração por cookie e do login normal, senão quem clica no
+# link cai direto no app (ou no login) sem definir a nova senha.
+if not st.session_state.get("_recuperacao_link_verificado"):
+    _query_retorno = {
+        chave: st.query_params.get(chave)
+        for chave in ("code", "token_hash", "type", "error", "error_code")
+        if st.query_params.get(chave)
+    }
+    _marcador_nova_senha = st.query_params.get("auth_action") == "nova_senha"
+    _retorno_query = _auth_recuperacao.interpretar_retorno_recuperacao(
+        query=_query_retorno
+    )
+    if _retorno_query.get("tipo") != "nenhum":
+        for _chave_query in (
+            "code", "token_hash", "type", "error", "error_code",
+            "error_description", "auth_action",
+        ):
+            try:
+                del st.query_params[_chave_query]
+            except Exception:
+                pass
+        _estabelecer_sessao_recuperacao(_retorno_query)
+    else:
+        _leitura_retorno = _componente_retorno_recuperacao()
+        if _leitura_retorno is None:
+            # Sem componentes v2 não há como ler o fragmento.
+            st.session_state["_recuperacao_link_verificado"] = True
+            if _marcador_nova_senha:
+                _estabelecer_sessao_recuperacao({"tipo": "erro"})
+        elif _leitura_retorno.get("lido"):
+            _retorno_fragmento = (
+                _auth_recuperacao.interpretar_retorno_recuperacao(
+                    fragmento=_leitura_retorno.get("fragmento", "")
+                )
+            )
+            if _retorno_fragmento.get("tipo") != "nenhum":
+                _estabelecer_sessao_recuperacao(_retorno_fragmento)
+            else:
+                st.session_state["_recuperacao_link_verificado"] = True
+                if _marcador_nova_senha:
+                    # Veio do link, mas sem token: expirado/inválido.
+                    _estabelecer_sessao_recuperacao({"tipo": "erro"})
+        else:
+            _aguardando_retorno_desde = st.session_state.setdefault(
+                "_recuperacao_aguardando_desde", time.time()
+            )
+            if time.time() - _aguardando_retorno_desde > 3:
+                st.session_state["_recuperacao_link_verificado"] = True
+                if _marcador_nova_senha:
+                    _estabelecer_sessao_recuperacao({"tipo": "erro"})
+            else:
+                with st.spinner("Verificando sessão..."):
+                    time.sleep(0.3)
+                st.rerun()
 
 _componente_cookie_renderizado = False
 if not st.session_state.logado and not st.session_state.get("_auth_cookie_verificado"):
@@ -19427,7 +19602,7 @@ if not st.session_state.logado:
             except Exception:
                 pass
         _login_modo = st.session_state.get("_login_modo", "login")
-        _modo_sem_abas = _login_modo in ("recuperar", "confirmar") and not st.session_state.get(
+        _modo_sem_abas = _login_modo in ("recuperar", "confirmar", "nova_senha") and not st.session_state.get(
             "_login_autenticando", False
         )
         if _modo_sem_abas:
@@ -19454,6 +19629,8 @@ if not st.session_state.logado:
             .st-key-_recuperar_submit_button_ button p,
             .st-key-_confirmar_submit_button_ button,
             .st-key-_confirmar_submit_button_ button p,
+            .st-key-_nova_senha_submit_button_ button,
+            .st-key-_nova_senha_submit_button_ button p,
             .st-key-login_submit_button button,
             .st-key-login_submit_button button p {
                 font-size: 17px !important;
@@ -19753,7 +19930,95 @@ if not st.session_state.logado:
             """, unsafe_allow_html=True)
 
             # _login_modo já foi decidido antes das abas (ver acima).
-            if _login_modo in ("recuperar", "confirmar") and not st.session_state["_login_autenticando"]:
+            if _login_modo == "nova_senha" and not st.session_state["_login_autenticando"]:
+                st.markdown(
+                    '<div style="display:flex;border-bottom:2px solid #e5e7eb;margin-bottom:14px">'
+                    '<div style="flex:1;text-align:center;padding:12px 0;'
+                    "background-color:#3a9fd6;color:#ffffff;font-size:14px;"
+                    "font-weight:700;font-family:'DM Sans',sans-serif;"
+                    'text-transform:uppercase;line-height:1.2;'
+                    'border-radius:8px 8px 0 0;margin-bottom:-2px">'
+                    "Nova senha"
+                    + '</div><div style="flex:1"></div></div>',
+                    unsafe_allow_html=True,
+                )
+                if st.session_state.get("_recuperacao_sessao_pronta"):
+                    st.markdown(
+                        '<div style="text-align:center;margin:6px 0 4px 0">'
+                        '<div style="font-size:13.5px;color:#667085;margin-top:4px">'
+                        "Digite a nova senha da sua conta."
+                        "</div></div>",
+                        unsafe_allow_html=True,
+                    )
+                    with st.form("form_nova_senha"):
+                        _nova_senha = st.text_input(
+                            "Nova senha",
+                            type="password",
+                            placeholder="Mínimo 6 caracteres",
+                            key="_nova_senha_input",
+                        )
+                        _confirmar_nova_senha = st.text_input(
+                            "Confirmar nova senha",
+                            type="password",
+                            placeholder="Repita a nova senha",
+                            key="_nova_senha_confirmar_input",
+                        )
+                        _salvar_nova_senha = st.form_submit_button(
+                            "Salvar nova senha",
+                            width="stretch",
+                            key="_nova_senha_submit_button_",
+                        )
+                    if _salvar_nova_senha:
+                        _erro_validacao = _auth_recuperacao.validar_nova_senha(
+                            _nova_senha, _confirmar_nova_senha
+                        )
+                        if _erro_validacao:
+                            st.warning(_erro_validacao)
+                        else:
+                            try:
+                                supabase.auth.update_user(
+                                    {"password": _nova_senha}
+                                )
+                            except Exception as exc:
+                                print(
+                                    "[AUTH-NOVA-SENHA] falha ao atualizar "
+                                    f"senha: {_descricao_erro_auth(exc)}",
+                                    flush=True,
+                                )
+                                st.error(
+                                    "Não foi possível salvar a nova senha agora. "
+                                    "Tente novamente ou peça um novo link de recuperação."
+                                )
+                            else:
+                                try:
+                                    supabase.auth.sign_out()
+                                except Exception:
+                                    pass
+                                st.session_state["_recuperacao_sessao_pronta"] = False
+                                st.session_state["_recuperacao_link_erro"] = False
+                                st.session_state["_login_modo"] = "login"
+                                st.session_state["_login_sucesso"] = (
+                                    "Senha redefinida! Entre com a nova senha."
+                                )
+                                st.rerun()
+                else:
+                    st.error(
+                        "Este link de recuperação expirou ou já foi usado. "
+                        "Peça um novo link para redefinir sua senha."
+                    )
+                    if st.button(
+                        "Pedir novo link de recuperação",
+                        key="login_pedir_novo_link",
+                    ):
+                        st.session_state["_recuperacao_link_erro"] = False
+                        st.session_state["_login_modo"] = "recuperar"
+                        st.rerun()
+                if st.button("← Voltar ao login", key="login_voltar_login"):
+                    st.session_state["_recuperacao_sessao_pronta"] = False
+                    st.session_state["_recuperacao_link_erro"] = False
+                    st.session_state["_login_modo"] = "login"
+                    st.rerun()
+            elif _login_modo in ("recuperar", "confirmar") and not st.session_state["_login_autenticando"]:
                 _recuperando = _login_modo == "recuperar"
                 # Sem as abas Já tenho conta/Criar conta (não renderizadas
                 # neste modo): o título vira uma aba nova ativa, no mesmo
@@ -20142,6 +20407,8 @@ if not st.session_state.logado:
                     st.session_state["_login_modo"] = "confirmar"
                     st.rerun()
 
+            if (not st.session_state["_login_autenticando"]) and st.session_state.get("_login_sucesso"):
+                st.success(st.session_state.pop("_login_sucesso"))
             if (not st.session_state["_login_autenticando"]) and st.session_state.get("_login_erro"):
                 st.error(st.session_state.pop("_login_erro"))
 

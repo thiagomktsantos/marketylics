@@ -57637,26 +57637,31 @@ html, body { background: transparent; overflow: hidden; }
                         with _cols_linha[0]:
                             _rotulo_email = html.escape(_linha_admin["email"])
                             if _uid_linha == _meu_id_admin:
-                                _rotulo_email += " <strong>(você)</strong>"
+                                _rotulo_email += (
+                                    ' <strong style="white-space:nowrap">'
+                                    "(você)</strong>"
+                                )
                             if _linha_admin.get("bloqueado"):
                                 _rotulo_email += (
                                     ' <span style="background:#4a1f24;'
                                     "color:#f28b95;border-radius:999px;"
-                                    "padding:1px 8px;font-size:11px;"
+                                    "padding:1px 8px;font-size:11px;white-space:nowrap;"
                                     'font-weight:700">Bloqueado</span>'
                                 )
                             if _linha_admin.get("confirmacao_pendente"):
                                 _rotulo_email += (
                                     ' <span style="background:#4a3a1f;'
                                     "color:#f2c94c;border-radius:999px;"
-                                    "padding:1px 8px;font-size:11px;"
+                                    "padding:1px 8px;font-size:11px;white-space:nowrap;"
                                     'font-weight:700">Confirmação pendente</span>'
                                 )
                             st.markdown(
-                                "<div style=\"height:32px;display:flex;align-items:center;"
-                                "padding:0 4px;line-height:1.2;color:#1f2937;"
+                                "<div style=\"min-height:32px;display:flex;"
+                                "flex-wrap:wrap;align-items:center;"
+                                "column-gap:6px;padding:2px 4px;"
+                                "line-height:1.2;color:#1f2937;"
                                 "overflow-wrap:anywhere;\">"
-                                f"{_rotulo_email}</div>",
+                                f"<span>{_rotulo_email}</span></div>",
                                 unsafe_allow_html=True,
                             )
                         with _cols_linha[1]:
@@ -57783,7 +57788,7 @@ html, body { background: transparent; overflow: hidden; }
                                 )
                                 if st.button(
                                     _auth_confirmacao.rotulo_botao_cooldown(
-                                        "Reenviar confirmação",
+                                        "Confirmar e-mail",
                                         _restante_confirmacao,
                                     ),
                                     key=f"_admin_reenviar_confirmacao_{_uid_linha}",
@@ -57796,7 +57801,8 @@ html, body { background: transparent; overflow: hidden; }
                                         f"Novo envio em "
                                         f"{_restante_confirmacao}s."
                                         if _restante_confirmacao > 0
-                                        else None
+                                        else "Reenviar o e-mail de "
+                                        "confirmação do cadastro."
                                         if _pendente_linha is True
                                         else (
                                             "Conta já confirmou o e-mail."

@@ -25,6 +25,17 @@ class TestLoginRecuperacaoSemAbas(unittest.TestCase):
         self.assertIn('st.button("← Voltar ao login"', FONTE)
         self.assertIn("=== '← Voltar ao login';", FONTE)
 
+    def test_submit_login_definido_antes_dos_modos_sem_abas(self):
+        # Regressão: na tela Nova senha o formulário de login não é
+        # renderizado, mas "if submit_login" roda sempre — sem o
+        # padrão antes dos modos, NameError (captura 31/12/2026).
+        fonte = FONTE.replace("\r\n", "\n")
+        pos_padrao = fonte.index("            submit_login = False")
+        pos_nova_senha = fonte.index('if _login_modo == "nova_senha"')
+        pos_uso = fonte.index("            if submit_login:")
+        self.assertLess(pos_padrao, pos_nova_senha)
+        self.assertLess(pos_padrao, pos_uso)
+
 
 if __name__ == "__main__":
     unittest.main()

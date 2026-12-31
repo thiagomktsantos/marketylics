@@ -57294,14 +57294,25 @@ html, body { background: transparent; overflow: hidden; }
                         border-right: 1px solid #e6eaf0;
                         padding: 3px 8px;
                     }
+                    /* Campo Plano na mesma altura dos botões de ação:
+                       altura fixa de 32px nos dois (só min-height deixava
+                       o select mais alto pelo padding interno). */
                     .st-key-admin_planilha_usuarios div[data-baseweb="select"] > div,
                     .st-key-admin_planilha_usuarios div[data-testid="stSelectbox"] div:has(input[role="combobox"]),
                     .st-key-admin_planilha_usuarios div[data-testid="stSelectbox"] input[role="combobox"] {
+                        height: 32px !important;
                         min-height: 32px !important;
+                        max-height: 32px !important;
+                        padding-top: 0 !important;
+                        padding-bottom: 0 !important;
+                        box-sizing: border-box !important;
                         font-size: 14px !important;
                     }
                     .st-key-admin_planilha_usuarios div.stButton > button {
+                        height: 32px !important;
                         min-height: 32px !important;
+                        max-height: 32px !important;
+                        box-sizing: border-box !important;
                         padding: 3px 10px !important;
                     }
                     .st-key-admin_planilha_usuarios [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:last-child {

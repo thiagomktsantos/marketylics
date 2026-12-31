@@ -85,3 +85,17 @@ class ResetarSenhaAdminTest(unittest.TestCase):
             self.codigo,
             r"enviar_recuperacao_senha\(\s+_email_pendente",
         )
+
+
+class AlturaPlanoBotoesAdminTest(unittest.TestCase):
+    """Campo Plano na mesma altura dos botões de ação (aba Usuários)."""
+
+    @classmethod
+    def setUpClass(cls):
+        with open("app.py", encoding="utf-8") as arquivo:
+            cls.codigo = arquivo.read()
+
+    def test_select_e_botoes_com_altura_fixa_igual(self):
+        bloco = self.codigo.split("Campo Plano na mesma altura", 1)[1][:1200]
+        self.assertEqual(bloco.count("\n                        height: 32px !important;"), 2)
+        self.assertEqual(bloco.count("max-height: 32px !important;"), 2)

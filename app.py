@@ -163,9 +163,19 @@ print(
 )
 
 
-try:
+@st.cache_resource(show_spinner=False)
+def _icone_pagina():
+    # O favicon original tem 7087x7087: decodificado sao ~151 MB por
+    # rerun (queda de 30/12/2026 21:59, +150-380 MB a cada rerun ate
+    # 2.938 MB). Reduz uma unica vez e guarda a copia pequena em cache.
     from PIL import Image as _PILImage
-    _page_icon = _PILImage.open("images/favicon.jpg")
+    with _PILImage.open("images/favicon.jpg") as _img:
+        _img.thumbnail((128, 128))
+        return _img.convert("RGB").copy()
+
+
+try:
+    _page_icon = _icone_pagina()
 except Exception:
     # Fallback para ambientes em que os arquivos estáticos ainda não foram
     # sincronizados. No projeto publicado, o favicon é lido da pasta images.

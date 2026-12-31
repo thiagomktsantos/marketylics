@@ -58,6 +58,13 @@ class TestTabelasAdmin(unittest.TestCase):
         self.assertIn("border-right", tabelas_admin.ESTILO_TH)
         self.assertNotIn("border-right", tabelas_admin.ESTILO_TH_ULTIMA)
 
+    def test_cabecalho_quebra_em_duas_linhas(self):
+        # Tabela larga (Custo por ação, captura 2026-12-31): título
+        # quebra em duas linhas, nunca espremido/cortado.
+        self.assertIn("white-space:normal", tabelas_admin.ESTILO_TH)
+        self.assertIn("white-space:normal", tabelas_admin.ESTILO_TH_ULTIMA)
+        self.assertNotIn("nowrap", tabelas_admin.ESTILO_TH)
+
     def test_escapa_valores_e_vazio_vira_traco(self):
         html_tabela = tabelas_admin.tabela_html(
             ["<b>Coluna</b>"],

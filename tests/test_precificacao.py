@@ -260,6 +260,18 @@ class TestAbasUsoCustos(unittest.TestCase):
         self.assertIn("['Gemini', 'Apify', 'RapidAPI', 'Supabase', 'Cloudflare R2', 'Consulta oficial']", app)
         self.assertNotIn("'Mensal e viabilidade', 'Gemini'", app)
 
+    def test_precificacao_em_reais_como_principal(self):
+        app = (Path(__file__).resolve().parents[1] / "app.py").read_text(encoding="utf-8")
+        for rotulo in [
+            '"Custo total (R$)"', '"Custo/ação (R$)"', '"Custo/item (R$)"',
+            '"Custo médio (R$)"', '"Cota cheia mín–máx (R$)"',
+            '"Cota cheia central (R$)"', '"Observado médio/p80/maior (R$)"',
+            "câmbio US$ 1 = R$",
+        ]:
+            self.assertIn(rotulo, app)
+        for rotulo in ['"Custo total (US$)"', '"Custo/ação (US$)"', '"Custo médio (US$)"']:
+            self.assertNotIn(rotulo, app)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -199,6 +199,36 @@ def montar_evento(
     }
 
 
+def escolher_token_uso(contexto, sessao_user_id, sessao_token, user_id):
+    """Token para gravar uso_eventos em nome de ``user_id``.
+
+    Coletas rodam em thread de fundo, sem a sessão do Streamlit: o token
+    capturado no início do job (``contexto``) é a credencial do próprio
+    usuário e satisfaz o RLS (auth.uid() = user_id) sem enfraquecê-lo.
+    Sem contexto, só vale o token da sessão corrente se ela for do mesmo
+    usuário — nunca o de outra conta que esteja usando o processo.
+    """
+    alvo = str(user_id or "")
+    if not alvo:
+        return None
+    if isinstance(contexto, dict):
+        if str(contexto.get("user_id") or "") == alvo and contexto.get("access_token"):
+            return str(contexto["access_token"])
+    if str(sessao_user_id or "") == alvo and sessao_token:
+        return str(sessao_token)
+    return None
+
+
+def cabecalhos_uso_rest(chave_anon, access_token):
+    """Cabeçalhos do POST em /rest/v1/uso_eventos com o token do usuário."""
+    return {
+        "apikey": str(chave_anon or ""),
+        "Authorization": f"Bearer {access_token}",
+        "Content-Type": "application/json",
+        "Prefer": "return=minimal",
+    }
+
+
 def _data_evento(evento):
     valor = evento.get("criado_em") or evento.get("created_at") or ""
     if isinstance(valor, datetime):

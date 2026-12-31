@@ -1320,6 +1320,64 @@ def _usuario_id_uso(user_id=None):
         return None
 
 
+_uso_contexto_thread = threading.local()
+
+
+def _contexto_uso_atual():
+    contexto = getattr(_uso_contexto_thread, "contexto", None)
+    return contexto if isinstance(contexto, dict) else None
+
+
+def _capturar_contexto_uso(user_id):
+    """Foto da sessão do usuário para a thread de fundo gravar uso/custo.
+
+    A coleta roda sem ScriptRunContext: chamar get_supabase() lá dentro
+    criava um cliente novo, sem login, e o RLS de uso_eventos bloqueava
+    a gravação (42501). O access token do próprio usuário, capturado na
+    thread principal (ou herdado de um job pai), mantém o RLS como está.
+    Nunca gravar esse token em log, metadados ou banco.
+    """
+    alvo = str(user_id or "")
+    if not alvo:
+        return None
+    herdado = _contexto_uso_atual()
+    if herdado and str(herdado.get("user_id") or "") == alvo and herdado.get("access_token"):
+        return dict(herdado)
+    try:
+        sessao = supabase.auth.get_session()
+    except Exception:
+        sessao = None
+    sessao_user_id = getattr(getattr(sessao, "user", None), "id", None)
+    token = _uso.escolher_token_uso(
+        None, sessao_user_id, getattr(sessao, "access_token", None), alvo
+    )
+    if not token:
+        return None
+    return {
+        "user_id": alvo,
+        "access_token": token,
+        "supabase_url": str(_secret_uso("SUPABASE_URL", "") or "").rstrip("/"),
+        "supabase_key": str(_secret_uso("SUPABASE_KEY", "") or ""),
+    }
+
+
+def _gravar_evento_uso_rest(evento, contexto, token):
+    url = str((contexto or {}).get("supabase_url") or _secret_uso("SUPABASE_URL", "") or "").rstrip("/")
+    chave = str((contexto or {}).get("supabase_key") or _secret_uso("SUPABASE_KEY", "") or "")
+    if not url or not chave:
+        raise RuntimeError("SUPABASE_URL/SUPABASE_KEY ausentes para gravar uso")
+    resposta = httpx.post(
+        f"{url}/rest/v1/uso_eventos",
+        json=evento,
+        headers=_uso.cabecalhos_uso_rest(chave, token),
+        timeout=httpx.Timeout(15.0, connect=5.0),
+    )
+    if resposta.status_code >= 400:
+        raise RuntimeError(
+            f"uso_eventos HTTP {resposta.status_code}: {resposta.text[:300]}"
+        )
+
+
 def registrar_evento_uso(**kwargs):
     """Grava um evento de uso sem nunca quebrar o fluxo principal."""
     try:
@@ -1327,10 +1385,33 @@ def registrar_evento_uso(**kwargs):
         if not kwargs["user_id"]:
             return False
         evento = _uso.montar_evento(**kwargs)
+        contexto = _contexto_uso_atual()
         try:
-            cliente_uso = get_supabase()
+            sessao = supabase.auth.get_session()
         except Exception:
-            cliente_uso = supabase
+            sessao = None
+        token = _uso.escolher_token_uso(
+            contexto,
+            getattr(getattr(sessao, "user", None), "id", None),
+            getattr(sessao, "access_token", None),
+            kwargs["user_id"],
+        )
+        if token:
+            _gravar_evento_uso_rest(evento, contexto, token)
+            return True
+        # Sem token do próprio usuário: na tela, o cliente da sessão
+        # grava como antes. Em fundo, get_supabase() criaria um cliente
+        # sem login e o RLS bloquearia — melhor não tentar e logar.
+        try:
+            from streamlit.runtime.scriptrunner import get_script_run_ctx
+            _na_tela = get_script_run_ctx() is not None
+        except Exception:
+            _na_tela = True
+        if not _na_tela:
+            raise RuntimeError(
+                "sem sessão do usuário propagada para a tarefa de fundo"
+            )
+        cliente_uso = get_supabase()
         cliente_uso.table("uso_eventos").insert(evento).execute()
         return True
     except Exception as exc:
@@ -1832,11 +1913,19 @@ def _job_user_any_active(user_id: str) -> bool:
             encontrou = True
         return encontrou
 
-def _job_run_guarded(tipo: str, user_id: str, escopo: str, target, args=(), kwargs=None):
-    """Executa um job e sempre libera sua chave lógica ao terminar."""
+def _job_run_guarded(tipo: str, user_id: str, escopo: str, target, args=(), kwargs=None,
+                     contexto_uso=None):
+    """Executa um job e sempre libera sua chave lógica ao terminar.
+
+    O contexto de uso (token do próprio usuário) viaja para a thread
+    para as coletas em segundo plano conseguirem gravar uso/custo
+    respeitando o RLS de uso_eventos.
+    """
+    _uso_contexto_thread.contexto = contexto_uso
     try:
         return target(*(args or ()), **(kwargs or {}))
     finally:
+        _uso_contexto_thread.contexto = None
         _job_release(tipo, user_id, escopo)
 
 def _job_start_thread(tipo: str, user_id: str, escopo: str, target, *,
@@ -1848,6 +1937,7 @@ def _job_start_thread(tipo: str, user_id: str, escopo: str, target, *,
         _thread_job = threading.Thread(
             target=_job_run_guarded,
             args=(tipo, user_id, escopo, target, args, kwargs),
+            kwargs={"contexto_uso": _capturar_contexto_uso(user_id)},
             daemon=daemon,
             name=name,
         )

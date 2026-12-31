@@ -325,3 +325,26 @@ outra_metrica 9
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestTokenUsoFundo(unittest.TestCase):
+    def test_contexto_do_job_vale_para_o_proprio_usuario(self):
+        contexto = {"user_id": "u1", "access_token": "tok-job"}
+        self.assertEqual(
+            uso.escolher_token_uso(contexto, None, None, "u1"), "tok-job"
+        )
+
+    def test_nunca_usa_token_de_outra_conta(self):
+        contexto = {"user_id": "u2", "access_token": "tok-outro"}
+        self.assertIsNone(uso.escolher_token_uso(contexto, "u2", "tok-outro", "u1"))
+        self.assertIsNone(uso.escolher_token_uso(None, "u2", "tok-outro", "u1"))
+
+    def test_sessao_corrente_do_mesmo_usuario(self):
+        self.assertEqual(
+            uso.escolher_token_uso(None, "u1", "tok-sessao", "u1"), "tok-sessao"
+        )
+
+    def test_cabecalhos_rest_com_token_do_usuario(self):
+        cabecalhos = uso.cabecalhos_uso_rest("anon", "tok")
+        self.assertEqual(cabecalhos["apikey"], "anon")
+        self.assertEqual(cabecalhos["Authorization"], "Bearer tok")

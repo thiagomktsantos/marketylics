@@ -113,3 +113,21 @@ def validar_nova_senha(senha: str, confirmacao: str):
     if senha != confirmacao:
         return "As senhas não conferem. Digite a mesma senha nos dois campos."
     return None
+
+
+def decidir_acao_retorno(retorno, impressao_processada) -> str:
+    """Decide o que fazer com um retorno do link detectado.
+
+    - ``"estabelecer"``: retorno novo, trocar o token por sessão;
+    - ``"restaurar_tela"``: o mesmo link já foi processado nesta
+      sessão (clique repetido, sessão reconectada, parâmetros que
+      só apareceram num rerun tardio): não verificar o token de
+      novo (falharia como já usado), mas voltar para a tela de
+      nova senha em vez de cair no login normal;
+    - ``"ignorar"``: nada de recuperação no endereço.
+    """
+    if not retorno or retorno.get("tipo") in (None, "nenhum"):
+        return "ignorar"
+    if impressao_retorno(retorno) == (impressao_processada or ""):
+        return "restaurar_tela"
+    return "estabelecer"

@@ -127,3 +127,29 @@ class TestIntegracaoApp(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestDecidirAcaoRetorno(unittest.TestCase):
+    def test_retorno_novo_estabelece(self):
+        retorno = ar.interpretar_retorno_recuperacao(
+            query="token_hash=pkce_abc&type=recovery"
+        )
+        self.assertEqual(ar.decidir_acao_retorno(retorno, ""), "estabelecer")
+        self.assertEqual(
+            ar.decidir_acao_retorno(retorno, "outra"), "estabelecer"
+        )
+
+    def test_mesmo_link_restaura_tela_sem_reverificar(self):
+        retorno = ar.interpretar_retorno_recuperacao(
+            query="token_hash=pkce_abc&type=recovery"
+        )
+        impressao = ar.impressao_retorno(retorno)
+        self.assertEqual(
+            ar.decidir_acao_retorno(retorno, impressao), "restaurar_tela"
+        )
+
+    def test_visita_normal_ignora(self):
+        self.assertEqual(
+            ar.decidir_acao_retorno({"tipo": "nenhum"}, ""), "ignorar"
+        )
+        self.assertEqual(ar.decidir_acao_retorno(None, ""), "ignorar")

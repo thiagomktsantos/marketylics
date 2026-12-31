@@ -17733,6 +17733,7 @@ def _componente_retorno_recuperacao():
                 // componente. Ler só window.parent (PR #77) enxergava
                 // sempre vazio e quem clicava caía no login normal.
                 let fragmento = "";
+                let busca = "";
                 let janelaFragmento = null;
                 const janelas = [];
                 try { janelas.push(window.top); } catch (e) {}
@@ -17741,17 +17742,38 @@ def _componente_retorno_recuperacao():
                 for (const janela of janelas) {
                     try {
                         const hash = janela.location.hash || "";
-                        if (hash.length > 1) {
+                        const search = janela.location.search || "";
+                        // A query do link (?token_hash=pkce_...&
+                        // type=recovery) tambem fica na janela do
+                        // topo: o st.query_params do iframe nao a
+                        // enxerga no Streamlit Cloud, os parametros
+                        // continuavam na barra de enderecos e quem
+                        // clicava caia no login normal.
+                        const params = new URLSearchParams(search);
+                        const temRetorno = params.has("token_hash")
+                            || params.has("code")
+                            || params.get("type") === "recovery"
+                            || params.has("error")
+                            || params.has("error_code");
+                        if (hash.length > 1 || temRetorno) {
                             fragmento = hash;
+                            busca = temRetorno ? search : "";
                             janelaFragmento = janela;
                             break;
                         }
                     } catch (e) {}
                 }
-                if (fragmento && janelaFragmento) {
+                if (janelaFragmento && (fragmento || busca)) {
                     try {
                         const url = new URL(janelaFragmento.location.href);
                         url.hash = "";
+                        for (const chave of [
+                            "code", "token_hash", "type", "error",
+                            "error_code", "error_description",
+                            "auth_action",
+                        ]) {
+                            url.searchParams.delete(chave);
+                        }
                         janelaFragmento.history.replaceState(
                             null, "", url.toString()
                         );
@@ -17759,6 +17781,7 @@ def _componente_retorno_recuperacao():
                 }
                 setStateValue("retorno", {
                     fragmento: fragmento.replace(/^#/, ""),
+                    busca: busca.replace(/^\?/, ""),
                     lido: true,
                 });
             }
@@ -17767,7 +17790,7 @@ def _componente_retorno_recuperacao():
     resultado = componente(
         key="auth_recuperacao_comp",
         data={},
-        default={"retorno": {"fragmento": "", "lido": False}},
+        default={"retorno": {"fragmento": "", "busca": "", "lido": False}},
         on_retorno_change=lambda: None,
     )
     return getattr(resultado, "retorno", None)
@@ -17903,58 +17926,86 @@ def _tentar_restaurar_sessao(refresh_token):
 # Retorno do link de recuperação de senha: precisa ser tratado antes
 # da restauração por cookie e do login normal, senão quem clica no
 # link cai direto no app (ou no login) sem definir a nova senha.
-if not st.session_state.get("_recuperacao_link_verificado"):
-    _query_retorno = {
-        chave: st.query_params.get(chave)
-        for chave in ("code", "token_hash", "type", "error", "error_code")
-        if st.query_params.get(chave)
-    }
-    _marcador_nova_senha = st.query_params.get("auth_action") == "nova_senha"
-    _retorno_query = _auth_recuperacao.interpretar_retorno_recuperacao(
-        query=_query_retorno
-    )
-    if _retorno_query.get("tipo") != "nenhum":
-        for _chave_query in (
-            "code", "token_hash", "type", "error", "error_code",
-            "error_description", "auth_action",
-        ):
-            try:
-                del st.query_params[_chave_query]
-            except Exception:
-                pass
+# A query e conferida em todo rerun, sem a trava do verificado: se o
+# link for aberto numa sessao que ja passou pela tela de login, o
+# retorno nao pode ser ignorado. O mesmo token nao e verificado duas
+# vezes (a segunda falharia como link ja usado).
+_query_retorno = {
+    chave: st.query_params.get(chave)
+    for chave in ("code", "token_hash", "type", "error", "error_code")
+    if st.query_params.get(chave)
+}
+_marcador_nova_senha = st.query_params.get("auth_action") == "nova_senha"
+_retorno_query = _auth_recuperacao.interpretar_retorno_recuperacao(
+    query=_query_retorno
+)
+_impressao_retorno = _auth_recuperacao.impressao_retorno(_retorno_query)
+if _retorno_query.get("tipo") != "nenhum":
+    for _chave_query in (
+        "code", "token_hash", "type", "error", "error_code",
+        "error_description", "auth_action",
+    ):
+        try:
+            del st.query_params[_chave_query]
+        except Exception:
+            pass
+    if (
+        st.session_state.get("_recuperacao_retorno_processado")
+        != _impressao_retorno
+    ):
+        st.session_state["_recuperacao_retorno_processado"] = (
+            _impressao_retorno
+        )
         _estabelecer_sessao_recuperacao(_retorno_query)
+elif not st.session_state.get("_recuperacao_link_verificado"):
+    # Sem retorno na query do servidor: o link pode estar na query ou
+    # no fragmento da janela do topo, que so o JS enxerga (iframe).
+    _leitura_retorno = _componente_retorno_recuperacao()
+    if _leitura_retorno is None:
+        # Sem componentes v2 não há como ler o topo.
+        st.session_state["_recuperacao_link_verificado"] = True
+        if _marcador_nova_senha:
+            _estabelecer_sessao_recuperacao({"tipo": "erro"})
+    elif _leitura_retorno.get("lido"):
+        _retorno_topo = (
+            _auth_recuperacao.interpretar_retorno_recuperacao(
+                fragmento=_leitura_retorno.get("fragmento", ""),
+                query=_leitura_retorno.get("busca", ""),
+            )
+        )
+        _impressao_topo = _auth_recuperacao.impressao_retorno(
+            _retorno_topo
+        )
+        if _retorno_topo.get("tipo") != "nenhum":
+            if (
+                st.session_state.get(
+                    "_recuperacao_retorno_processado"
+                )
+                != _impressao_topo
+            ):
+                st.session_state[
+                    "_recuperacao_retorno_processado"
+                ] = _impressao_topo
+                _estabelecer_sessao_recuperacao(_retorno_topo)
+            else:
+                st.session_state["_recuperacao_link_verificado"] = True
+        else:
+            st.session_state["_recuperacao_link_verificado"] = True
+            if _marcador_nova_senha:
+                # Veio do link, mas sem token: expirado/inválido.
+                _estabelecer_sessao_recuperacao({"tipo": "erro"})
     else:
-        _leitura_retorno = _componente_retorno_recuperacao()
-        if _leitura_retorno is None:
-            # Sem componentes v2 não há como ler o fragmento.
+        _aguardando_retorno_desde = st.session_state.setdefault(
+            "_recuperacao_aguardando_desde", time.time()
+        )
+        if time.time() - _aguardando_retorno_desde > 3:
             st.session_state["_recuperacao_link_verificado"] = True
             if _marcador_nova_senha:
                 _estabelecer_sessao_recuperacao({"tipo": "erro"})
-        elif _leitura_retorno.get("lido"):
-            _retorno_fragmento = (
-                _auth_recuperacao.interpretar_retorno_recuperacao(
-                    fragmento=_leitura_retorno.get("fragmento", "")
-                )
-            )
-            if _retorno_fragmento.get("tipo") != "nenhum":
-                _estabelecer_sessao_recuperacao(_retorno_fragmento)
-            else:
-                st.session_state["_recuperacao_link_verificado"] = True
-                if _marcador_nova_senha:
-                    # Veio do link, mas sem token: expirado/inválido.
-                    _estabelecer_sessao_recuperacao({"tipo": "erro"})
         else:
-            _aguardando_retorno_desde = st.session_state.setdefault(
-                "_recuperacao_aguardando_desde", time.time()
-            )
-            if time.time() - _aguardando_retorno_desde > 3:
-                st.session_state["_recuperacao_link_verificado"] = True
-                if _marcador_nova_senha:
-                    _estabelecer_sessao_recuperacao({"tipo": "erro"})
-            else:
-                with st.spinner("Verificando sessão..."):
-                    time.sleep(0.3)
-                st.rerun()
+            with st.spinner("Verificando sessão..."):
+                time.sleep(0.3)
+            st.rerun()
 
 _componente_cookie_renderizado = False
 if not st.session_state.logado and not st.session_state.get("_auth_cookie_verificado"):

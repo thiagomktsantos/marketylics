@@ -11,13 +11,36 @@ class TestTabelasAdmin(unittest.TestCase):
     def test_cabecalho_escuro_e_linhas_horizontais(self):
         html_tabela = tabelas_admin.tabela_html(
             ["E-mail", "Empresa"],
-            [["a@exemplo.com", "✓ (2)"]],
+            [["a@exemplo.com", "✓ (2)"], ["b@exemplo.com", "—"]],
         )
         self.assertIn("background:#16283f", html_tabela)
         self.assertIn("border-bottom:1px solid #d9dee7", html_tabela)
         self.assertIn("border:1px solid #e6eaf0", html_tabela)
         self.assertIn("<th", html_tabela)
         self.assertIn("a@exemplo.com", html_tabela)
+
+    def test_padrao_refinado_da_tabela_de_usuarios(self):
+        # Mesmo padrão da tabela de Usuários refeita (PR #100):
+        # fonte 12px nas linhas e 14px no cabeçalho, divisória
+        # vertical contínua #e6eaf0 entre as colunas (não na
+        # última), dado centrado verticalmente e última linha
+        # sem borda inferior (a moldura fecha).
+        html_tabela = tabelas_admin.tabela_html(
+            ["Plano", "Usuários", "Extra"],
+            [["FREE", 1, 2], ["PRO", 3, 4]],
+        )
+        self.assertIn("font-size:12px;color:#1f2937", html_tabela)
+        self.assertIn("font-size:14px", tabelas_admin.ESTILO_TH)
+        self.assertIn("font-size:12px", tabelas_admin.ESTILO_TD)
+        self.assertIn("vertical-align:middle", tabelas_admin.ESTILO_TD)
+        # 2 colunas com divisória vertical x 2 linhas.
+        self.assertEqual(
+            html_tabela.count("border-right:1px solid #e6eaf0"), 4
+        )
+        self.assertIn("border-right", tabelas_admin.ESTILO_TD)
+        self.assertNotIn("border-right", tabelas_admin.ESTILO_TD_ULTIMA)
+        # Só a última linha perde a borda inferior (3 células).
+        self.assertEqual(html_tabela.count("border-bottom:none"), 3)
 
     def test_divisoria_branca_entre_colunas_do_cabecalho(self):
         html_tabela = tabelas_admin.tabela_html(

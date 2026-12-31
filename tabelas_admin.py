@@ -9,6 +9,9 @@ dados centrados verticalmente, altura justa, linha horizontal
 entre as colunas (sem divisória na última coluna nem borda
 inferior na última linha: a moldura externa #e6eaf0, com cantos
 arredondados, já fecha a tabela).
+A tabela vai com margin:0 — sem isso a margem padrão do
+Streamlit deixa uma faixa vazia embaixo da última linha,
+dentro da moldura (captura do Thiago, 2026-12-31).
 
 Módulo puro (sem Streamlit) para poder ser testado isolado. O
 ``st.dataframe`` desenha o cabeçalho em canvas e não aceita esse
@@ -104,7 +107,7 @@ def tabela_html(colunas, linhas, altura_max=None, quebrar_texto=False):
     return (
         f'<div style="overflow:auto;{altura}border:1px solid #e6eaf0;'
         'border-radius:8px">'
-        '<table style="width:100%;border-collapse:collapse;'
+        '<table style="width:100%;border-collapse:collapse;margin:0;'
         'font-size:12px;color:#1f2937">'
         f"<thead><tr>{cabecalho}</tr></thead>"
         f"<tbody>{''.join(corpo)}</tbody>"

@@ -58454,7 +58454,7 @@ html, body { background: transparent; overflow: hidden; }
                 st.markdown(
                     '<div style="overflow:auto;border:1px solid #e6eaf0;'
                     'border-radius:8px">'
-                    '<table style="width:100%;border-collapse:collapse;'
+                    '<table style="width:100%;border-collapse:collapse;margin:0;'
                     'font-size:12px;color:#1f2937">'
                     f"<thead><tr>{_cabecalho_resumo}</tr></thead>"
                     f"<tbody>{''.join(_corpo_resumo)}</tbody>"
@@ -58748,7 +58748,7 @@ html, body { background: transparent; overflow: hidden; }
                 st.markdown(
                     '<div style="overflow:auto;border:1px solid #e6eaf0;'
                     'border-radius:8px">'
-                    '<table style="width:100%;border-collapse:collapse;'
+                    '<table style="width:100%;border-collapse:collapse;margin:0;'
                     'font-size:12px;color:#1f2937">'
                     f"<thead><tr>{_cabecalho_funil}</tr></thead>"
                     f"<tbody>{''.join(_corpo_funil)}</tbody>"
@@ -58919,7 +58919,7 @@ html, body { background: transparent; overflow: hidden; }
                     "</style>"
                     '<div style="overflow:auto;max-height:640px;'
                     'border:1px solid #e6eaf0;border-radius:8px">'
-                    '<table style="width:100%;border-collapse:collapse;'
+                    '<table style="width:100%;border-collapse:collapse;margin:0;'
                     'font-size:12px;color:#1f2937">'
                     f"<thead><tr>{_cabecalho_usuarios}</tr></thead>"
                     f"<tbody>{''.join(_corpo_usuarios)}</tbody>"

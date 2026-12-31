@@ -41,6 +41,9 @@ class TestTabelasAdmin(unittest.TestCase):
         self.assertNotIn("border-right", tabelas_admin.ESTILO_TD_ULTIMA)
         # Só a última linha perde a borda inferior (3 células).
         self.assertEqual(html_tabela.count("border-bottom:none"), 3)
+        # Sem margem: a padrão do Streamlit deixava uma faixa
+        # vazia embaixo da última linha, dentro da moldura.
+        self.assertIn("border-collapse:collapse;margin:0", html_tabela)
 
     def test_divisoria_branca_entre_colunas_do_cabecalho(self):
         html_tabela = tabelas_admin.tabela_html(

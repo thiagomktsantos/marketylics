@@ -128,7 +128,8 @@ def mensagem_cadastro(estado: str) -> str:
         return "Conta criada e confirmada! Faça login para entrar."
     if estado == CADASTRO_JA_EXISTE:
         return (
-            "Este e-mail já tem uma conta na Marketylics, então nenhum "
+            "Este e-mail já tem uma conta verificada na Marketylics, "
+            "então nenhum "
             "e-mail novo foi enviado. Faça login ou, se esqueceu a "
             "senha, use \"Esqueci minha senha\"."
         )
@@ -137,6 +138,37 @@ def mensagem_cadastro(estado: str) -> str:
         "e-mail — ele pode levar alguns minutos e cair no spam. "
         "Confirme pelo link e depois faça login. Se pedir um novo "
         "link, aguarde pelo menos 1 minuto entre um envio e outro."
+    )
+
+
+# Estados da conta consultados antes do reenvio (RPC restrita).
+CONTA_CONFIRMADA = "confirmada"
+CONTA_PENDENTE = "pendente"
+CONTA_INEXISTENTE = "inexistente"
+
+
+def normalizar_estado_conta(valor):
+    """Estado vindo da consulta; desconhecido vira None (sem afirmar)."""
+    estado = str(valor or "").strip().lower()
+    if estado in (CONTA_CONFIRMADA, CONTA_PENDENTE, CONTA_INEXISTENTE):
+        return estado
+    return None
+
+
+def mensagem_conta_ja_verificada() -> str:
+    """Conta já confirmada: nenhum e-mail novo é enviado."""
+    return (
+        "Esta conta já está verificada, então nenhum e-mail novo foi "
+        "enviado. Faça login para entrar; se esqueceu a senha, use "
+        "\"Esqueci minha senha\"."
+    )
+
+
+def mensagem_conta_inexistente() -> str:
+    return (
+        "Não encontramos um cadastro pendente para este e-mail, então "
+        "nenhum e-mail foi enviado. Confira o endereço digitado ou "
+        "crie uma conta."
     )
 
 

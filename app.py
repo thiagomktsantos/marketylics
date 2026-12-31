@@ -40,6 +40,7 @@ import extensoes_gads as _extensoes_gads
 import ocr_memoria as _ocr_memoria
 import cache_memoria as _cache_memoria
 import detalhe_erro_midia as _detalhe_erro_midia
+import redes_coleta as _redes_coleta
 
 # ---- Relatório em PDF: a mesma análise da plataforma, formatada ----
 # O PDF reproduz integralmente o texto exibido/exportado em cada tela
@@ -23553,7 +23554,10 @@ def refazer_ocr_gads(user_id: str, empresa: str, atividade_id: str) -> bool:
 def _coletar_perfil_redes(alvo, anterior, periodo_dias, *, ate=None, user_id=None):
     import datetime as dt
 
-    coletado = _coletar_rapidapi_sem_cache(alvo["instagram"], user_id=user_id) or {"erro": "Sem resposta"}
+    ate = ate or _agora_usuario().date()
+    coletado = _coletar_rapidapi_sem_cache(
+        alvo["instagram"], user_id=user_id, periodo_dias=periodo_dias, ate=ate,
+    ) or {"erro": "Sem resposta"}
     resultado = {**alvo, **coletado, "periodo_dias": periodo_dias}
     resultado.pop("erro_coleta_posts", None)
     if coletado.get("erro") or not coletado.get("posts"):
@@ -23564,7 +23568,6 @@ def _coletar_perfil_redes(alvo, anterior, periodo_dias, *, ate=None, user_id=Non
             resultado["periodo_dias"] = periodo_dias
         resultado["erro_coleta_posts"] = erro
 
-    ate = ate or _agora_usuario().date()
     limite = ate - dt.timedelta(days=periodo_dias)
     resultado["periodo_inicio"] = limite.isoformat()
     resultado["periodo_fim"] = ate.isoformat()
@@ -23584,12 +23587,14 @@ def _coletar_perfil_redes(alvo, anterior, periodo_dias, *, ate=None, user_id=Non
     avisos = []
     if resultado.get("erro_coleta_posts"):
         avisos.append("A coleta do feed falhou.")
-    elif resultado.get("fonte_posts") != "instagram_data":
-        avisos.append("A coleta usou a amostra de até 12 publicações do Looter.")
-    elif (resultado.get("paginas_feed") or len(datas_feed) / 12) >= 10 and (
-        not datas_feed or min(datas_feed) > limite
-    ):
-        avisos.append("A coleta solicitou o máximo de 10 páginas e pode não cobrir todo o período.")
+    else:
+        _aviso_cobertura = _redes_coleta.aviso_cobertura(
+            resultado.get("fonte_posts"), len(datas_feed), datas_feed, limite,
+            total_posts=int(resultado.get("total_posts") or 0),
+            paginas_feed=int(resultado.get("paginas_feed") or 0),
+        )
+        if _aviso_cobertura:
+            avisos.append(_aviso_cobertura)
     if sem_data:
         avisos.append(f"{sem_data} publicação(ões) sem data ficaram fora do período.")
     resultado["aviso_periodo_posts"] = " ".join(avisos)
@@ -25750,7 +25755,7 @@ def _normalizar_posts_instagram_data(payload):
     return posts
 
 
-def _coletar_rapidapi_sem_cache(handle: str, user_id: str = None) -> dict:
+def _coletar_rapidapi_sem_cache(handle: str, user_id: str = None, periodo_dias: int = 30, ate=None) -> dict:
     handle_limpo = handle.lstrip("@").strip()
     if not handle_limpo:
         return {"erro": "Handle vazio"}
@@ -25797,6 +25802,8 @@ def _coletar_rapidapi_sem_cache(handle: str, user_id: str = None) -> dict:
 
         posts_data = []
         paginas_feed = 0
+        _ate_coleta = ate or _agora_usuario().date()
+        _limite_coleta = _ate_coleta - datetime.timedelta(days=int(periodo_dias or 30))
         fonte_posts = "looter"
         tentativas_feed = []
         from urllib.parse import urlencode, urlsplit, urlunsplit
@@ -25807,47 +25814,97 @@ def _coletar_rapidapi_sem_cache(handle: str, user_id: str = None) -> dict:
             if rota_data.scheme != "https" or rota_data.netloc != "instagram-data21.p.rapidapi.com" or not rota_data.path.strip("/"):
                 tentativas_feed.append("Instagram Data: URL do endpoint inválida")
             else:
-                consulta_data = urlencode({"username": handle_limpo, "pages": 10})
-                url_data = urlunsplit((rota_data.scheme, rota_data.netloc, rota_data.path, consulta_data, ""))
+                # Coleta por período: pede páginas até cobrir o período
+                # escolhido (dobra a busca enquanto a publicação mais
+                # antiga ainda estiver dentro do período).
+                _paginas_data = _redes_coleta.paginas_iniciais(periodo_dias)
+                while _paginas_data:
+                    consulta_data = urlencode({"username": handle_limpo, "pages": _paginas_data})
+                    url_data = urlunsplit((rota_data.scheme, rota_data.netloc, rota_data.path, consulta_data, ""))
+                    try:
+                        resposta_data = _rapidapi_get_com_retry(
+                            url_data,
+                            headers={**headers, "x-rapidapi-host": rota_data.netloc},
+                            user_id=user_id, operacao="instagram_posts_data",
+                        )
+                        dados_data = resposta_data.json() if resposta_data.ok else None
+                        if isinstance(dados_data, dict):
+                            _posts_data = _normalizar_posts_instagram_data(dados_data)
+                            if _posts_data:
+                                posts_data = _posts_data
+                                fonte_posts = "instagram_data"
+                                paginas_feed = _paginas_data
+                        tentativas_feed.append(f"Instagram Data HTTP {resposta_data.status_code}, {len(posts_data)} itens, {_paginas_data} páginas")
+                    except (requests.exceptions.RequestException, ValueError) as exc:
+                        tentativas_feed.append(f"Instagram Data {type(exc).__name__}")
+                        break
+                    if not posts_data:
+                        break
+                    _paginas_data = _redes_coleta.proxima_pagina(
+                        _paginas_data, len(posts_data),
+                        [_redes_coleta.data_post(p) for p in posts_data],
+                        _limite_coleta,
+                    )
+
+        # Fonte reserva também pagina até cobrir o período: segue o
+        # cursor da resposta enquanto a publicação mais antiga ainda
+        # estiver dentro do período, sem repetir item nem cursor. Se
+        # a API não paginar, para na primeira página e o aviso de
+        # cobertura diz isso sem citar fornecedor.
+        _rotas_feed = ["/user-feeds", "/user-feeds2"] if pk else []
+        _rotas_feed.append("perfil")
+        for rota in ([] if posts_data else _rotas_feed):
+            items = []
+            _cursor_feed = ""
+            _cursores_vistos = set()
+            _ids_vistos = set()
+            for _pagina_feed in range(_redes_coleta.MAX_PAGINAS_FEED):
                 try:
-                    resposta_data = _rapidapi_get_com_retry(
-                        url_data,
-                        headers={**headers, "x-rapidapi-host": rota_data.netloc},
-                        user_id=user_id, operacao="instagram_posts_data",
-                    )
-                    dados_data = resposta_data.json() if resposta_data.ok else None
-                    if isinstance(dados_data, dict):
-                        posts_data = _normalizar_posts_instagram_data(dados_data)
-                        if posts_data:
-                            fonte_posts = "instagram_data"
-                            paginas_feed = int(dados_data.get("pages") or 0)
-                    tentativas_feed.append(f"Instagram Data HTTP {resposta_data.status_code}, {len(posts_data)} itens")
+                    if rota == "perfil":
+                        _itens_pagina = _extrair_itens_feed_instagram(user_data)
+                        resultado_feed = "embutido"
+                        _payload_feed = user_data
+                    else:
+                        consulta = f"id={pk}&count=12"
+                        if rota == "/user-feeds":
+                            consulta += "&allow_restricted_media=false"
+                        if _cursor_feed:
+                            from urllib.parse import quote as _quote_feed
+                            consulta += f"&max_id={_quote_feed(_cursor_feed, safe='')}"
+                        rp = _rapidapi_get_com_retry(
+                            f"https://instagram-looter2.p.rapidapi.com{rota}?{consulta}", headers=headers,
+                            user_id=user_id, operacao="instagram_feed",
+                        )
+                        resultado_feed = f"HTTP {rp.status_code}"
+                        _payload_feed = rp.json() if rp.ok else {}
+                        _itens_pagina = _extrair_itens_feed_instagram(_payload_feed)
                 except (requests.exceptions.RequestException, ValueError) as exc:
-                    tentativas_feed.append(f"Instagram Data {type(exc).__name__}")
+                    tentativas_feed.append(f"{rota} {type(exc).__name__}")
+                    break
+                _novos_pagina = 0
+                for _item_feed in _itens_pagina:
+                    _id_feed = str(_item_feed.get("code") or _item_feed.get("shortcode") or _item_feed.get("id") or _item_feed.get("pk") or "")
+                    if _id_feed and _id_feed in _ids_vistos:
+                        continue
+                    if _id_feed:
+                        _ids_vistos.add(_id_feed)
+                    items.append(_item_feed)
+                    _novos_pagina += 1
+                tentativas_feed.append(f"{rota} {resultado_feed}, {_novos_pagina} itens")
+                if rota == "perfil" or not _novos_pagina:
+                    break
+                if _redes_coleta.cobriu_periodo(
+                    [_redes_coleta.data_item_bruto(i) for i in items], _limite_coleta
+                ):
+                    break
+                _cursor_feed = _redes_coleta.extrair_cursor(_payload_feed)
+                if not _cursor_feed or _cursor_feed in _cursores_vistos:
+                    break
+                _cursores_vistos.add(_cursor_feed)
+            if rota != "perfil":
+                paginas_feed = max(paginas_feed, _pagina_feed + 1)
 
-        endpoints = [
-            ("/user-feeds", f"id={pk}&count=12&allow_restricted_media=false"),
-            ("/user-feeds2", f"id={pk}&count=12"),
-        ] if pk else []
-        endpoints.append(("perfil", ""))
-        for rota, consulta in ([] if posts_data else endpoints):
-            try:
-                if rota == "perfil":
-                    items = _extrair_itens_feed_instagram(user_data)
-                    resultado_feed = "embutido"
-                else:
-                    rp = _rapidapi_get_com_retry(
-                        f"https://instagram-looter2.p.rapidapi.com{rota}?{consulta}", headers=headers,
-                        user_id=user_id, operacao="instagram_feed",
-                    )
-                    resultado_feed = f"HTTP {rp.status_code}"
-                    items = _extrair_itens_feed_instagram(rp.json()) if rp.ok else []
-                tentativas_feed.append(f"{rota} {resultado_feed}, {len(items)} itens")
-            except (requests.exceptions.RequestException, ValueError) as exc:
-                tentativas_feed.append(f"{rota} {type(exc).__name__}")
-                continue
-
-            for p in items[:12]:
+            for p in items:
                 try:
                     likes    = int(p.get("like_count") or (p.get("edge_liked_by") or {}).get("count") or (p.get("edge_media_preview_like") or {}).get("count") or 0)
                     comments = int(p.get("comment_count") or (p.get("edge_media_to_comment") or {}).get("count") or 0)
@@ -53961,7 +54018,11 @@ Escreva uma versão melhorada da bio (máx. 150 caracteres).
                 st.session_state[posts_col_key] = 4
             n_cols_posts = st.session_state.get(posts_col_key, 4)
 
-            handle_clean_toggle = r.get('handle', '').replace('@', '')
+            # Handle tem ponto (ex.: tick.zi): sem sanitizar, a classe
+            # CSS da chave quebra e o botão escondido vaza na tela.
+            handle_clean_toggle = _redes_coleta.chave_segura(
+                r.get('handle', '').replace('@', '')
+            )
             cols_toggle_key = f"ads_toggle_cols_{handle_clean_toggle}"
             n_cols_posts = st.session_state.get(posts_col_key, 4)
             icon_cols_url = (
@@ -53992,25 +54053,6 @@ Escreva uma versão melhorada da bio (máx. 150 caracteres).
             ):
                 st.session_state[posts_col_key] = 3 if n_cols_posts == 4 else 4
                 st.rerun()
-            cols_toggle_ghost_key = f"ghost_cols_toggle_{handle_clean_toggle}"
-            st.markdown(f"""
-            <style>
-            .st-key-{cols_toggle_ghost_key} {{
-                position:fixed !important; top:-9999px !important; left:-9999px !important;
-                width:0 !important; height:0 !important; overflow:hidden !important;
-                opacity:0 !important; pointer-events:none !important; display:none !important;
-            }}
-            .stElementContainer:has(.st-key-{cols_toggle_ghost_key}) {{
-                display:none !important; height:0 !important; min-height:0 !important;
-                max-height:0 !important; padding:0 !important; margin:0 !important; overflow:hidden !important;
-            }}
-            </style>
-            """, unsafe_allow_html=True)
-
-            if st.button(f"toggle_cols_{handle_clean_toggle}", key=cols_toggle_ghost_key):
-                st.session_state[posts_col_key] = 3 if n_cols_posts == 4 else 4
-                st.rerun()
-
             for jp in range(len(posts_list)):
                 ghost_post_ia_key = f"btn_post_ia_{aba_ativa}_{jp}"
                 st.markdown(f"""

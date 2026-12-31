@@ -115,3 +115,15 @@ class AlturaPlanoBotoesAdminTest(unittest.TestCase):
         self.assertIn('[data-testid="stElementContainer"]', bloco)
         self.assertIn("margin: 0 !important;", bloco)
         self.assertIn('[data-testid="stMarkdownContainer"] p', bloco)
+
+    def test_espaco_vertical_restante_da_linha_zerado(self):
+        # Regressão: mesmo com contêineres zerados, sobrava espaço
+        # acima/abaixo dos controles — padding vertical da coluna,
+        # rótulo recolhido do select, invólucros dos widgets e a
+        # linha do checkbox Admin empurravam a altura da linha.
+        bloco = self.codigo.split("Espaço vertical restante", 1)[1][:1800]
+        self.assertIn('div[data-testid="stWidgetLabel"]', bloco)
+        self.assertIn("display: none !important;", bloco)
+        self.assertIn('div[data-testid="stCheckbox"] label', bloco)
+        self.assertIn("height: 32px !important;", bloco)
+        self.assertIn("padding: 0 8px;", self.codigo)

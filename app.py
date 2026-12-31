@@ -57287,12 +57287,13 @@ html, body { background: transparent; overflow: hidden; }
                     }
                     .st-key-admin_planilha_usuarios [data-testid="stHorizontalBlock"] {
                         gap: 0 !important;
-                        align-items: stretch;
+                        align-items: center;
                     }
                     .st-key-admin_planilha_usuarios [data-testid="stColumn"] {
                         border-bottom: 1px solid #d9dee7;
                         border-right: 1px solid #e6eaf0;
-                        padding: 2px 8px;
+                        padding: 0 8px;
+                        min-height: 0 !important;
                     }
                     /* Linha baixa: sem margem/padding dos contêineres
                        internos do Streamlit nem do parágrafo do
@@ -57306,6 +57307,36 @@ html, body { background: transparent; overflow: hidden; }
                     .st-key-admin_planilha_usuarios [data-testid="stMarkdownContainer"] p {
                         margin: 0 !important;
                         padding: 0 !important;
+                        line-height: 1.2 !important;
+                    }
+                    /* Espaço vertical restante da linha: o rótulo
+                       recolhido do select, os invólucros dos widgets
+                       (select/checkbox/botão) e a linha do checkbox
+                       Admin empurravam a altura para além dos
+                       controles de 32px. Tudo zerado e o checkbox
+                       alinhado na mesma altura dos demais. */
+                    .st-key-admin_planilha_usuarios div[data-testid="stSelectbox"] label,
+                    .st-key-admin_planilha_usuarios div[data-testid="stWidgetLabel"] {
+                        display: none !important;
+                        height: 0 !important;
+                        min-height: 0 !important;
+                        margin: 0 !important;
+                        padding: 0 !important;
+                    }
+                    .st-key-admin_planilha_usuarios div[data-testid="stSelectbox"],
+                    .st-key-admin_planilha_usuarios div[data-testid="stCheckbox"],
+                    .st-key-admin_planilha_usuarios div[data-testid="stButton"],
+                    .st-key-admin_planilha_usuarios div.stButton {
+                        margin: 0 !important;
+                        padding: 0 !important;
+                        min-height: 0 !important;
+                    }
+                    .st-key-admin_planilha_usuarios div[data-testid="stCheckbox"] label {
+                        min-height: 32px !important;
+                        height: 32px !important;
+                        margin: 0 !important;
+                        padding: 0 !important;
+                        align-items: center !important;
                     }
                     /* Campo Plano na mesma altura dos botões de ação
                        (ativos e inativos): altura fixa de 32px em toda
@@ -57349,7 +57380,7 @@ html, body { background: transparent; overflow: hidden; }
                         border-right: none;
                     }
                     .st-key-admin_planilha_usuarios [data-testid="stCheckbox"] {
-                        padding-top: 4px;
+                        padding-top: 0;
                     }
                     /* Colunas internas da coluna Ações (Bloquear/Excluir):
                        sem o padding/borda das colunas da planilha, para os
@@ -57381,7 +57412,7 @@ html, body { background: transparent; overflow: hidden; }
                         with _col_cabecalho:
                             st.markdown(
                                 "<div style=\"background:#16283f;color:#ffffff;"
-                                "font-weight:700;padding:11px 12px;margin:-2px -8px;\">"
+                                "font-weight:700;padding:11px 12px;margin:0 -8px;\">"
                                 f"{_titulo_cabecalho}</div>",
                                 unsafe_allow_html=True,
                             )
@@ -57400,14 +57431,14 @@ html, body { background: transparent; overflow: hidden; }
                                     'font-weight:700">Bloqueado</span>'
                                 )
                             st.markdown(
-                                "<div style=\"padding:4px;color:#1f2937;"
+                                "<div style=\"padding:2px 4px;line-height:1.2;color:#1f2937;"
                                 "overflow-wrap:anywhere;\">"
                                 f"{_rotulo_email}</div>",
                                 unsafe_allow_html=True,
                             )
                         with _cols_linha[1]:
                             st.markdown(
-                                "<div style=\"padding:4px;color:#667085;\">"
+                                "<div style=\"padding:2px 4px;line-height:1.2;color:#667085;\">"
                                 f"{html.escape(_linha_admin['desde'])}</div>",
                                 unsafe_allow_html=True,
                             )

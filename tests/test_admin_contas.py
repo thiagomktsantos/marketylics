@@ -154,7 +154,7 @@ class AlturaPlanoBotoesAdminTest(unittest.TestCase):
         # nas linhas, e os invólucros do Streamlit não somam mais
         # altura acima/abaixo dos controles de 28px.
         self.assertEqual(
-            self.codigo.count("st.columns([2.5, 0.8, 1.4, 0.7, 3.55])"), 2
+            self.codigo.count("st.columns([2.8, 0.8, 1.1, 0.7, 3.55])"), 2
         )
         bloco = self.codigo.split(
             "Espaço vertical que ainda sobrava", 1
@@ -218,4 +218,21 @@ class AlturaPlanoBotoesAdminTest(unittest.TestCase):
         self.assertIn("height: 28px", self.codigo)
         self.assertIn('setStateValue("plano", select.value)', self.codigo)
         self.assertIn("_plano_editado = _campo_plano_admin(", self.codigo)
+        self.assertIn("font-size: 12px;", self.codigo)
+
+    def test_linha_justa_nos_dados(self):
+        # Captura 31/12 apos PR #97: campo Plano corrigido, mas a
+        # linha travada em 36px ainda maior que os controles de
+        # 28px. Linha com minimo de 32px, sem teto fixo (e-mail
+        # longo em duas linhas cresce so o necessario), tudo
+        # centrado e fonte das linhas em 12px.
+        bloco = self.codigo.split("Linha justa nos dados", 1)[1][:2200]
+        self.assertIn("min-height: 32px !important;", bloco)
+        self.assertIn("max-height: none !important;", bloco)
+        self.assertIn("min-height: 28px !important;", bloco)
+        self.assertIn("align-items: center !important;", bloco)
+        self.assertIn(
+            ":host { display: flex; align-items: center; height: 28px; }",
+            self.codigo,
+        )
         self.assertIn("font-size: 12px;", self.codigo)

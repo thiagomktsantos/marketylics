@@ -57478,6 +57478,9 @@ html, body { background: transparent; overflow: hidden; }
         # a moldura externa já fecha a tabela.
         _estilo_th_admin_ultima = _tabelas_admin.ESTILO_TH_ULTIMA
         _estilo_td_admin = _tabelas_admin.ESTILO_TD
+        # Última coluna sem divisória vertical, igual à tabela
+        # de Usuários; a moldura externa já fecha a tabela.
+        _estilo_td_admin_ultima = _tabelas_admin.ESTILO_TD_ULTIMA
         # Etiqueta do plano nas mesmas cores do selo do menu.
         _CORES_ETIQUETA_PLANO = {
             "free": ("#2a3547", "#8a9bb0"),
@@ -58427,13 +58430,24 @@ html, body { background: transparent; overflow: hidden; }
                     for _indice, _coluna in enumerate(_colunas_resumo)
                 )
                 _corpo_resumo = []
-                for _plano_resumo in _planos.PLANOS:
+                for _indice_resumo, _plano_resumo in enumerate(
+                    _planos.PLANOS
+                ):
+                    # Última linha sem borda inferior: a moldura
+                    # já fecha, igual à tabela de Usuários.
+                    _sem_borda_resumo = (
+                        ";border-bottom:none"
+                        if _indice_resumo == len(_planos.PLANOS) - 1
+                        else ""
+                    )
                     _corpo_resumo.append(
                         "<tr>"
-                        f'<td style="{_estilo_td_admin}">'
+                        f'<td style="{_estilo_td_admin}'
+                        f'{_sem_borda_resumo}">'
                         f"{html.escape(_planos.PLANO_LABELS[_plano_resumo])}"
                         f"</td>"
-                        f'<td style="{_estilo_td_admin}">'
+                        f'<td style="{_estilo_td_admin_ultima}'
+                        f'{_sem_borda_resumo}">'
                         f"{html.escape(str(_contagem_planos[_plano_resumo]))}"
                         f"</td></tr>"
                     )
@@ -58441,7 +58455,7 @@ html, body { background: transparent; overflow: hidden; }
                     '<div style="overflow:auto;border:1px solid #e6eaf0;'
                     'border-radius:8px">'
                     '<table style="width:100%;border-collapse:collapse;'
-                    'font-size:14px">'
+                    'font-size:12px;color:#1f2937">'
                     f"<thead><tr>{_cabecalho_resumo}</tr></thead>"
                     f"<tbody>{''.join(_corpo_resumo)}</tbody>"
                     "</table></div>",
@@ -58683,7 +58697,12 @@ html, body { background: transparent; overflow: hidden; }
                     for _indice, _coluna in enumerate(_colunas_funil)
                 )
                 _corpo_funil = []
-                for _linha in _funil["resumo"]:
+                for _indice_funil, _linha in enumerate(_funil["resumo"]):
+                    _sem_borda_funil = (
+                        ";border-bottom:none"
+                        if _indice_funil == len(_funil["resumo"]) - 1
+                        else ""
+                    )
                     _usuarios_funil = (
                         str(_linha["usuarios"])
                         if _linha["conhecidos"]
@@ -58710,14 +58729,19 @@ html, body { background: transparent; overflow: hidden; }
                     )
                     _corpo_funil.append(
                         "<tr>"
-                        f'<td style="{_estilo_td_admin}">'
+                        f'<td style="{_estilo_td_admin}'
+                        f'{_sem_borda_funil}">'
                         f"{html.escape(str(_linha['rotulo']))}</td>"
-                        f'<td style="{_estilo_td_admin}">'
+                        f'<td style="{_estilo_td_admin}'
+                        f'{_sem_borda_funil}">'
                         f"{html.escape(_usuarios_funil)}</td>"
-                        f'<td style="{_estilo_td_admin}">{_celula_pct}</td>'
-                        f'<td style="{_estilo_td_admin}">'
+                        f'<td style="{_estilo_td_admin}'
+                        f'{_sem_borda_funil}">{_celula_pct}</td>'
+                        f'<td style="{_estilo_td_admin}'
+                        f'{_sem_borda_funil}">'
                         f"{html.escape(_pct_anterior)}</td>"
-                        f'<td style="{_estilo_td_admin}">'
+                        f'<td style="{_estilo_td_admin_ultima}'
+                        f'{_sem_borda_funil}">'
                         f"{html.escape(str(_linha['pararam']))}</td>"
                         "</tr>"
                     )
@@ -58725,7 +58749,7 @@ html, body { background: transparent; overflow: hidden; }
                     '<div style="overflow:auto;border:1px solid #e6eaf0;'
                     'border-radius:8px">'
                     '<table style="width:100%;border-collapse:collapse;'
-                    'font-size:14px">'
+                    'font-size:12px;color:#1f2937">'
                     f"<thead><tr>{_cabecalho_funil}</tr></thead>"
                     f"<tbody>{''.join(_corpo_funil)}</tbody>"
                     "</table></div>",
@@ -58806,6 +58830,7 @@ html, body { background: transparent; overflow: hidden; }
                     _estilo_th_admin_ultima + ";position:sticky;top:0"
                 )
                 _estilo_td = _estilo_td_admin
+                _estilo_td_ultima = _estilo_td_admin_ultima
                 _cabecalho_usuarios = "".join(
                     '<th style="'
                     f"{_estilo_th_ultima if _indice == len(_colunas_usuarios) - 1 else _estilo_th}"
@@ -58813,9 +58838,24 @@ html, body { background: transparent; overflow: hidden; }
                     for _indice, _coluna in enumerate(_colunas_usuarios)
                 )
                 _corpo_usuarios = []
-                for _linha_usuario in _linhas_usuarios:
+                for _indice_usuario, _linha_usuario in enumerate(
+                    _linhas_usuarios
+                ):
+                    _sem_borda_usuario = (
+                        ";border-bottom:none"
+                        if _indice_usuario == len(_linhas_usuarios) - 1
+                        else ""
+                    )
                     _celulas = []
-                    for _coluna in _colunas_usuarios:
+                    for _indice_coluna, _coluna in enumerate(
+                        _colunas_usuarios
+                    ):
+                        _estilo_celula = (
+                            _estilo_td_ultima
+                            if _indice_coluna
+                            == len(_colunas_usuarios) - 1
+                            else _estilo_td
+                        ) + _sem_borda_usuario
                         _valor = _linha_usuario[_coluna]
                         if _coluna == "E-mail":
                             _fundo_plano, _cor_plano = (
@@ -58825,7 +58865,7 @@ html, body { background: transparent; overflow: hidden; }
                                 )
                             )
                             _celulas.append(
-                                f'<td style="{_estilo_td}">'
+                                f'<td style="{_estilo_celula}">'
                                 f'<span class="mk-user-tip" tabindex="0">'
                                 f"{html.escape(str(_valor[0]))}"
                                 f'<span class="mk-user-tip-box">'
@@ -58850,13 +58890,13 @@ html, body { background: transparent; overflow: hidden; }
                                 )
                             )
                             _celulas.append(
-                                f'<td style="{_estilo_td};text-align:center;'
+                                f'<td style="{_estilo_celula};text-align:center;'
                                 f'font-weight:700;color:{_cor_check}">'
                                 f"{html.escape(str(_valor))}</td>"
                             )
                         else:
                             _celulas.append(
-                                f'<td style="{_estilo_td}">'
+                                f'<td style="{_estilo_celula}">'
                                 f"{html.escape(str(_valor))}</td>"
                             )
                     _corpo_usuarios.append(
@@ -58880,7 +58920,7 @@ html, body { background: transparent; overflow: hidden; }
                     '<div style="overflow:auto;max-height:640px;'
                     'border:1px solid #e6eaf0;border-radius:8px">'
                     '<table style="width:100%;border-collapse:collapse;'
-                    'font-size:14px">'
+                    'font-size:12px;color:#1f2937">'
                     f"<thead><tr>{_cabecalho_usuarios}</tr></thead>"
                     f"<tbody>{''.join(_corpo_usuarios)}</tbody>"
                     "</table></div>",

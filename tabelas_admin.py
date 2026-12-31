@@ -1,10 +1,14 @@
 """Padrão visual único das tabelas da Administração.
 
-O mesmo desenho da tabela por usuário da aba Uso da plataforma:
-cabeçalho escuro (#16283f, texto branco, peso 700) com divisória
-branca sutil entre as colunas, células com padding 8px 12px,
-linha horizontal #d9dee7 entre as linhas e moldura externa
-#e6eaf0 com cantos arredondados.
+O mesmo desenho refinado da tabela de Usuários refeita (PR #100),
+que o Thiago aprovou e mandou aplicar às outras tabelas da seção:
+cabeçalho escuro (#16283f, texto branco, peso 700, fonte 14px) com
+divisória branca sutil entre as colunas, linhas com fonte 12px,
+dados centrados verticalmente, altura justa, linha horizontal
+#d9dee7 entre as linhas, divisória vertical contínua #e6eaf0
+entre as colunas (sem divisória na última coluna nem borda
+inferior na última linha: a moldura externa #e6eaf0, com cantos
+arredondados, já fecha a tabela).
 
 Módulo puro (sem Streamlit) para poder ser testado isolado. O
 ``st.dataframe`` desenha o cabeçalho em canvas e não aceita esse
@@ -19,15 +23,24 @@ DIVISORIA_TH = "border-right:1px solid rgba(255,255,255,0.28)"
 _ESTILO_TH_BASE = (
     "text-align:left;padding:11px 12px;"
     "background:#16283f;color:#ffffff;font-weight:700;"
-    "white-space:nowrap"
+    "font-size:14px;white-space:nowrap"
 )
 ESTILO_TH = _ESTILO_TH_BASE + ";" + DIVISORIA_TH
 # Última coluna não leva divisória: a moldura externa já fecha a tabela.
 ESTILO_TH_ULTIMA = _ESTILO_TH_BASE
-ESTILO_TD = (
-    "padding:8px 12px;white-space:nowrap;color:#1f2937;"
+# Célula no padrão da tabela de Usuários: fonte 12px (a da tabela),
+# dado centrado verticalmente, altura justa e divisória vertical
+# contínua #e6eaf0 de cima a baixo da célula. O padding vertical
+# é maior que os 2px da tabela de Usuários porque lá quem dá a
+# altura da linha são os controles de 28px; aqui é só texto.
+_ESTILO_TD_BASE = (
+    "padding:5px 8px;white-space:nowrap;color:#1f2937;"
+    "font-size:12px;line-height:1.4;vertical-align:middle;"
     "border-bottom:1px solid #d9dee7"
 )
+ESTILO_TD = _ESTILO_TD_BASE + ";border-right:1px solid #e6eaf0"
+# Última coluna sem divisória vertical, igual ao cabeçalho.
+ESTILO_TD_ULTIMA = _ESTILO_TD_BASE
 
 
 def _texto_celula(valor):
@@ -55,8 +68,12 @@ def tabela_html(colunas, linhas, altura_max=None, quebrar_texto=False):
     estilo_th = ESTILO_TH + fixo
     estilo_th_ultima = ESTILO_TH_ULTIMA + fixo
     estilo_td = ESTILO_TD
+    estilo_td_ultima = ESTILO_TD_ULTIMA
     if quebrar_texto:
         estilo_td = estilo_td.replace(
+            "white-space:nowrap", "white-space:normal;overflow-wrap:anywhere"
+        )
+        estilo_td_ultima = estilo_td_ultima.replace(
             "white-space:nowrap", "white-space:normal;overflow-wrap:anywhere"
         )
     cabecalho = "".join(
@@ -65,12 +82,22 @@ def tabela_html(colunas, linhas, altura_max=None, quebrar_texto=False):
         f'">{html.escape(str(coluna))}</th>'
         for indice, coluna in enumerate(colunas)
     )
+    linhas = list(linhas or [])
     corpo = []
-    for linha in linhas:
+    for indice_linha, linha in enumerate(linhas):
+        # Última linha sem borda inferior: a moldura já fecha,
+        # igual à tabela de Usuários (tbody tr:last-child).
+        sem_borda_inferior = (
+            ";border-bottom:none"
+            if indice_linha == len(linhas) - 1
+            else ""
+        )
         celulas = "".join(
-            f'<td style="{estilo_td}">'
+            f'<td style="'
+            f"{estilo_td_ultima if indice == len(linha) - 1 else estilo_td}"
+            f'{sem_borda_inferior}">'
             f"{html.escape(_texto_celula(valor))}</td>"
-            for valor in linha
+            for indice, valor in enumerate(linha)
         )
         corpo.append(f"<tr>{celulas}</tr>")
     altura = f"max-height:{int(altura_max)}px;" if altura_max else ""
@@ -78,7 +105,7 @@ def tabela_html(colunas, linhas, altura_max=None, quebrar_texto=False):
         f'<div style="overflow:auto;{altura}border:1px solid #e6eaf0;'
         'border-radius:8px">'
         '<table style="width:100%;border-collapse:collapse;'
-        'font-size:14px">'
+        'font-size:12px;color:#1f2937">'
         f"<thead><tr>{cabecalho}</tr></thead>"
         f"<tbody>{''.join(corpo)}</tbody>"
         "</table></div>"

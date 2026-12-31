@@ -27,6 +27,7 @@ import httpx
 # Regras puras dos planos (limites/cotas) — módulo testável isolado.
 import planos as _planos
 import uso as _uso
+import precificacao as _precificacao
 import funil_uso as _funil_uso
 import auth_sessao as _auth_sessao
 import auth_recuperacao as _auth_recuperacao
@@ -26150,6 +26151,359 @@ def _tabela_admin(dados, altura_max=640):
     )
 
 
+@st.cache_data(ttl=300, max_entries=8, show_spinner=False)
+def _atividades_precificacao_cache(inicio, fim):
+    """Atividades concluídas do mês para contar coletas na precificação.
+
+    Só é chamado depois da checagem de admin. Sem a política de
+    leitura do admin em atividades, a consulta devolve só as linhas
+    do próprio admin; a tela avisa que a contagem pode vir parcial.
+    """
+    return (
+        supabase.table("atividades")
+        .select("user_id,tipo,status,criado_em")
+        .in_("tipo", list(_precificacao.ACAO_POR_TIPO_ATIVIDADE))
+        .gte("criado_em", f"{inicio}T00:00:00Z")
+        .lt("criado_em", f"{fim}T00:00:00Z")
+        .order("criado_em", desc=True)
+        .limit(50000)
+        .execute()
+        .data
+        or []
+    )
+
+
+def _render_admin_precificacao(precos, perfis, mes_referencia):
+    """Aba Precificação: uso/custo do mês virando preço de plano.
+
+    Objetivo principal da página (Thiago, 2026-12-31): saber os usos
+    e custos para fazer a precificação. Tudo aqui é do mês de
+    referência, todos os fornecedores e usuários (os filtros de
+    fornecedor/usuário do topo não recortam esta aba), com a
+    proveniência separada: medido pelo fornecedor, estimado e foto
+    oficial fora da conta. Preço nenhum vem preenchido.
+    """
+    st.markdown("### Precificação a partir do uso e custo reais")
+    st.caption(
+        f"Mês de referência: {_uso.rotulo_mes(mes_referencia)}. Custo por "
+        "usuário, custo por ação, custo de cada plano com a cota cheia "
+        "atual e, com os preços que você informar, margem e ponto de "
+        "equilíbrio. Foto oficial de fornecedor fica fora desta conta "
+        "para não duplicar o que a plataforma mede por evento."
+    )
+    inicio_mes, fim_mes = _uso.periodo_mes(mes_referencia)
+    eventos_mes = []
+    erro_precificacao = None
+    try:
+        eventos_mes = _eventos_uso_admin_cache(
+            inicio_mes, fim_mes, "todos", "todos"
+        )
+    except Exception as exc:
+        erro_precificacao = exc
+    atividades_mes = None
+    try:
+        atividades_mes = _atividades_precificacao_cache(inicio_mes, fim_mes)
+    except Exception:
+        atividades_mes = None
+    if erro_precificacao is not None:
+        st.warning(
+            "Não consegui ler os eventos medidos do mês para a "
+            f"precificação: {erro_precificacao}"
+        )
+    if atividades_mes is None:
+        st.caption(
+            "Contagem de coletas por atividades indisponível: redes usa "
+            "requisições RapidAPI como base e sites/SEO fica sem "
+            "denominador, em vez de mostrar zero inventado."
+        )
+    if mes_referencia == "2026-12":
+        st.caption(
+            "Dezembro/2026 é mês parcial de medição (começou no meio do "
+            "mês): serve como direção, não como precificação final. "
+            "Janeiro/2027 é a primeira base limpa."
+        )
+    if mes_referencia == "2027-01":
+        st.caption(
+            "Janeiro/2027 é dividido pela virada de preço do Google Ads "
+            "Scraper da Apify: coletas até 13/01 no preço antigo "
+            "(US$ 1,30/1.000 anúncios + US$ 0,005 por início) e de 14/01 "
+            "em diante no novo (US$ 1,40/1.000 + US$ 0,00005 por início). "
+            "O custo por coleta Google abaixo mistura os dois preços "
+            "porque é o custo real medido, run a run."
+        )
+    if not precos.get("rapidapi_requisicao_usd"):
+        st.caption(
+            "Atenção: o preço por requisição RapidAPI está em US$ 0 "
+            "(secret USO_RAPIDAPI_REQUISICAO_USD não configurado), então "
+            "a coleta de redes aparece com custo zero medido — isso não "
+            "quer dizer que ela é grátis."
+        )
+    if not precos.get("cpu_local_hora_usd"):
+        st.caption(
+            "OCR/transcrição estão com custo interno de CPU em US$ 0 "
+            "(secret USO_CPU_LOCAL_HORA_USD não configurado): o tempo é "
+            "medido, o custo só entra se você precificar a hora."
+        )
+
+    st.markdown("#### Simulação: preços e custos fixos (você informa)")
+    cols_precos = st.columns(4)
+    precos_planos_brl = {}
+    for indice_preco, plano_preco in enumerate(_planos.PLANOS):
+        with cols_precos[indice_preco]:
+            precos_planos_brl[plano_preco] = st.number_input(
+                f"Preço {_planos.PLANO_LABELS[plano_preco]} (R$/mês)",
+                min_value=0.0, step=10.0, value=0.0,
+                key=f"_admin_precificacao_preco_{plano_preco}",
+            )
+    cols_simulacao = st.columns(3)
+    with cols_simulacao[0]:
+        custo_fixo_brl = st.number_input(
+            "Custo fixo mensal da plataforma (R$)",
+            min_value=0.0, step=50.0, value=0.0,
+            key="_admin_precificacao_custo_fixo",
+            help=(
+                "Hospedagem, assinaturas e demais custos que existem "
+                "mesmo sem nenhum assinante. Usado só no ponto de "
+                "equilíbrio."
+            ),
+        )
+    with cols_simulacao[1]:
+        margem_alvo_pct = st.number_input(
+            "Margem alvo (%)",
+            min_value=0.0, max_value=99.0, step=5.0, value=0.0,
+            key="_admin_precificacao_margem_alvo",
+            help="Para calcular o preço mínimo de cada plano.",
+        )
+    with cols_simulacao[2]:
+        cenario_custo = st.selectbox(
+            "Custo por assinante na margem/equilíbrio",
+            options=["cota_cheia", "medio_observado", "p80_observado"],
+            format_func=lambda chave: {
+                "cota_cheia": "Cota cheia do plano",
+                "medio_observado": "Médio observado no mês",
+                "p80_observado": "p80 observado no mês",
+            }[chave],
+            key="_admin_precificacao_cenario",
+        )
+
+    cotas_por_plano = {
+        plano: {
+            acao: _planos.COTA_MENSAL.get(acao, {}).get(plano)
+            for acao in ("coleta_ads", "coleta_redes", "analise_ia")
+        }
+        for plano in _planos.PLANOS
+    }
+    resultado = _precificacao.montar_precificacao(
+        eventos_mes,
+        perfis,
+        cotas_por_plano=cotas_por_plano,
+        precos_brl=precos_planos_brl,
+        custo_fixo_mensal_brl=custo_fixo_brl,
+        margem_alvo_pct=margem_alvo_pct,
+        cenario_custo=cenario_custo,
+        usd_brl=precos["usd_brl"],
+        contagens=_precificacao.contagens_atividades(atividades_mes),
+    )
+    fontes = resultado["fontes"]
+    geral = resultado["usuarios"]["geral"]
+
+    cols = st.columns(4)
+    cols[0].metric(
+        "Custo do mês (precificação)",
+        _uso.formatar_usd(fontes["total_precificacao_usd"]),
+        _uso.formatar_brl(fontes["total_precificacao_usd"], precos),
+    )
+    cols[1].metric(
+        "Usuários ativos medidos",
+        _uso.formatar_numero(geral["quantidade"]),
+        "com evento no mês",
+    )
+    cols[2].metric(
+        "Custo médio/usuário",
+        _uso.formatar_usd(geral["medio_usd"]),
+        _uso.formatar_brl(geral["medio_usd"], precos),
+    )
+    cols[3].metric(
+        "Custo mediano/usuário",
+        _uso.formatar_usd(geral["mediana_usd"]),
+        f"p80 {_uso.formatar_usd(geral['p80_usd'])} · "
+        f"maior {_uso.formatar_usd(geral['maior_usd'])}",
+    )
+
+    st.markdown("#### De onde vem o custo do mês")
+    _tabela_admin([
+        {
+            "Fonte": "Medido pelo fornecedor (Apify usageTotalUsd)",
+            "Eventos": fontes["medido_fornecedor"]["eventos"],
+            "Custo (US$)": round(fontes["medido_fornecedor"]["custo_usd"], 6),
+            "Entra na precificação": "Sim",
+        },
+        {
+            "Fonte": "Estimado (tokens Gemini, RapidAPI, R2, CPU local)",
+            "Eventos": fontes["estimado"]["eventos"],
+            "Custo (US$)": round(fontes["estimado"]["custo_usd"], 6),
+            "Entra na precificação": "Sim, rotulado como estimativa",
+        },
+        {
+            "Fonte": "Sem custo direto (ex.: exportação de PDF)",
+            "Eventos": fontes["sem_custo"]["eventos"],
+            "Custo (US$)": round(fontes["sem_custo"]["custo_usd"], 6),
+            "Entra na precificação": "Sim, custo zero",
+        },
+        {
+            "Fonte": "Foto oficial de fornecedor (snapshot manual)",
+            "Eventos": fontes["foto_oficial"]["eventos"],
+            "Custo (US$)": round(fontes["foto_oficial"]["custo_usd"], 6),
+            "Entra na precificação": "Não, para não duplicar a medição",
+        },
+    ])
+
+    st.markdown("#### Custo por ação")
+    _tabela_admin([
+        {
+            "Ação": linha["rotulo"],
+            "Ações executadas": linha["acoes_executadas"],
+            "Base da contagem": linha["base_contagem"],
+            "Eventos medidos": linha["eventos"],
+            "Itens (anúncios/requisições)": round(linha["quantidade_itens"], 1),
+            "Custo total (US$)": round(linha["custo_usd"], 6),
+            "Custo/ação (US$)": (
+                round(linha["custo_por_acao_usd"], 6)
+                if linha["custo_por_acao_usd"] is not None else None
+            ),
+            "Custo/ação (R$ aprox.)": (
+                round(linha["custo_por_acao_usd"] * precos["usd_brl"], 4)
+                if linha["custo_por_acao_usd"] is not None else None
+            ),
+            "Custo/item (US$)": (
+                round(linha["custo_por_item_usd"], 6)
+                if linha["custo_por_item_usd"] is not None else None
+            ),
+            "Erros": linha["erros"],
+        }
+        for linha in resultado["acoes"]
+    ])
+    st.caption(
+        "Coleta de sites/SEO não gera evento de custo (coleta local): "
+        "aparece a contagem de coletas concluídas com custo medido "
+        "zero, não um custo inventado. OCR/transcrição e mídia no R2 "
+        "são custo associado às coletas, separados para a soma fechar "
+        "com o total do mês. Análise de IA bloqueada por cota não "
+        "conta como ação executada."
+    )
+
+    st.markdown("#### Custo por usuário no mês")
+    _tabela_admin([
+        {
+            "Recorte": "Todos os usuários ativos medidos",
+            "Usuários": geral["quantidade"],
+            "Custo médio (US$)": round(geral["medio_usd"], 6),
+            "Mediana (US$)": round(geral["mediana_usd"], 6),
+            "p80 (US$)": round(geral["p80_usd"], 6),
+            "p95 (US$)": round(geral["p95_usd"], 6),
+            "Maior custo (US$)": round(geral["maior_usd"], 6),
+        },
+        *[
+            {
+                "Recorte": (
+                    "Plano atual "
+                    + _planos.PLANO_LABELS.get(plano, plano)
+                ),
+                "Usuários": dados["quantidade"],
+                "Custo médio (US$)": round(dados["medio_usd"], 6),
+                "Mediana (US$)": round(dados["mediana_usd"], 6),
+                "p80 (US$)": round(dados["p80_usd"], 6),
+                "p95 (US$)": round(dados["p95_usd"], 6),
+                "Maior custo (US$)": round(dados["maior_usd"], 6),
+            }
+            for plano, dados in resultado["usuarios"]["por_plano"].items()
+        ],
+    ])
+    st.caption(
+        "Quem está cadastrado e não usou no mês não entra na média: o "
+        "denominador é quem gera custo. Para preço, olhe a mediana e o "
+        "p80, não só a média — um usuário pesado puxa a média para cima."
+    )
+
+    st.markdown("#### Planos: cota cheia, margem e ponto de equilíbrio")
+    linhas_planos_precificacao = []
+    for linha in resultado["planos"]:
+        cheia = linha["cota_cheia"]
+        observado = linha["custo_observado"]
+        if linha["sem_equilibrio"]:
+            equilibrio = "nunca (preço ≤ custo variável)"
+        elif linha["assinantes_equilibrio"] is None:
+            equilibrio = None
+        else:
+            equilibrio = linha["assinantes_equilibrio"]
+        linhas_planos_precificacao.append({
+            "Plano": _planos.PLANO_LABELS.get(linha["plano"], linha["plano"]),
+            "Cotas/mês (ads · redes · IA)": (
+                "ilimitado"
+                if cheia.get("ilimitado")
+                else (
+                    f"{cotas_por_plano[linha['plano']]['coleta_ads']} · "
+                    f"{cotas_por_plano[linha['plano']]['coleta_redes']} · "
+                    f"{cotas_por_plano[linha['plano']]['analise_ia']}"
+                )
+            ),
+            "Cota cheia mín–máx (US$)": (
+                None
+                if cheia.get("custo_central_usd") is None
+                else (
+                    f"{cheia['custo_minimo_usd']:.4f} – "
+                    f"{cheia['custo_maximo_usd']:.4f}"
+                ).replace(".", ",")
+            ),
+            "Cota cheia central (R$ aprox.)": (
+                round(cheia["custo_central_usd"] * precos["usd_brl"], 2)
+                if cheia.get("custo_central_usd") is not None else None
+            ),
+            "Observado médio/p80/maior (US$)": (
+                f"{observado['medio_usd']:.4f} / {observado['p80_usd']:.4f} / "
+                f"{observado['maior_usd']:.4f}"
+            ).replace(".", ","),
+            "Cenário do custo variável": linha["cenario_usado"],
+            "Custo variável/assinante (R$)": round(
+                linha["custo_variavel_brl"], 2
+            ),
+            "Preço informado (R$)": linha["preco_brl"] or None,
+            "Margem (R$)": (
+                round(linha["margem_brl"], 2)
+                if linha["margem_brl"] is not None else None
+            ),
+            "Margem (%)": (
+                round(linha["margem_pct"], 1)
+                if linha["margem_pct"] is not None else None
+            ),
+            "Preço mínimo p/ margem alvo (R$)": round(
+                linha["preco_minimo_margem_alvo_brl"], 2
+            ),
+            "Assinantes p/ equilíbrio": equilibrio,
+        })
+    _tabela_admin(linhas_planos_precificacao)
+    st.download_button(
+        "Baixar precificação por plano (CSV)",
+        data=pd.DataFrame(linhas_planos_precificacao).to_csv(
+            index=False
+        ).encode("utf-8"),
+        file_name=f"precificacao-planos-{mes_referencia}.csv",
+        mime="text/csv",
+        key="_admin_precificacao_csv_planos",
+    )
+    st.caption(
+        "A cota de anúncios é única para Meta+Google, por isso a cota "
+        "cheia é uma faixa: mínimo se tudo for na coleta mais barata, "
+        "máximo se tudo for na mais cara, central meio a meio. Coleta "
+        "de sites/SEO e PDF não consomem cota hoje e ficam fora da "
+        "cota cheia. BUSINESS é ilimitado: não tem teto de custo, "
+        "então margem/equilíbrio usam o p80 observado — compare com o "
+        "maior custo observado antes de fechar o preço. Equilíbrio é "
+        "quantos assinantes daquele plano, sozinhos, pagam o custo "
+        "fixo mensal informado."
+    )
+
+
 def _render_admin_uso_custos():
     """Página Administração → Uso e custos.
 
@@ -26179,7 +26533,7 @@ html, body { background: transparent; overflow: hidden; }
 .sub { display: block; width: 100%; font-family: 'DM Sans', sans-serif; font-size: 14px; line-height: 1.35; color: #6b7280; white-space: normal; overflow-wrap: break-word; }
 </style>
 <div class="titulo">Uso e custos</div>
-<div class="sub">Controle de IA, anúncios, redes, banco e mídias sem abrir cada fornecedor.</div>
+<div class="sub">Usos e custos reais para precificar a plataforma, sem abrir cada fornecedor.</div>
 """, height=86)
     _controles_admin_uso = _h2_admin_uso.container(key="admin_uso_controles")
     st.markdown("""
@@ -26203,7 +26557,7 @@ div[data-testid="stTabs"] button[aria-selected="true"] {
     justify-content: flex-start !important; gap: 2px !important;
 }
 .st-key-admin_uso_abas div[data-testid="stTabs"] div[data-testid="stTab"][role="tab"] {
-    padding: 10px 14px !important;
+    padding: 10px 11px !important;
 }
 .st-key-admin_uso_abas div[data-testid="stTabs"] div[data-testid="stTab"][role="tab"] p {
     font-size: 13px !important; white-space: nowrap !important;
@@ -26365,7 +26719,7 @@ div[data-testid="stMetric"] {
         )
 
     with st.container(key="admin_uso_abas"):
-        (aba_visao, aba_mensal, aba_gemini, aba_apify, aba_rapidapi, aba_supabase, aba_r2, aba_oficial) = st.tabs(['Visão geral', 'Mensal e viabilidade', 'Gemini', 'Apify', 'RapidAPI', 'Supabase', 'Cloudflare R2', 'Consulta oficial'])
+        (aba_visao, aba_precificacao, aba_mensal, aba_gemini, aba_apify, aba_rapidapi, aba_supabase, aba_r2, aba_oficial) = st.tabs(['Visão geral', 'Precificação', 'Mensal e viabilidade', 'Gemini', 'Apify', 'RapidAPI', 'Supabase', 'Cloudflare R2', 'Consulta oficial'])
     with aba_visao:
         st.markdown("### Dados que você enviou em 17/12/2026")
         st.caption(
@@ -26503,6 +26857,9 @@ div[data-testid="stMetric"] {
             } for item in resumo["por_dia"]]).set_index("Dia")
             st.line_chart(df_dia[["Custo (US$)", "Eventos"]])
             _tabela_admin(df_dia)
+
+    with aba_precificacao:
+        _render_admin_precificacao(precos, perfis, mes_referencia)
 
     with aba_mensal:
         st.markdown("### Acompanhamento mensal e viabilidade")
@@ -26824,15 +27181,20 @@ div[data-testid="stMetric"] {
             "mês parcial de medição, então trate como direção, não como "
             "precificação final."
         )
-        cols_precos = st.columns(4)
-        precos_planos_brl = {}
-        for indice_preco, plano_preco in enumerate(_planos.PLANOS):
-            with cols_precos[indice_preco]:
-                precos_planos_brl[plano_preco] = st.number_input(
-                    f"Preço {_planos.PLANO_LABELS[plano_preco]} (R$/mês)",
-                    min_value=0.0, step=10.0, value=0.0,
-                    key=f"_admin_mercado_preco_{plano_preco}",
+        # Preços informados na aba Precificação (mesma simulação, sem
+        # duplicar o campo): aqui eles só alimentam margem/receita.
+        precos_planos_brl = {
+            plano_preco: _uso._numero(
+                st.session_state.get(
+                    f"_admin_precificacao_preco_{plano_preco}", 0
                 )
+            )
+            for plano_preco in _planos.PLANOS
+        }
+        st.caption(
+            "Os preços usados aqui são os informados na aba "
+            "Precificação, no topo desta página."
+        )
         usuarios_mercado = []
         for perfil in perfis_referencia:
             uid_mercado = str(perfil.get("user_id") or "")

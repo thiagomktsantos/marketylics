@@ -4,7 +4,8 @@ Página: **Administração → Uso e custos**.
 
 A página usa o cabeçalho padrão do site (título NexaText, subtítulo e
 caixa de controles azul-clara com período/fornecedor/usuário) e divide
-o conteúdo em abas: Visão geral, Mensal e viabilidade, Gemini, Apify,
+o conteúdo em abas: Visão geral, Precificação, Mensal e viabilidade,
+Gemini, Apify,
 RapidAPI, Supabase, Cloudflare R2 e Consulta oficial. A Visão geral
 mostra os dados das telas enviadas por Thiago em 17/12/2026, que já
 vêm preenchidos nos formulários de snapshot de cada fornecedor.
@@ -140,3 +141,36 @@ mês por usuário com as cotas dos planos: plano ideal (menor plano que
 comporta o uso), distribuição de usuários por plano ideal, custo
 médio/p80/máximo, percentis de uso por ação (p50/p80/p95) e, com os
 preços informados na tela, margem média e receita potencial por plano.
+
+## Precificação
+
+O objetivo principal da página é saber os usos e custos para, em cima
+disso, fazer a precificação da plataforma. A aba **Precificação**
+(logo após a Visão geral) faz essa conta direto, no mês de referência
+e sem recorte de fornecedor/usuário: custo por usuário no mês (médio,
+mediana, p80, p95 e maior, geral e por plano atual), custo por ação
+(coleta Meta, coleta Google, coleta de redes, coleta de sites/SEO,
+análise de IA e exportação de PDF, mais OCR/transcrição e mídia no R2
+como custo associado), custo de cada plano com a cota cheia atual
+(faixa mínimo–máximo porque a cota de anúncios é única para
+Meta+Google; BUSINESS ilimitado não tem teto) e, com preço por plano,
+custo fixo mensal e margem alvo informados na tela, margem simulada,
+preço mínimo para a margem alvo e ponto de equilíbrio (assinantes
+daquele plano, sozinhos, para pagar o custo fixo). Nenhum preço vem
+preenchido. A matemática pura fica em `precificacao.py`, testada em
+`tests/test_precificacao.py`, sem SQL novo.
+
+Proveniência separada na própria aba: custo medido pelo fornecedor
+(Apify `usageTotalUsd`), custo estimado (tokens do Gemini, requisição
+RapidAPI, operação R2, CPU local) e foto oficial de fornecedor fora da
+conta, para não duplicar a medição por evento. Coleta de sites/SEO não
+gera evento de custo: aparece a contagem de coletas concluídas
+(atividades) com custo medido zero. Redes divide o custo RapidAPI pelas
+coletas concluídas; se o preço por requisição
+(`USO_RAPIDAPI_REQUISICAO_USD`) ou o custo de CPU
+(`USO_CPU_LOCAL_HORA_USD`) estiver em zero, a aba avisa que custo zero
+medido não significa grátis. Janeiro/2027 mistura os dois preços do
+Google Ads Scraper da Apify (antigo até 13/01, novo de 14/01) porque o
+custo por coleta é o real medido, run a run. Os preços informados na
+aba Precificação são os mesmos usados pela visão mercadológica da aba
+Mensal e viabilidade.

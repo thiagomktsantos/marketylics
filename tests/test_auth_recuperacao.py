@@ -81,7 +81,8 @@ class TestIntegracaoApp(unittest.TestCase):
 
     def test_fragmento_apagado_da_url(self):
         self.assertIn("history.replaceState", self.codigo)
-        self.assertIn("window.parent.location.hash", self.codigo)
+        self.assertIn("window.top", self.codigo)
+        self.assertIn("janela.location.hash", self.codigo)
 
     def test_link_expirado_oferece_novo(self):
         self.assertIn("Pedir novo link de recuperação", self.codigo)

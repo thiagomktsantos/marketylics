@@ -127,3 +127,23 @@ class AlturaPlanoBotoesAdminTest(unittest.TestCase):
         self.assertIn('div[data-testid="stCheckbox"] label', bloco)
         self.assertIn("height: 32px !important;", bloco)
         self.assertIn("padding: 0 8px;", self.codigo)
+
+
+    def test_regressao_texto_admin_e_divisorias(self):
+        # Regressão do PR #87: o display:none genérico de
+        # stWidgetLabel escondia o texto "Admin" do checkbox, e
+        # align-items:center quebrava as divisórias entre colunas
+        # e desalinhava E-mail/Desde dos controles.
+        self.assertIn(
+            'div[data-testid="stSelectbox"] div[data-testid="stWidgetLabel"]',
+            self.codigo,
+        )
+        self.assertNotIn(
+            '.st-key-admin_planilha_usuarios div[data-testid="stWidgetLabel"] {',
+            self.codigo,
+        )
+        self.assertIn("align-items: stretch !important;", self.codigo)
+        self.assertIn("justify-content: center !important;", self.codigo)
+        self.assertIn(
+            "height:32px;display:flex;align-items:center;", self.codigo
+        )

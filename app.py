@@ -20019,6 +20019,15 @@ if not st.session_state.logado:
             """, unsafe_allow_html=True)
 
             # _login_modo já foi decidido antes das abas (ver acima).
+            # Padrões do formulário de login: nos modos sem abas
+            # (nova_senha/recuperar/confirmar) o formulário não é
+            # renderizado, mas o bloco "if submit_login" abaixo roda
+            # sempre — sem isto, NameError na tela Nova senha.
+            submit_login = False
+            email_login = ""
+            senha_login = ""
+            manter_conectado = True
+            _alerta_campos_login = None
             if _login_modo == "nova_senha" and not st.session_state["_login_autenticando"]:
                 st.markdown(
                     '<div style="display:flex;border-bottom:2px solid #e5e7eb;margin-bottom:14px">'

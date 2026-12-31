@@ -26740,6 +26740,12 @@ div[data-testid="stTabs"] button[aria-selected="true"] {
 .st-key-admin_uso_abas div[data-testid="stTabs"] div[data-testid="stTab"][role="tab"] p {
     font-size: 13px !important; white-space: nowrap !important;
 }
+.st-key-admin_uso_abas_fornecedores div[data-testid="stTabs"] div[data-testid="stTab"][role="tab"] {
+    padding: 7px 10px !important;
+}
+.st-key-admin_uso_abas_fornecedores div[data-testid="stTabs"] div[data-testid="stTab"][role="tab"] p {
+    font-size: 12px !important; white-space: nowrap !important;
+}
 div[data-testid="stMetric"] {
     background: #ffffff; border: 1px solid #e5e7eb; border-radius: 14px;
     padding: 14px 16px; box-shadow: 0 1px 4px rgba(0,0,0,0.06);
@@ -26897,7 +26903,7 @@ div[data-testid="stMetric"] {
         )
 
     with st.container(key="admin_uso_abas"):
-        (aba_visao, aba_precificacao, aba_mensal, aba_gemini, aba_apify, aba_rapidapi, aba_supabase, aba_r2, aba_oficial) = st.tabs(['Visão geral', 'Precificação', 'Mensal e viabilidade', 'Gemini', 'Apify', 'RapidAPI', 'Supabase', 'Cloudflare R2', 'Consulta oficial'])
+        (aba_visao, aba_precificacao, aba_mensal, aba_fornecedores) = st.tabs(['Visão geral', 'Precificação', 'Mensal e viabilidade', 'Fornecedores'])
     with aba_visao:
         st.markdown("### Dados que você enviou em 17/12/2026")
         st.caption(
@@ -27471,6 +27477,9 @@ div[data-testid="stMetric"] {
                 )
             ])
 
+    with aba_fornecedores:
+        with st.container(key="admin_uso_abas_fornecedores"):
+            (aba_gemini, aba_apify, aba_rapidapi, aba_supabase, aba_r2, aba_oficial) = st.tabs(['Gemini', 'Apify', 'RapidAPI', 'Supabase', 'Cloudflare R2', 'Consulta oficial'])
     with aba_gemini:
         st.markdown("### Gemini / IA")
         st.caption(

@@ -1,6 +1,7 @@
 import os
 import sys
 import unittest
+from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -250,6 +251,14 @@ class TestPrecificacao(unittest.TestCase):
         planos = {l["plano"]: l for l in resultado["planos"]}
         self.assertTrue(planos["pro"]["cota_cheia"]["parcial"])
         self.assertIn("parcial", planos["pro"]["cenario_usado"])
+
+
+class TestAbasUsoCustos(unittest.TestCase):
+    def test_fornecedores_em_subabas_internas(self):
+        app = (Path(__file__).resolve().parents[1] / "app.py").read_text(encoding="utf-8")
+        self.assertIn("['Visão geral', 'Precificação', 'Mensal e viabilidade', 'Fornecedores']", app)
+        self.assertIn("['Gemini', 'Apify', 'RapidAPI', 'Supabase', 'Cloudflare R2', 'Consulta oficial']", app)
+        self.assertNotIn("'Mensal e viabilidade', 'Gemini'", app)
 
 
 if __name__ == "__main__":

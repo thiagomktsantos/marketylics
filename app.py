@@ -57287,13 +57287,27 @@ html, body { background: transparent; overflow: hidden; }
                     }
                     .st-key-admin_planilha_usuarios [data-testid="stHorizontalBlock"] {
                         gap: 0 !important;
-                        align-items: center;
+                        /* Colunas esticadas na altura da linha: com
+                           align-items:center cada coluna ficava com a
+                           altura do próprio conteúdo e a divisória
+                           inferior quebrava entre colunas. */
+                        align-items: stretch !important;
+                    }
+                    /* Conteúdo centrado verticalmente na linha
+                       (textos E-mail/Desde alinhados aos controles),
+                       com a coluna ocupando a linha inteira para a
+                       divisória ficar contínua. */
+                    .st-key-admin_planilha_usuarios [data-testid="stColumn"] > [data-testid="stVerticalBlock"] {
+                        height: 100% !important;
+                        min-height: 0 !important;
+                        justify-content: center !important;
                     }
                     .st-key-admin_planilha_usuarios [data-testid="stColumn"] {
                         border-bottom: 1px solid #d9dee7;
                         border-right: 1px solid #e6eaf0;
                         padding: 0 8px;
                         min-height: 0 !important;
+                        align-self: stretch !important;
                     }
                     /* Linha baixa: sem margem/padding dos contêineres
                        internos do Streamlit nem do parágrafo do
@@ -57315,8 +57329,11 @@ html, body { background: transparent; overflow: hidden; }
                        Admin empurravam a altura para além dos
                        controles de 32px. Tudo zerado e o checkbox
                        alinhado na mesma altura dos demais. */
+                    /* Só o rótulo recolhido do select some: o seletor
+                       genérico de stWidgetLabel escondia também o
+                       texto "Admin" ao lado do checkbox. */
                     .st-key-admin_planilha_usuarios div[data-testid="stSelectbox"] label,
-                    .st-key-admin_planilha_usuarios div[data-testid="stWidgetLabel"] {
+                    .st-key-admin_planilha_usuarios div[data-testid="stSelectbox"] div[data-testid="stWidgetLabel"] {
                         display: none !important;
                         height: 0 !important;
                         min-height: 0 !important;
@@ -57332,6 +57349,7 @@ html, body { background: transparent; overflow: hidden; }
                         min-height: 0 !important;
                     }
                     .st-key-admin_planilha_usuarios div[data-testid="stCheckbox"] label {
+                        display: flex !important;
                         min-height: 32px !important;
                         height: 32px !important;
                         margin: 0 !important;
@@ -57431,14 +57449,16 @@ html, body { background: transparent; overflow: hidden; }
                                     'font-weight:700">Bloqueado</span>'
                                 )
                             st.markdown(
-                                "<div style=\"padding:2px 4px;line-height:1.2;color:#1f2937;"
+                                "<div style=\"height:32px;display:flex;align-items:center;"
+                                "padding:0 4px;line-height:1.2;color:#1f2937;"
                                 "overflow-wrap:anywhere;\">"
                                 f"{_rotulo_email}</div>",
                                 unsafe_allow_html=True,
                             )
                         with _cols_linha[1]:
                             st.markdown(
-                                "<div style=\"padding:2px 4px;line-height:1.2;color:#667085;\">"
+                                "<div style=\"height:32px;display:flex;align-items:center;"
+                                "padding:0 4px;line-height:1.2;color:#667085;\">"
                                 f"{html.escape(_linha_admin['desde'])}</div>",
                                 unsafe_allow_html=True,
                             )

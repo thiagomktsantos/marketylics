@@ -57639,6 +57639,25 @@ html, body { background: transparent; overflow: hidden; }
                         max-height: 32px !important;
                         box-sizing: border-box !important;
                     }
+                    /* Todos os dados da linha centrados na vertical:
+                       E-mail, Desde, Plano, Admin e botões no mesmo
+                       centro, nenhum caído para a base ou para o topo.
+                       O contêiner de cada elemento centra o conteúdo e
+                       o bloco interno das Ações também. */
+                    .st-key-admin_planilha_usuarios [data-testid="stColumn"] > [data-testid="stVerticalBlock"] > [data-testid="stElementContainer"] {
+                        display: flex !important;
+                        align-items: center !important;
+                    }
+                    .st-key-admin_planilha_usuarios [data-testid="stColumn"] > [data-testid="stVerticalBlock"] > [data-testid="stElementContainer"] > * {
+                        width: 100% !important;
+                    }
+                    .st-key-admin_planilha_usuarios [data-testid="stColumn"] [data-testid="stHorizontalBlock"] {
+                        align-items: center !important;
+                    }
+                    .st-key-admin_planilha_usuarios div[data-testid="stCheckbox"] label > span,
+                    .st-key-admin_planilha_usuarios div[data-testid="stCheckbox"] label > div {
+                        align-self: center !important;
+                    }
                     </style>
                     """,
                     unsafe_allow_html=True,

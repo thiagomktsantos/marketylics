@@ -165,3 +165,9 @@ class AlturaPlanoBotoesAdminTest(unittest.TestCase):
         # Cabeçalho Admin sem ícone, a pedido do Thiago.
         self.assertIn('"Admin", "Ações"', self.codigo)
         self.assertNotIn("Admin ✎", self.codigo)
+        # Todos os dados da linha centrados na vertical.
+        bloco_centro = self.codigo.split(
+            "Todos os dados da linha centrados", 1
+        )[1][:1400]
+        self.assertIn("align-items: center !important;", bloco_centro)
+        self.assertIn("align-self: center !important;", bloco_centro)

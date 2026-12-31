@@ -17718,7 +17718,7 @@ def _campo_plano_admin(chave, plano_atual, opcoes):
     """Select nativo do Plano (componente v2), sem o invólucro do
     st.selectbox que ficava acima do centro da linha mesmo com CSS
     (PRs #84-#96). Altura fixa de 28px, igual aos botões, centrado
-    na linha de 36px. Devolve o plano escolhido; sem componentes v2,
+    na linha de 32px. Devolve o plano escolhido; sem componentes v2,
     devolve None e quem chama usa o st.selectbox de antes."""
     if not hasattr(st.components, "v2"):
         return None
@@ -17726,7 +17726,7 @@ def _campo_plano_admin(chave, plano_atual, opcoes):
         "admin_campo_plano",
         html='<select class="campo-plano" aria-label="Plano"></select>',
         css="""
-            :host { display: flex; align-items: center; height: 36px; }
+            :host { display: flex; align-items: center; height: 28px; }
             .campo-plano {
                 width: 100%; height: 28px; box-sizing: border-box;
                 margin: 0; padding: 0 24px 0 8px;
@@ -57810,13 +57810,44 @@ html, body { background: transparent; overflow: hidden; }
                         margin-top: auto !important;
                         margin-bottom: auto !important;
                     }
+                    /* Linha justa nos dados (captura 31/12, apos
+                       PR #97): o campo Plano corrigiu, mas a linha
+                       travada em 36px ainda ficava maior que os
+                       controles de 28px, com espaco sobrando em
+                       cima/embaixo. Agora a linha tem no minimo
+                       32px (2px de respiro de cada lado) e so
+                       cresce o necessario — ex.: e-mail longo em
+                       duas linhas —, sem teto fixo cortando o
+                       conteudo. Tudo segue centrado na vertical. */
+                    .st-key-admin_planilha_usuarios [data-testid="stHorizontalBlock"] {
+                        height: auto !important;
+                        min-height: 32px !important;
+                        max-height: none !important;
+                    }
+                    .st-key-admin_planilha_usuarios [data-testid="stColumn"] {
+                        height: auto !important;
+                        min-height: 32px !important;
+                        max-height: none !important;
+                    }
+                    .st-key-admin_planilha_usuarios [data-testid="stColumn"] > [data-testid="stVerticalBlock"] {
+                        height: 100% !important;
+                        min-height: 32px !important;
+                        max-height: none !important;
+                        justify-content: center !important;
+                    }
+                    .st-key-admin_planilha_usuarios [data-testid="stColumn"] > [data-testid="stVerticalBlock"] > [data-testid="stElementContainer"] {
+                        height: auto !important;
+                        min-height: 28px !important;
+                        max-height: none !important;
+                        align-items: center !important;
+                    }
                     </style>
                     """,
                     unsafe_allow_html=True,
                 )
                 _registros_editados = []
                 with st.container(key="admin_planilha_usuarios"):
-                    _cabecalho_admin = st.columns([2.5, 0.8, 1.4, 0.7, 3.55])
+                    _cabecalho_admin = st.columns([2.8, 0.8, 1.1, 0.7, 3.55])
                     _titulos_cabecalho_admin = [
                         "E-mail", "Desde", "Plano ▾", "Admin", "Ações",
                     ]
@@ -57835,7 +57866,7 @@ html, body { background: transparent; overflow: hidden; }
                             )
                     for _linha_admin in _linhas_admin:
                         _uid_linha = _linha_admin["user_id"]
-                        _cols_linha = st.columns([2.5, 0.8, 1.4, 0.7, 3.55])
+                        _cols_linha = st.columns([2.8, 0.8, 1.1, 0.7, 3.55])
                         with _cols_linha[0]:
                             _rotulo_email = html.escape(_linha_admin["email"])
                             if _uid_linha == _meu_id_admin:

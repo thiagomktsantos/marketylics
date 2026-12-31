@@ -57480,7 +57480,7 @@ html, body { background: transparent; overflow: hidden; }
                     /* Linhas compactas: sem o gap vertical padrão do
                        Streamlit entre as linhas e com controles mais
                        baixos, na altura das outras tabelas da
-                       Administração (~38px por linha). */
+                       Administração (~36px por linha). */
                     .st-key-admin_planilha_usuarios [data-testid="stVerticalBlock"] {
                         gap: 0 !important;
                     }
@@ -57511,7 +57511,7 @@ html, body { background: transparent; overflow: hidden; }
                     /* Linha baixa: sem margem/padding dos contêineres
                        internos do Streamlit nem do parágrafo do
                        markdown, que somavam espaço vertical acima e
-                       abaixo dos controles de 32px. */
+                       abaixo dos controles de 28px. */
                     .st-key-admin_planilha_usuarios [data-testid="stElementContainer"],
                     .st-key-admin_planilha_usuarios .stElementContainer {
                         margin: 0 !important;
@@ -57526,7 +57526,7 @@ html, body { background: transparent; overflow: hidden; }
                        recolhido do select, os invólucros dos widgets
                        (select/checkbox/botão) e a linha do checkbox
                        Admin empurravam a altura para além dos
-                       controles de 32px. Tudo zerado e o checkbox
+                       controles de 28px. Tudo zerado e o checkbox
                        alinhado na mesma altura dos demais. */
                     /* Só o rótulo recolhido do select some: o seletor
                        genérico de stWidgetLabel escondia também o
@@ -57549,19 +57549,19 @@ html, body { background: transparent; overflow: hidden; }
                     }
                     .st-key-admin_planilha_usuarios div[data-testid="stCheckbox"] label {
                         display: flex !important;
-                        min-height: 32px !important;
-                        height: 32px !important;
+                        min-height: 28px !important;
+                        height: 28px !important;
                         margin: 0 !important;
                         padding: 0 !important;
                         align-items: center !important;
                     }
                     /* Campo Plano na mesma altura dos botões de ação
-                       (ativos e inativos): altura fixa de 32px em toda
+                       (ativos e inativos): altura fixa de 28px em toda
                        a estrutura interna do select (BaseWeb) e nos
                        botões, inclusive desabilitados. Só a caixa
                        externa não bastava: o contêiner interno do
                        valor e o input empurravam o select para cima
-                       dos 32px, e o botão desabilitado escapava do
+                       dos 28px, e o botão desabilitado escapava do
                        seletor antigo. */
                     .st-key-admin_planilha_usuarios div[data-testid="stSelectbox"] > div,
                     .st-key-admin_planilha_usuarios div[data-baseweb="select"],
@@ -57569,16 +57569,16 @@ html, body { background: transparent; overflow: hidden; }
                     .st-key-admin_planilha_usuarios div[data-baseweb="select"] > div > div,
                     .st-key-admin_planilha_usuarios div[data-testid="stSelectbox"] div:has(> input[role="combobox"]),
                     .st-key-admin_planilha_usuarios div[data-testid="stSelectbox"] input[role="combobox"] {
-                        height: 32px !important;
-                        min-height: 32px !important;
-                        max-height: 32px !important;
+                        height: 28px !important;
+                        min-height: 28px !important;
+                        max-height: 28px !important;
                         padding-top: 0 !important;
                         padding-bottom: 0 !important;
                         margin-top: 0 !important;
                         margin-bottom: 0 !important;
                         box-sizing: border-box !important;
                         font-size: 13px !important;
-                        line-height: 32px !important;
+                        line-height: 28px !important;
                     }
                     .st-key-admin_planilha_usuarios div.stButton > button,
                     .st-key-admin_planilha_usuarios div[data-testid="stButton"] > button,
@@ -57586,11 +57586,11 @@ html, body { background: transparent; overflow: hidden; }
                     .st-key-admin_planilha_usuarios div.stButton > button:disabled,
                     .st-key-admin_planilha_usuarios div[data-testid="stButton"] > button:disabled,
                     .st-key-admin_planilha_usuarios button[data-testid^="stBaseButton"]:disabled {
-                        height: 32px !important;
-                        min-height: 32px !important;
-                        max-height: 32px !important;
+                        height: 28px !important;
+                        min-height: 28px !important;
+                        max-height: 28px !important;
                         box-sizing: border-box !important;
-                        padding: 3px 10px !important;
+                        padding: 2px 10px !important;
                         font-size: 13px !important;
                         line-height: 1.2 !important;
                     }
@@ -57615,8 +57615,8 @@ html, body { background: transparent; overflow: hidden; }
                        linhas: invólucros do Streamlit em volta de cada
                        widget/markdown (border wrapper, markdown e
                        bloco horizontal) somavam altura acima e abaixo
-                       dos controles de 32px. Zerados, com os
-                       invólucros dos widgets presos aos mesmos 32px,
+                       dos controles de 28px. Zerados, com os
+                       invólucros dos widgets presos aos mesmos 28px,
                        a linha fica só com a altura dos controles. */
                     .st-key-admin_planilha_usuarios [data-testid="stVerticalBlockBorderWrapper"],
                     .st-key-admin_planilha_usuarios [data-testid="stMarkdown"],
@@ -57638,8 +57638,8 @@ html, body { background: transparent; overflow: hidden; }
                     .st-key-admin_planilha_usuarios div[data-testid="stCheckbox"],
                     .st-key-admin_planilha_usuarios div[data-testid="stButton"],
                     .st-key-admin_planilha_usuarios div.stButton {
-                        height: 32px !important;
-                        max-height: 32px !important;
+                        height: 28px !important;
+                        max-height: 28px !important;
                         box-sizing: border-box !important;
                     }
                     /* Todos os dados da linha centrados na vertical:
@@ -57668,8 +57668,8 @@ html, body { background: transparent; overflow: hidden; }
                        invólucro de altura diferente, com o Plano
                        acima de textos/botões e espaço sobrando em
                        cima da linha. Agora toda coluna tem a mesma
-                       altura de linha (44px) e todo contêiner de
-                       elemento os mesmos 32px centrados, então
+                       altura de linha (36px) e todo contêiner de
+                       elemento os mesmos 28px centrados, então
                        Plano, textos, Admin e botões dividem o
                        mesmo centro vertical. */
                     .st-key-admin_planilha_usuarios div[data-testid="stSelectbox"] label[data-testid="stWidgetLabel"] {
@@ -57680,14 +57680,14 @@ html, body { background: transparent; overflow: hidden; }
                         padding: 0 !important;
                     }
                     .st-key-admin_planilha_usuarios [data-testid="stColumn"] > [data-testid="stVerticalBlock"] {
-                        height: 44px !important;
-                        min-height: 44px !important;
-                        max-height: 44px !important;
+                        height: 36px !important;
+                        min-height: 36px !important;
+                        max-height: 36px !important;
                     }
                     .st-key-admin_planilha_usuarios [data-testid="stColumn"] > [data-testid="stVerticalBlock"] > [data-testid="stElementContainer"] {
-                        height: 32px !important;
-                        min-height: 32px !important;
-                        max-height: 32px !important;
+                        height: 28px !important;
+                        min-height: 28px !important;
+                        max-height: 28px !important;
                     }
                     .st-key-admin_planilha_usuarios div[data-testid="stSelectbox"],
                     .st-key-admin_planilha_usuarios div[data-testid="stCheckbox"],
@@ -57720,7 +57720,7 @@ html, body { background: transparent; overflow: hidden; }
                         with _col_cabecalho:
                             st.markdown(
                                 "<div style=\"background:#16283f;color:#ffffff;"
-                                "font-weight:700;font-size:14px;padding:11px 12px;margin:0 -8px;\">"
+                                "font-weight:700;font-size:14px;padding:8px 12px;margin:0 -8px;\">"
                                 f"{_titulo_cabecalho}</div>",
                                 unsafe_allow_html=True,
                             )
@@ -57749,7 +57749,7 @@ html, body { background: transparent; overflow: hidden; }
                                     'font-weight:700">Confirmação pendente</span>'
                                 )
                             st.markdown(
-                                "<div style=\"min-height:32px;display:flex;"
+                                "<div style=\"min-height:28px;display:flex;"
                                 "flex-wrap:wrap;align-items:center;"
                                 "column-gap:6px;padding:0 4px;"
                                 "box-sizing:border-box;"
@@ -57760,7 +57760,7 @@ html, body { background: transparent; overflow: hidden; }
                             )
                         with _cols_linha[1]:
                             st.markdown(
-                                "<div style=\"height:32px;display:flex;align-items:center;"
+                                "<div style=\"height:28px;display:flex;align-items:center;"
                                 "padding:0 4px;line-height:1.2;color:#667085;\">"
                                 f"{html.escape(_linha_admin['desde'])}</div>",
                                 unsafe_allow_html=True,

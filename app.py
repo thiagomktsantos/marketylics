@@ -26703,41 +26703,111 @@ html, body { background: transparent; overflow: hidden; }
 <div class="sub">Usos e custos reais para precificar a plataforma, sem abrir cada fornecedor.</div>
 """, height=86)
     _controles_admin_uso = _h2_admin_uso.container(key="admin_uso_controles")
+    # Visual da página (só Uso e custos, escopado nas chaves
+    # admin_uso_*): hierarquia clara sem esconder dado nenhum —
+    # filtros numa caixa leve, abas em pílula, cards com número
+    # grande e títulos de seção com barra lateral.
     st.markdown("""
 <style>
 .st-key-admin_uso_controles {
-    background: #d2dde9; border-radius: 14px; padding: 14px 16px;
+    background: linear-gradient(135deg, #eef4fb 0%, #e2ecf7 100%);
+    border: 1px solid #cfdfef; border-radius: 16px; padding: 14px 16px 6px;
+    box-shadow: 0 2px 10px rgba(14,42,71,0.07);
 }
 .st-key-admin_uso_controles [data-testid="stSelectbox"] label {
     color: #0e2a47 !important; font-weight: 700 !important;
+    font-size: 12px !important; text-transform: uppercase; letter-spacing: 0.4px;
 }
-div[data-testid="stTabs"] button[data-baseweb="tab"] {
-    font-family: 'DM Sans', sans-serif !important; font-weight: 700 !important;
-    color: #0e2a47 !important;
+.st-key-admin_uso_controles [data-testid="stSelectbox"] > div > div {
+    background: #ffffff !important; border: 1px solid #b9cfe4 !important;
+    border-radius: 10px !important;
 }
-div[data-testid="stTabs"] button[aria-selected="true"] {
-    color: #0780c0 !important;
-}
-/* Abas de Uso e custos mais juntas: o padrão global usa 32px laterais
-   por aba e estoura a largura com 8 abas. */
+/* Abas principais em pílula: a ativa cheia em degradê azul, as
+   outras leves — leitura imediata de onde você está. */
 .st-key-admin_uso_abas div[data-testid="stTabs"] > div:first-child {
-    justify-content: flex-start !important; gap: 2px !important;
+    justify-content: flex-start !important; gap: 6px !important;
+    border-bottom: 2px solid #dbe6f2 !important; padding-bottom: 8px;
 }
 .st-key-admin_uso_abas div[data-testid="stTabs"] div[data-testid="stTab"][role="tab"] {
-    padding: 10px 11px !important;
+    padding: 9px 16px !important; border-radius: 999px !important;
+    background: #eef4fb !important; border: 1px solid #d7e4f2 !important;
+    transition: background 0.15s ease, color 0.15s ease;
+}
+.st-key-admin_uso_abas div[data-testid="stTabs"] div[data-testid="stTab"][role="tab"]:hover {
+    background: #ddeaf7 !important;
 }
 .st-key-admin_uso_abas div[data-testid="stTabs"] div[data-testid="stTab"][role="tab"] p {
-    font-size: 13px !important; white-space: nowrap !important;
+    font-family: 'DM Sans', sans-serif !important; font-weight: 700 !important;
+    font-size: 13px !important; white-space: nowrap !important; color: #0e2a47 !important;
+}
+.st-key-admin_uso_abas div[data-testid="stTabs"] div[data-testid="stTab"][aria-selected="true"] {
+    background: linear-gradient(90deg, #0b7bd4 0%, #0780c0 100%) !important;
+    border-color: #0b7bd4 !important;
+    box-shadow: 0 3px 10px rgba(11,123,212,0.35);
+}
+.st-key-admin_uso_abas div[data-testid="stTabs"] div[data-testid="stTab"][aria-selected="true"] p {
+    color: #ffffff !important;
+}
+.st-key-admin_uso_abas div[data-testid="stTabs"] [data-baseweb="tab-highlight"],
+.st-key-admin_uso_abas div[data-testid="stTabs"] [data-baseweb="tab-border"] {
+    display: none !important;
+}
+/* Subabas de Fornecedores: mesma pílula, menor e mais discreta. */
+.st-key-admin_uso_abas_fornecedores div[data-testid="stTabs"] > div:first-child {
+    gap: 4px !important; border-bottom: 1px solid #e2eaf3 !important;
+    padding-bottom: 6px;
 }
 .st-key-admin_uso_abas_fornecedores div[data-testid="stTabs"] div[data-testid="stTab"][role="tab"] {
-    padding: 7px 10px !important;
+    padding: 6px 12px !important; background: #ffffff !important;
 }
 .st-key-admin_uso_abas_fornecedores div[data-testid="stTabs"] div[data-testid="stTab"][role="tab"] p {
-    font-size: 12px !important; white-space: nowrap !important;
+    font-size: 12px !important;
 }
-div[data-testid="stMetric"] {
-    background: #ffffff; border: 1px solid #e5e7eb; border-radius: 14px;
-    padding: 14px 16px; box-shadow: 0 1px 4px rgba(0,0,0,0.06);
+.st-key-admin_uso_abas_fornecedores div[data-testid="stTabs"] div[data-testid="stTab"][aria-selected="true"] {
+    background: #0e2a47 !important; border-color: #0e2a47 !important;
+    box-shadow: none;
+}
+/* Títulos de seção com barra lateral: separa os blocos sem
+   precisar de caixa em volta de tudo. */
+.st-key-admin_uso_abas h3, .st-key-admin_uso_abas h4 {
+    color: #1a2e4a !important; border-left: 4px solid #0b7bd4;
+    padding-left: 10px; margin-top: 26px !important; margin-bottom: 6px !important;
+    line-height: 1.25 !important;
+}
+.st-key-admin_uso_abas h3 { font-size: 20px !important; }
+.st-key-admin_uso_abas h4 { font-size: 16px !important; border-left-color: #00a86b; }
+.st-key-admin_uso_abas [data-testid="stCaptionContainer"] p {
+    color: #64748b !important; font-size: 13px !important; line-height: 1.45 !important;
+}
+/* Cards de número: rótulo pequeno em caixa alta, valor grande
+   em azul-marinho com dígitos alinhados, detalhe discreto. */
+.st-key-admin_uso_abas div[data-testid="stMetric"] {
+    background: #ffffff; border: 1px solid #e2e8f0; border-top: 3px solid #0b7bd4;
+    border-radius: 14px; padding: 14px 16px 12px; height: 100%;
+    box-shadow: 0 2px 8px rgba(14,42,71,0.06);
+}
+.st-key-admin_uso_abas [data-testid="stMetricLabel"] p {
+    font-size: 11px !important; font-weight: 700 !important; color: #64748b !important;
+    text-transform: uppercase; letter-spacing: 0.5px; white-space: normal !important;
+}
+.st-key-admin_uso_abas [data-testid="stMetricValue"] {
+    font-size: 26px !important; font-weight: 800 !important; color: #1a2e4a !important;
+    font-variant-numeric: tabular-nums; line-height: 1.2 !important;
+    white-space: normal !important; overflow-wrap: anywhere;
+}
+.st-key-admin_uso_abas [data-testid="stMetricDelta"] {
+    font-size: 12px !important; color: #64748b !important;
+    font-variant-numeric: tabular-nums; white-space: normal !important;
+}
+/* Formulários e expansores no mesmo raio/borda dos cards. */
+.st-key-admin_uso_abas [data-testid="stForm"],
+.st-key-admin_uso_abas [data-testid="stExpander"] details {
+    border: 1px solid #e2e8f0 !important; border-radius: 14px !important;
+    background: #fbfdff;
+}
+.st-key-admin_uso_abas [data-testid="stNumberInput"] input,
+.st-key-admin_uso_abas [data-testid="stTextInput"] input {
+    border-radius: 10px !important; font-variant-numeric: tabular-nums;
 }
 </style>
 """, unsafe_allow_html=True)

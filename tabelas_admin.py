@@ -104,13 +104,18 @@ def tabela_html(colunas, linhas, altura_max=None, quebrar_texto=False):
             f"{html.escape(_texto_celula(valor))}</td>"
             for indice, valor in enumerate(linha)
         )
-        corpo.append(f"<tr>{celulas}</tr>")
+        # Zebra leve: linha par com fundo gelo para o olho seguir
+        # a linha inteira nas tabelas largas, sem pesar.
+        fundo = ' style="background:#f6f9fc"' if indice_linha % 2 else ""
+        corpo.append(f"<tr{fundo}>{celulas}</tr>")
     altura = f"max-height:{int(altura_max)}px;" if altura_max else ""
     return (
         f'<div style="overflow:auto;{altura}border:1px solid #e6eaf0;'
-        'border-radius:8px">'
+        'border-radius:12px;'
+        'box-shadow:0 2px 8px rgba(14,42,71,0.05)">'
         '<table style="width:100%;border-collapse:collapse;margin:0;'
-        'font-size:12px;color:#1f2937">'
+        'font-size:12px;color:#1f2937;'
+        'font-variant-numeric:tabular-nums">'
         f"<thead><tr>{cabecalho}</tr></thead>"
         f"<tbody>{''.join(corpo)}</tbody>"
         "</table></div>"

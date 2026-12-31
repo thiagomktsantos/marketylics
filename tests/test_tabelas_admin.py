@@ -93,3 +93,25 @@ class TestTabelasAdmin(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestVisualUsoCustos(unittest.TestCase):
+    def test_zebra_e_numeros_alinhados(self):
+        html_tabela = tabelas_admin.tabela_html(["A"], [[1], [2], [3]])
+        self.assertIn("background:#f6f9fc", html_tabela)
+        self.assertIn("tabular-nums", html_tabela)
+        self.assertIn("border-radius:12px", html_tabela)
+
+    def test_css_visual_escopado_no_uso_e_custos(self):
+        from pathlib import Path
+
+        app = Path(__file__).resolve().parents[1].joinpath("app.py").read_text(
+            encoding="utf-8", errors="ignore"
+        )
+        for trecho in (
+            ".st-key-admin_uso_abas div[data-testid=\"stMetric\"]",
+            "border-radius: 999px",
+            ".st-key-admin_uso_abas h3",
+            "stMetricValue",
+        ):
+            self.assertIn(trecho, app)

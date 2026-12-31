@@ -97,8 +97,8 @@ class AlturaPlanoBotoesAdminTest(unittest.TestCase):
 
     def test_select_e_botoes_com_altura_fixa_igual(self):
         bloco = self.codigo.split("Campo Plano na mesma altura", 1)[1][:2600]
-        self.assertEqual(bloco.count("height: 32px !important;"), 7)
-        self.assertEqual(bloco.count("max-height: 32px !important;"), 2)
+        self.assertEqual(bloco.count("height: 28px !important;"), 7)
+        self.assertEqual(bloco.count("max-height: 28px !important;"), 2)
 
     def test_altura_alcanca_estrutura_interna_e_desabilitados(self):
         # Regressão: seletor antigo não alcançava o contêiner interno
@@ -125,7 +125,7 @@ class AlturaPlanoBotoesAdminTest(unittest.TestCase):
         self.assertIn('div[data-testid="stWidgetLabel"]', bloco)
         self.assertIn("display: none !important;", bloco)
         self.assertIn('div[data-testid="stCheckbox"] label', bloco)
-        self.assertIn("height: 32px !important;", bloco)
+        self.assertIn("height: 28px !important;", bloco)
         self.assertIn("padding: 0 8px;", self.codigo)
 
 
@@ -145,14 +145,14 @@ class AlturaPlanoBotoesAdminTest(unittest.TestCase):
         self.assertIn("align-items: stretch !important;", self.codigo)
         self.assertIn("justify-content: center !important;", self.codigo)
         self.assertIn(
-            "height:32px;display:flex;align-items:center;", self.codigo
+            "height:28px;display:flex;align-items:center;", self.codigo
         )
 
     def test_coluna_desde_estreita_e_linha_sem_espaco_vertical(self):
         # Pedido do Thiago: Desde é data curta e sobrava largura;
         # o espaço liberado vai para E-mail/Ações, no cabeçalho e
         # nas linhas, e os invólucros do Streamlit não somam mais
-        # altura acima/abaixo dos controles de 32px.
+        # altura acima/abaixo dos controles de 28px.
         self.assertEqual(
             self.codigo.count("st.columns([2.5, 0.8, 1.4, 0.7, 3.55])"), 2
         )
@@ -161,7 +161,7 @@ class AlturaPlanoBotoesAdminTest(unittest.TestCase):
         )[1][:2200]
         self.assertIn("stVerticalBlockBorderWrapper", bloco)
         self.assertIn("stMarkdownContainer", bloco)
-        self.assertIn("max-height: 32px !important;", bloco)
+        self.assertIn("max-height: 28px !important;", bloco)
         # Cabeçalho Admin sem ícone, a pedido do Thiago.
         self.assertIn('"Admin", "Ações"', self.codigo)
         self.assertNotIn("Admin ✎", self.codigo)
@@ -181,9 +181,20 @@ class AlturaPlanoBotoesAdminTest(unittest.TestCase):
         self.assertIn(
             'label[data-testid="stWidgetLabel"]', bloco
         )
-        self.assertIn("height: 44px !important;", bloco)
-        self.assertIn("height: 32px !important;", bloco)
+        self.assertIn("height: 36px !important;", bloco)
+        self.assertIn("height: 28px !important;", bloco)
         self.assertIn("align-items: center !important;", bloco)
         # Fonte das linhas 1px menor (14 -> 13), cabeçalho em 14.
         self.assertIn("font-size: 13px;", self.codigo)
         self.assertIn("font-weight:700;font-size:14px;", self.codigo)
+
+    def test_linha_ainda_menor(self):
+        # Pedido do Thiago (captura 31/12): a linha ainda podia
+        # ficar menor — 44px -> 36px e controles 32px -> 28px,
+        # tudo centrado, fonte das linhas mantida em 13px.
+        bloco = self.codigo.split("Plano por cima dos demais", 1)[1][:2200]
+        self.assertIn("height: 36px !important;", bloco)
+        self.assertIn("max-height: 36px !important;", bloco)
+        self.assertIn("height: 28px !important;", bloco)
+        self.assertNotIn("height: 44px !important;", bloco)
+        self.assertIn("font-size: 13px;", self.codigo)

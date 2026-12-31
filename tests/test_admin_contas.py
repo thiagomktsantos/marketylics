@@ -154,7 +154,7 @@ class AlturaPlanoBotoesAdminTest(unittest.TestCase):
         # nas linhas, e os invólucros do Streamlit não somam mais
         # altura acima/abaixo dos controles de 28px.
         self.assertEqual(
-            self.codigo.count("st.columns([2.8, 0.8, 1.1, 0.7, 3.55])"), 2
+            self.codigo.count("st.columns([3.0, 0.8, 0.9, 0.7, 3.55])"), 2
         )
         bloco = self.codigo.split(
             "Espaço vertical que ainda sobrava", 1
@@ -236,3 +236,26 @@ class AlturaPlanoBotoesAdminTest(unittest.TestCase):
             self.codigo,
         )
         self.assertIn("font-size: 12px;", self.codigo)
+
+    def test_divisorias_verticais_continuas(self):
+        # Captura 31/12 apos PR #98: espaco acima dos dados e
+        # divisorias verticais incompletas (nao chegam ao topo da
+        # linha). O align-items:center do bloco horizontal vencia
+        # o stretch e a coluna ficava mais baixa que a linha; os
+        # seletores de filho direto nao alcancavam o involucro
+        # entre a coluna e o bloco vertical. Agora linha estica
+        # as colunas e todos os involucros ocupam a altura
+        # inteira, so o conteudo centra.
+        bloco = self.codigo.split(
+            "Divisorias verticais incompletas", 1
+        )[1][:3600]
+        self.assertIn("align-items: stretch !important;", bloco)
+        self.assertIn("align-self: stretch !important;", bloco)
+        self.assertIn(
+            '[data-testid="stColumn"] '
+            '[data-testid="stVerticalBlockBorderWrapper"]',
+            bloco,
+        )
+        self.assertIn("height: 100% !important;", bloco)
+        self.assertIn("justify-content: center !important;", bloco)
+        self.assertIn("row-gap: 0 !important;", bloco)

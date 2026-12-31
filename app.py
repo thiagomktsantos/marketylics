@@ -57841,13 +57841,73 @@ html, body { background: transparent; overflow: hidden; }
                         max-height: none !important;
                         align-items: center !important;
                     }
+                    /* Divisorias verticais incompletas (captura
+                       31/12, apos PR #98): o align-items:center do
+                       bloco horizontal vencia o stretch, a coluna
+                       ficava mais baixa que a linha e a divisoria
+                       nao chegava ao topo, com espaco sobrando
+                       acima dos dados. E os seletores de filho
+                       direto (stColumn > stVerticalBlock) nao
+                       alcancam o involucro que o Streamlit poe
+                       entre a coluna e o bloco vertical. Agora a
+                       linha estica as colunas de cima a baixo,
+                       todos os involucros ocupam a altura inteira
+                       da linha e so o conteudo centra: divisoria
+                       continua do topo a base, sem espaco acima. */
+                    .st-key-admin_planilha_usuarios > [data-testid="stVerticalBlockBorderWrapper"],
+                    .st-key-admin_planilha_usuarios > [data-testid="stVerticalBlockBorderWrapper"] > [data-testid="stVerticalBlock"] {
+                        margin: 0 !important;
+                        padding: 0 !important;
+                        gap: 0 !important;
+                        row-gap: 0 !important;
+                    }
+                    .st-key-admin_planilha_usuarios [data-testid="stHorizontalBlock"] {
+                        align-items: stretch !important;
+                        margin: 0 !important;
+                        padding: 0 !important;
+                    }
+                    .st-key-admin_planilha_usuarios [data-testid="stColumn"] {
+                        align-self: stretch !important;
+                        height: auto !important;
+                        min-height: 32px !important;
+                        max-height: none !important;
+                        display: flex !important;
+                        flex-direction: column !important;
+                        margin: 0 !important;
+                    }
+                    .st-key-admin_planilha_usuarios [data-testid="stColumn"] [data-testid="stVerticalBlockBorderWrapper"],
+                    .st-key-admin_planilha_usuarios [data-testid="stColumn"] [data-testid="stVerticalBlock"] {
+                        flex: 1 1 auto !important;
+                        height: 100% !important;
+                        min-height: 0 !important;
+                        max-height: none !important;
+                        margin: 0 !important;
+                        padding: 0 !important;
+                        gap: 0 !important;
+                        row-gap: 0 !important;
+                        display: flex !important;
+                        flex-direction: column !important;
+                        justify-content: center !important;
+                    }
+                    .st-key-admin_planilha_usuarios [data-testid="stColumn"] [data-testid="stElementContainer"] {
+                        margin: 0 !important;
+                        padding: 0 !important;
+                        min-height: 28px !important;
+                        display: flex !important;
+                        align-items: center !important;
+                    }
+                    .st-key-admin_planilha_usuarios [data-testid="stColumn"] [data-testid="stElementContainer"] > * {
+                        width: 100% !important;
+                        margin-top: 0 !important;
+                        margin-bottom: 0 !important;
+                    }
                     </style>
                     """,
                     unsafe_allow_html=True,
                 )
                 _registros_editados = []
                 with st.container(key="admin_planilha_usuarios"):
-                    _cabecalho_admin = st.columns([2.8, 0.8, 1.1, 0.7, 3.55])
+                    _cabecalho_admin = st.columns([3.0, 0.8, 0.9, 0.7, 3.55])
                     _titulos_cabecalho_admin = [
                         "E-mail", "Desde", "Plano ▾", "Admin", "Ações",
                     ]
@@ -57866,7 +57926,7 @@ html, body { background: transparent; overflow: hidden; }
                             )
                     for _linha_admin in _linhas_admin:
                         _uid_linha = _linha_admin["user_id"]
-                        _cols_linha = st.columns([2.8, 0.8, 1.1, 0.7, 3.55])
+                        _cols_linha = st.columns([3.0, 0.8, 0.9, 0.7, 3.55])
                         with _cols_linha[0]:
                             _rotulo_email = html.escape(_linha_admin["email"])
                             if _uid_linha == _meu_id_admin:

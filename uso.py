@@ -21,9 +21,14 @@ PRECOS_PADRAO = {
     "gemini_entrada_1m_usd": 0.30,
     "gemini_cache_1m_usd": 0.03,
     "gemini_saida_1m_usd": 2.50,
-    # RapidAPI depende do plano/endpoint contratado; 0 = mostrar uso
-    # sem inventar custo até Thiago configurar o preço por requisição.
-    "rapidapi_requisicao_usd": 0.0,
+    # RapidAPI: US$ 0,001/requisição, definido por Thiago em
+    # 2026-12-31. Hoje ele está no plano gratuito das duas APIs
+    # (Instagram Looter 150/mês e Instagram Data 50/mês, Hard Limit,
+    # sem excedente); nos planos pagos o custo efetivo fica entre
+    # US$ 0,0003 e US$ 0,001/requisição, então 0,001 precifica a
+    # coleta de redes de forma realista. O secret
+    # USO_RAPIDAPI_REQUISICAO_USD continua podendo sobrescrever.
+    "rapidapi_requisicao_usd": 0.001,
     # Cloudflare R2 Standard.
     "r2_gb_mes_usd": 0.015,
     "r2_classe_a_1m_usd": 4.50,

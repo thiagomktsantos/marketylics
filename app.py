@@ -26454,12 +26454,20 @@ def _render_admin_precificacao(precos, perfis, mes_referencia):
             "O custo por coleta Google abaixo mistura os dois preços "
             "porque é o custo real medido, run a run."
         )
-    if not precos.get("rapidapi_requisicao_usd"):
+    if precos.get("rapidapi_requisicao_usd"):
         st.caption(
-            "Atenção: o preço por requisição RapidAPI está em US$ 0 "
-            "(secret USO_RAPIDAPI_REQUISICAO_USD não configurado), então "
-            "a coleta de redes aparece com custo zero medido — isso não "
-            "quer dizer que ela é grátis."
+            "Coleta de redes precificada a US$ "
+            f"{precos['rapidapi_requisicao_usd']:.4f}".replace(".", ",")
+            + " por requisição RapidAPI (padrão definido em 31/12/2026; "
+            "o secret USO_RAPIDAPI_REQUISICAO_USD pode sobrescrever). "
+            "Hoje o plano é gratuito nas duas APIs, então é custo de "
+            "precificação, não fatura atual."
+        )
+    else:
+        st.caption(
+            "Atenção: o preço por requisição RapidAPI está em US$ 0, "
+            "então a coleta de redes aparece com custo zero medido — "
+            "isso não quer dizer que ela é grátis."
         )
     if not precos.get("cpu_local_hora_usd"):
         st.caption(

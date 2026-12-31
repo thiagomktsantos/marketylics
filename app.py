@@ -57608,15 +57608,65 @@ html, body { background: transparent; overflow: hidden; }
                         border: none;
                         padding: 0;
                     }
+                    /* Espaço vertical que ainda sobrava entre as
+                       linhas: invólucros do Streamlit em volta de cada
+                       widget/markdown (border wrapper, markdown e
+                       bloco horizontal) somavam altura acima e abaixo
+                       dos controles de 32px. Zerados, com os
+                       invólucros dos widgets presos aos mesmos 32px,
+                       a linha fica só com a altura dos controles. */
+                    .st-key-admin_planilha_usuarios [data-testid="stVerticalBlockBorderWrapper"],
+                    .st-key-admin_planilha_usuarios [data-testid="stMarkdown"],
+                    .st-key-admin_planilha_usuarios [data-testid="stMarkdownContainer"] {
+                        margin: 0 !important;
+                        padding: 0 !important;
+                        min-height: 0 !important;
+                    }
+                    .st-key-admin_planilha_usuarios [data-testid="stHorizontalBlock"] {
+                        margin: 0 !important;
+                        padding: 0 !important;
+                        min-height: 0 !important;
+                    }
+                    .st-key-admin_planilha_usuarios [data-testid="stElementContainer"],
+                    .st-key-admin_planilha_usuarios .stElementContainer {
+                        min-height: 0 !important;
+                    }
+                    .st-key-admin_planilha_usuarios div[data-testid="stSelectbox"],
+                    .st-key-admin_planilha_usuarios div[data-testid="stCheckbox"],
+                    .st-key-admin_planilha_usuarios div[data-testid="stButton"],
+                    .st-key-admin_planilha_usuarios div.stButton {
+                        height: 32px !important;
+                        max-height: 32px !important;
+                        box-sizing: border-box !important;
+                    }
+                    /* Todos os dados da linha centrados na vertical:
+                       E-mail, Desde, Plano, Admin e botões no mesmo
+                       centro, nenhum caído para a base ou para o topo.
+                       O contêiner de cada elemento centra o conteúdo e
+                       o bloco interno das Ações também. */
+                    .st-key-admin_planilha_usuarios [data-testid="stColumn"] > [data-testid="stVerticalBlock"] > [data-testid="stElementContainer"] {
+                        display: flex !important;
+                        align-items: center !important;
+                    }
+                    .st-key-admin_planilha_usuarios [data-testid="stColumn"] > [data-testid="stVerticalBlock"] > [data-testid="stElementContainer"] > * {
+                        width: 100% !important;
+                    }
+                    .st-key-admin_planilha_usuarios [data-testid="stColumn"] [data-testid="stHorizontalBlock"] {
+                        align-items: center !important;
+                    }
+                    .st-key-admin_planilha_usuarios div[data-testid="stCheckbox"] label > span,
+                    .st-key-admin_planilha_usuarios div[data-testid="stCheckbox"] label > div {
+                        align-self: center !important;
+                    }
                     </style>
                     """,
                     unsafe_allow_html=True,
                 )
                 _registros_editados = []
                 with st.container(key="admin_planilha_usuarios"):
-                    _cabecalho_admin = st.columns([2.2, 1.1, 1.4, 0.85, 3.4])
+                    _cabecalho_admin = st.columns([2.5, 0.8, 1.4, 0.7, 3.55])
                     _titulos_cabecalho_admin = [
-                        "E-mail", "Desde", "Plano ▾", "Admin ✎", "Ações",
+                        "E-mail", "Desde", "Plano ▾", "Admin", "Ações",
                     ]
                     for _indice_cabecalho, (
                         _col_cabecalho,
@@ -57633,7 +57683,7 @@ html, body { background: transparent; overflow: hidden; }
                             )
                     for _linha_admin in _linhas_admin:
                         _uid_linha = _linha_admin["user_id"]
-                        _cols_linha = st.columns([2.2, 1.1, 1.4, 0.85, 3.4])
+                        _cols_linha = st.columns([2.5, 0.8, 1.4, 0.7, 3.55])
                         with _cols_linha[0]:
                             _rotulo_email = html.escape(_linha_admin["email"])
                             if _uid_linha == _meu_id_admin:
@@ -57658,7 +57708,8 @@ html, body { background: transparent; overflow: hidden; }
                             st.markdown(
                                 "<div style=\"min-height:32px;display:flex;"
                                 "flex-wrap:wrap;align-items:center;"
-                                "column-gap:6px;padding:2px 4px;"
+                                "column-gap:6px;padding:0 4px;"
+                                "box-sizing:border-box;"
                                 "line-height:1.2;color:#1f2937;"
                                 "overflow-wrap:anywhere;\">"
                                 f"<span>{_rotulo_email}</span></div>",

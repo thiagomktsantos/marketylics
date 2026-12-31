@@ -147,3 +147,27 @@ class AlturaPlanoBotoesAdminTest(unittest.TestCase):
         self.assertIn(
             "height:32px;display:flex;align-items:center;", self.codigo
         )
+
+    def test_coluna_desde_estreita_e_linha_sem_espaco_vertical(self):
+        # Pedido do Thiago: Desde é data curta e sobrava largura;
+        # o espaço liberado vai para E-mail/Ações, no cabeçalho e
+        # nas linhas, e os invólucros do Streamlit não somam mais
+        # altura acima/abaixo dos controles de 32px.
+        self.assertEqual(
+            self.codigo.count("st.columns([2.5, 0.8, 1.4, 0.7, 3.55])"), 2
+        )
+        bloco = self.codigo.split(
+            "Espaço vertical que ainda sobrava", 1
+        )[1][:2200]
+        self.assertIn("stVerticalBlockBorderWrapper", bloco)
+        self.assertIn("stMarkdownContainer", bloco)
+        self.assertIn("max-height: 32px !important;", bloco)
+        # Cabeçalho Admin sem ícone, a pedido do Thiago.
+        self.assertIn('"Admin", "Ações"', self.codigo)
+        self.assertNotIn("Admin ✎", self.codigo)
+        # Todos os dados da linha centrados na vertical.
+        bloco_centro = self.codigo.split(
+            "Todos os dados da linha centrados", 1
+        )[1][:1400]
+        self.assertIn("align-items: center !important;", bloco_centro)
+        self.assertIn("align-self: center !important;", bloco_centro)

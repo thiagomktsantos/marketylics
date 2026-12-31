@@ -158,6 +158,13 @@ def montar_funil(perfis, ci_por_usuario, atividades, exportacoes_pdf):
             etapas["minha_empresa"] = None
             etapas["concorrentes"] = None
             qtd_concorrentes = None
+        elif uid not in ci_por_usuario:
+            # Sem linha lida: pode ser RLS devolvendo só a linha do
+            # próprio admin (consulta "funciona", mas os outros somem).
+            # Desconhecido ("?"), nunca "não preencheu" disfarçado.
+            etapas["minha_empresa"] = None
+            etapas["concorrentes"] = None
+            qtd_concorrentes = None
         else:
             ci = ci_por_usuario.get(uid) or {}
             etapas["minha_empresa"] = empresa_preenchida(ci.get("minha_empresa"))
@@ -234,6 +241,13 @@ def montar_funil(perfis, ci_por_usuario, atividades, exportacoes_pdf):
         "resumo": resumo,
         "fontes": {
             "ci_dados": ci_por_usuario is not None,
+            "ci_dados_parcial": (
+                ci_por_usuario is not None
+                and any(
+                    _texto(p.get("user_id")) not in ci_por_usuario
+                    for p in perfis
+                )
+            ),
             "atividades": atividades is not None,
             "pdf": exportacoes_pdf is not None,
         },

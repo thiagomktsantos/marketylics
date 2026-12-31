@@ -12,7 +12,7 @@ class TestRecuperacaoSenhaEmail(unittest.TestCase):
     def test_reset_com_redirect_explicito(self):
         trecho = self.codigo.split("def enviar_recuperacao_senha", 1)[1][:900]
         self.assertIn("reset_password_for_email(", trecho)
-        self.assertIn('"redirect_to": _url_retorno_auth()', trecho)
+        self.assertIn("auth_action=nova_senha", trecho)
 
     def test_causa_vai_para_log_interno(self):
         self.assertIn("[AUTH-RECUPERACAO] falha ao enviar e-mail", self.codigo)

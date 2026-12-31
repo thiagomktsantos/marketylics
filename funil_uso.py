@@ -108,7 +108,8 @@ def formatar_data(valor):
     return f"{dia}/{mes}/{ano}"
 
 
-def montar_funil(perfis, ci_por_usuario, atividades, exportacoes_pdf):
+def montar_funil(perfis, ci_por_usuario, atividades, exportacoes_pdf,
+                 admin_user_id=None):
     """Monta o funil por usuário + resumo por etapa.
 
     Retorna dict com ``total_usuarios``, ``usuarios`` (lista, na ordem
@@ -149,6 +150,22 @@ def montar_funil(perfis, ci_por_usuario, atividades, exportacoes_pdf):
             if data and data > ultima_atividade.get(uid, ""):
                 ultima_atividade[uid] = data
 
+    # Leitura de ci_dados comprovada quando alguma linha de OUTRO
+    # usuário (não o próprio admin) foi lida: a política de leitura
+    # do admin está valendo, então quem não tem linha simplesmente
+    # nunca preencheu — não é falta de leitura. Sem essa prova
+    # (só a linha do admin ou nenhuma), ausência continua
+    # desconhecida ("?"), pois pode ser RLS devolvendo só o admin.
+    admin_uid = _texto(admin_user_id)
+    leitura_ci_comprovada = ci_por_usuario is not None and any(
+        uid_lido and uid_lido != admin_uid
+        for uid_lido in ci_por_usuario
+    )
+    # Quem já coletou/analisou necessariamente salvou empresa/
+    # concorrentes antes: atividade sem linha em ci_dados é
+    # evidência real de leitura barrada para essa conta.
+    uids_com_atividade = set(contagens_por_usuario) | set(ultima_atividade)
+
     usuarios = []
     for perfil in perfis:
         uid = _texto(perfil.get("user_id"))
@@ -158,10 +175,16 @@ def montar_funil(perfis, ci_por_usuario, atividades, exportacoes_pdf):
             etapas["minha_empresa"] = None
             etapas["concorrentes"] = None
             qtd_concorrentes = None
+        elif uid not in ci_por_usuario and (
+            leitura_ci_comprovada and uid not in uids_com_atividade
+        ):
+            # Leitura comprovada e sem atividade: nunca preencheu.
+            etapas["minha_empresa"] = False
+            etapas["concorrentes"] = False
+            qtd_concorrentes = 0
         elif uid not in ci_por_usuario:
-            # Sem linha lida: pode ser RLS devolvendo só a linha do
-            # próprio admin (consulta "funciona", mas os outros somem).
-            # Desconhecido ("?"), nunca "não preencheu" disfarçado.
+            # Sem prova de leitura (ou com atividade mas sem linha):
+            # desconhecido ("?"), nunca "não preencheu" disfarçado.
             etapas["minha_empresa"] = None
             etapas["concorrentes"] = None
             qtd_concorrentes = None
@@ -245,6 +268,11 @@ def montar_funil(perfis, ci_por_usuario, atividades, exportacoes_pdf):
                 ci_por_usuario is not None
                 and any(
                     _texto(p.get("user_id")) not in ci_por_usuario
+                    and not (
+                        leitura_ci_comprovada
+                        and _texto(p.get("user_id"))
+                        not in uids_com_atividade
+                    )
                     for p in perfis
                 )
             ),

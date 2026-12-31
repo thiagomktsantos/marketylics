@@ -238,13 +238,21 @@ def custo_por_acao(eventos, contagens=None):
         else:
             acoes_executadas = item["eventos"]
             base = "eventos medidos (runs/chamadas/exportações)"
+        # Sem evento de custo, o custo da ação é desconhecido, não
+        # zero: coleta concluída no histórico sem medição não pode
+        # virar "custa US$ 0" na precificação. Exceção: sites/SEO,
+        # cuja coleta é local e não gera evento de custo por desenho.
+        custo_conhecido = item["eventos"] > 0 or (
+            acao == "coleta_sites" and bool(acoes_executadas)
+        )
         linhas.append({
             **item,
             "acoes_executadas": acoes_executadas,
             "base_contagem": base,
+            "custo_conhecido": custo_conhecido,
             "custo_por_acao_usd": (
                 item["custo_usd"] / acoes_executadas
-                if acoes_executadas else None
+                if acoes_executadas and custo_conhecido else None
             ),
             "custo_por_evento_usd": (
                 item["custo_usd"] / item["eventos"] if item["eventos"] else None
@@ -375,6 +383,18 @@ def custo_cota_cheia(custos_acao, cotas_por_plano):
                 "custo_maximo_usd": None,
             }
             continue
+        if not conhecidos_ads and custo_redes is None and custo_ia is None:
+            # Nenhum custo por ação conhecido: cota cheia é
+            # desconhecida, nunca uma faixa zerada.
+            linhas[plano] = {
+                "plano": plano,
+                "ilimitado": False,
+                "parcial": True,
+                "custo_minimo_usd": None,
+                "custo_central_usd": None,
+                "custo_maximo_usd": None,
+            }
+            continue
         ads = _numero(limites["coleta_ads"])
         redes = _numero(limites["coleta_redes"]) * (custo_redes or 0.0)
         ia = _numero(limites["analise_ia"]) * (custo_ia or 0.0)
@@ -401,6 +421,7 @@ def margem_e_equilibrio(
     custo_variavel_brl,
     custo_fixo_mensal_brl=0.0,
     margem_alvo_pct=0.0,
+    custo_variavel_conhecido=True,
 ):
     """Margem simulada e ponto de equilíbrio de um plano.
 
@@ -417,16 +438,18 @@ def margem_e_equilibrio(
     alvo = max(0.0, min(99.0, _numero(margem_alvo_pct)))
     resultado = {
         "preco_brl": preco,
-        "custo_variavel_brl": variavel,
+        "custo_variavel_brl": variavel if custo_variavel_conhecido else None,
         "margem_brl": None,
         "margem_pct": None,
         "preco_minimo_margem_alvo_brl": (
-            variavel / (1 - alvo / 100) if variavel else 0.0
+            variavel / (1 - alvo / 100) if custo_variavel_conhecido else None
         ),
         "assinantes_equilibrio": None,
         "sem_equilibrio": False,
     }
-    if preco <= 0:
+    if preco <= 0 or not custo_variavel_conhecido:
+        # Sem custo variável conhecido não há margem nem preço
+        # mínimo: zero aqui seria preço inventado.
         return resultado
     resultado["margem_brl"] = preco - variavel
     resultado["margem_pct"] = (preco - variavel) / preco * 100
@@ -438,6 +461,65 @@ def margem_e_equilibrio(
         math.ceil(fixo / contribuicao) if fixo > 0 else 0
     )
     return resultado
+
+
+def eventos_historicos_ia(atividades, custo_por_analise_usd):
+    """Análises de IA do histórico (atividades) como eventos estimados.
+
+    Antes da medição de tokens, cada análise já ficava gravada em
+    atividades. Sem evento Gemini medido no mês, a precificação usa
+    esse histórico com custo estimado por análise (média da foto
+    oficial), rotulado ``estimado_historico`` — mesmo padrão da aba
+    Gemini. Quem chama só usa isto quando não há medição, para não
+    contar a mesma análise duas vezes.
+    """
+    custo = _numero(custo_por_analise_usd)
+    eventos = []
+    for atividade in atividades or []:
+        if not isinstance(atividade, dict):
+            continue
+        if str(atividade.get("tipo") or "") != "analise_ia":
+            continue
+        if str(atividade.get("status") or "") not in STATUS_ATIVIDADE_CONCLUIDA:
+            continue
+        eventos.append({
+            "user_id": atividade.get("user_id"),
+            "fornecedor": "gemini",
+            "servico": "gemini-2.5-flash",
+            "operacao": "analise_ia (histórico)",
+            "quantidade": 1,
+            "unidade": "chamada",
+            "custo_usd": custo,
+            "custo_fonte": "estimado_historico",
+            "status": "sucesso",
+            "criado_em": atividade.get("criado_em"),
+        })
+    return eventos
+
+
+def resumo_estado(eventos, contagens=None):
+    """O que existe no mês, para a tela explicar um mês sem medição."""
+    medidos = 0
+    historicos = 0
+    fotos = 0
+    for evento in eventos or []:
+        if not isinstance(evento, dict):
+            continue
+        if eh_snapshot_oficial(evento):
+            fotos += 1
+        elif str(evento.get("custo_fonte") or "") == "estimado_historico":
+            historicos += 1
+        else:
+            medidos += 1
+    atividades = sum((contagens or {}).values()) if contagens else 0
+    return {
+        "eventos_medidos": medidos,
+        "eventos_historicos_estimados": historicos,
+        "eventos_foto_oficial": fotos,
+        "atividades_concluidas": atividades,
+        "tem_medicao": medidos > 0,
+        "tem_historico": historicos > 0 or atividades > 0,
+    }
 
 
 def montar_precificacao(
@@ -473,22 +555,38 @@ def montar_precificacao(
         observado = usuarios["por_plano"].get(plano) or distribuicao([])
         cheia = cota_cheia.get(plano) or {}
         if cenario_custo == "medio_observado":
-            variavel_usd = observado["medio_usd"]
+            variavel_usd = (
+                observado["medio_usd"] if observado["quantidade"] else None
+            )
             cenario_usado = "médio observado"
         elif cenario_custo == "p80_observado":
-            variavel_usd = observado["p80_usd"]
+            variavel_usd = (
+                observado["p80_usd"] if observado["quantidade"] else None
+            )
             cenario_usado = "p80 observado"
         elif cheia.get("custo_central_usd") is not None:
             variavel_usd = cheia["custo_central_usd"]
             cenario_usado = "cota cheia (meio Meta, meio Google)"
-        else:
+            if cheia.get("parcial"):
+                cenario_usado += " — parcial, falta custo de alguma ação"
+        elif observado["quantidade"]:
             variavel_usd = observado["p80_usd"]
-            cenario_usado = "p80 observado (plano ilimitado, sem cota cheia)"
+            cenario_usado = (
+                "p80 observado (plano ilimitado, sem cota cheia)"
+                if cheia.get("ilimitado")
+                else "p80 observado (sem cota cheia conhecida)"
+            )
+        else:
+            variavel_usd = None
+            cenario_usado = "sem custo conhecido no mês"
+        if variavel_usd is None and "sem custo" not in cenario_usado:
+            cenario_usado += " (sem usuário medido no mês)"
         margem = margem_e_equilibrio(
             preco_brl=precos_brl.get(plano),
-            custo_variavel_brl=variavel_usd * cambio,
+            custo_variavel_brl=(variavel_usd or 0.0) * cambio,
             custo_fixo_mensal_brl=custo_fixo_mensal_brl,
             margem_alvo_pct=margem_alvo_pct,
+            custo_variavel_conhecido=variavel_usd is not None,
         )
         linhas_planos.append({
             "plano": plano,
@@ -500,6 +598,7 @@ def montar_precificacao(
             **margem,
         })
     return {
+        "estado": resumo_estado(eventos, contagens),
         "fontes": resumo_fontes(eventos),
         "acoes": acoes,
         "usuarios": usuarios,

@@ -42,6 +42,7 @@ import cache_memoria as _cache_memoria
 import detalhe_erro_midia as _detalhe_erro_midia
 import redes_coleta as _redes_coleta
 import boas_vindas as _boas_vindas
+import verificacoes_fundo as _verificacoes_fundo
 
 # ---- Relatório em PDF: a mesma análise da plataforma, formatada ----
 # O PDF reproduz integralmente o texto exibido/exportado em cada tela
@@ -22539,11 +22540,59 @@ def _reconciliar_manifesto_gads_pos_login_v261(
             })
 
 
+def _usuario_tem_dados_para_verificacao_fundo(user_id: str) -> bool:
+    """Conta nova sem empresa/concorrentes e sem mídia não tem o que
+    verificar: as ações automáticas de fundo (manifesto/OCR/CC, migração,
+    transcrição) não devem acionar. Consulta leve (só cadastro e uma
+    mídia), sem baixar os caches grandes. Falha de leitura roda como
+    antes, para nunca desligar a verificação de quem já tem dados."""
+    try:
+        res = (
+            supabase.table("ci_dados")
+            .select("minha_empresa,concorrentes")
+            .eq("user_id", user_id)
+            .limit(1)
+            .execute()
+        )
+        linha = (res.data or [{}])[0] or {}
+        tem_cadastro = _verificacoes_fundo.tem_empresa_ou_concorrente(
+            linha.get("minha_empresa"), linha.get("concorrentes")
+        )
+        if tem_cadastro:
+            return True
+        res_midia = (
+            supabase.table("midias")
+            .select("id")
+            .eq("user_id", user_id)
+            .limit(1)
+            .execute()
+        )
+        return _verificacoes_fundo.decidir(
+            True, tem_cadastro, bool(res_midia.data)
+        )
+    except Exception as _exc:
+        print(
+            f"[FUNDO] conferência de dados falhou, verificando como antes: {_exc!r}",
+            flush=True,
+        )
+        return _verificacoes_fundo.decidir(False, False, False)
+
+
 def iniciar_reconciliacao_manifesto_gads_pos_login_v261(
     user_id: str, origem: str = "pos_login"
 ) -> bool:
     """Abre a reconciliação do manifesto sem duplicar um processo ativo."""
     if not user_id:
+        return False
+    if not _usuario_tem_dados_para_verificacao_fundo(user_id):
+        # Conta nova: nada para verificar ainda. Retorna False para quem
+        # chama não marcar como iniciado — depois que cadastrar empresa
+        # ou concorrente, o próximo rerun/abertura dispara normalmente.
+        print(
+            "[FUNDO] manifesto não acionado: conta sem empresa, "
+            "concorrentes ou mídias",
+            flush=True,
+        )
         return False
     # Job adiável: com o pai crítico, não inicia (queda de 30/12/2026
     # 20:46, manifesto rodando com o pai acima de 2.500 MB). Quem chama
@@ -24203,6 +24252,10 @@ with st.sidebar:
         usuario = st.session_state.get("user")
         if not usuario:
             return
+        if not _verificacoes_fundo.deve_rodar_por_dados(
+            st.session_state.get("dados")
+        ):
+            return
         agora = time.monotonic()
         chave = f"_ultima_verificacao_transcricoes_{usuario.id}"
         ultima = st.session_state.get(chave)
@@ -24214,7 +24267,9 @@ with st.sidebar:
 
     @st.fragment(run_every="120s")
     def _auto_retry_migracoes_travadas():
-        if st.session_state.user:
+        if st.session_state.user and _verificacoes_fundo.deve_rodar_por_dados(
+            st.session_state.get("dados")
+        ):
             _agora_retry_v241 = time.monotonic()
             _ultimo_retry_v241 = float(
                 st.session_state.get("_ultimo_retry_sidebar_v241") or 0.0
@@ -37298,7 +37353,13 @@ elif st.session_state.pagina == "ads":
     if "ads_erro" not in st.session_state:
         st.session_state.ads_erro = {}
 
-    if not st.session_state.get("_verificacao_pendentes_feita") and st.session_state.get("user"):
+    if (
+        not st.session_state.get("_verificacao_pendentes_feita")
+        and st.session_state.get("user")
+        and _verificacoes_fundo.deve_rodar_por_dados(
+            st.session_state.get("dados")
+        )
+    ):
         threading.Thread(
             target=verificar_e_migrar_pendentes,
             args=(st.session_state.user.id,),

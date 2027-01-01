@@ -10,54 +10,66 @@ def dados(empresa="", concorrentes=None):
     }
 
 
-class TestBoasVindas(unittest.TestCase):
-    def test_tres_passos_do_site(self):
-        self.assertEqual(len(boas_vindas.PASSOS), 3)
+COMPLETO = dados(empresa="Minha Loja", concorrentes=[{"nome": "Rival"}])
+COLETA = [{"tipo": "coleta_redes", "status": "concluido"}]
+ANALISE = [{"tipo": "analise_ia", "status": "concluido"}]
+
+
+class TestEtapas(unittest.TestCase):
+    def test_quatro_etapas_na_ordem(self):
         self.assertEqual(
-            boas_vindas.PASSOS[0]["titulo"],
-            "Cadastre sua empresa e os concorrentes",
-        )
-        self.assertEqual(
-            boas_vindas.PASSOS[2]["titulo"],
-            "Gere análises competitivas com IA",
+            [e["rotulo"] for e in boas_vindas.ETAPAS],
+            ["01", "02", "03", "04"],
         )
 
-    def test_usuario_novo_ve_o_modal(self):
-        self.assertTrue(boas_vindas.deve_mostrar({}, dados()))
-        self.assertTrue(boas_vindas.deve_mostrar(None, None))
+    def test_etapa1_sem_empresa(self):
+        etapa = boas_vindas.etapa_pendente(dados(), [])
+        self.assertEqual(etapa["numero"], 1)
+        self.assertEqual(etapa["pagina"], "home")
 
-    def test_sem_concorrente_ainda_ve(self):
-        self.assertTrue(
-            boas_vindas.deve_mostrar({}, dados(empresa="Minha Loja"))
+    def test_etapa2_sem_concorrente(self):
+        etapa = boas_vindas.etapa_pendente(dados(empresa="Loja"), [])
+        self.assertEqual(etapa["numero"], 2)
+        self.assertEqual(etapa["titulo"], "Quase lá")
+
+    def test_etapa3_sem_coletas(self):
+        etapa = boas_vindas.etapa_pendente(COMPLETO, [])
+        self.assertEqual(etapa["numero"], 3)
+
+    def test_etapa4_sem_analises(self):
+        etapa = boas_vindas.etapa_pendente(COMPLETO, COLETA)
+        self.assertEqual(etapa["numero"], 4)
+
+    def test_completou_tudo_nao_ve(self):
+        self.assertIsNone(
+            boas_vindas.etapa_pendente(COMPLETO, COLETA + ANALISE)
         )
-
-    def test_comeco_completo_nao_ve(self):
-        completo = dados(
-            empresa="Minha Loja", concorrentes=[{"nome": "Rival"}]
-        )
-        self.assertFalse(boas_vindas.deve_mostrar({}, completo))
-        self.assertTrue(boas_vindas.passo1_concluido(completo))
-
-    def test_dispensado_nao_volta(self):
-        metadata = {boas_vindas.CHAVE_DISPENSA: True}
-        self.assertFalse(boas_vindas.deve_mostrar(metadata, dados()))
-
-    def test_concorrente_sem_nome_nao_conta(self):
         self.assertFalse(
-            boas_vindas.comeco_completo(
-                dados(empresa="Minha Loja", concorrentes=[{"nome": "  "}])
-            )
+            boas_vindas.deve_mostrar({}, COMPLETO, COLETA + ANALISE)
         )
 
-    def test_proximo_passo(self):
+    def test_coleta_com_erro_nao_conta(self):
+        atividades = [{"tipo": "coleta_ads", "status": "erro"}]
         self.assertEqual(
-            boas_vindas.proximo_passo(dados()),
-            ("home", "Cadastrar minha empresa"),
+            boas_vindas.etapa_pendente(COMPLETO, atividades)["numero"], 3
         )
-        self.assertEqual(
-            boas_vindas.proximo_passo(dados(empresa="Minha Loja")),
-            ("cad", "Cadastrar concorrentes"),
+
+    def test_sem_leitura_nao_cobra_03_04(self):
+        self.assertIsNone(boas_vindas.etapa_pendente(COMPLETO, None))
+        self.assertFalse(boas_vindas.deve_mostrar({}, COMPLETO, None))
+
+    def test_dispensa_so_naquela_etapa(self):
+        metadata = {boas_vindas.CHAVE_DISPENSAS_ETAPAS: [1]}
+        self.assertFalse(boas_vindas.deve_mostrar(metadata, dados(), []))
+        # Próxima etapa pendente aparece no próximo login.
+        self.assertTrue(
+            boas_vindas.deve_mostrar(metadata, dados(empresa="Loja"), [])
         )
+
+    def test_dispensa_antiga_cobre_01_02(self):
+        metadata = {boas_vindas.CHAVE_DISPENSA: True}
+        self.assertFalse(boas_vindas.deve_mostrar(metadata, dados(), []))
+        self.assertTrue(boas_vindas.deve_mostrar(metadata, COMPLETO, []))
 
 
 if __name__ == "__main__":

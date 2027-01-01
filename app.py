@@ -24039,17 +24039,24 @@ if st.session_state.get("user"):
             if _barrar_se_bloqueada(st.session_state.user):
                 st.rerun()
 
-def _dispensar_boas_vindas():
-    """Persiste a dispensa do modal nos metadados do usuário (sem SQL).
+def _dispensar_boas_vindas(numero_etapa):
+    """Persiste a dispensa da etapa nos metadados do usuário (sem SQL).
 
     Mesmo caminho do nome do usuário (auth.update_user). A flag de
     sessão esconde o modal na hora mesmo se a gravação falhar; nesse
     caso ele pode voltar no próximo login, nunca em loop no mesmo.
+    Dispensar uma etapa não dispensa as próximas.
     """
     st.session_state["_boas_vindas_dispensado_sessao"] = True
     try:
+        metadata = getattr(
+            st.session_state.get("user"), "user_metadata", None
+        ) or {}
+        vistas = sorted(
+            _boas_vindas.etapas_dispensadas(metadata) | {numero_etapa}
+        )
         res = supabase.auth.update_user(
-            {"data": {_boas_vindas.CHAVE_DISPENSA: True}}
+            {"data": {_boas_vindas.CHAVE_DISPENSAS_ETAPAS: vistas}}
         )
         if res.user:
             st.session_state.user = res.user
@@ -24062,13 +24069,13 @@ def _dispensar_boas_vindas():
 
 
 def _renderizar_modal_boas_vindas():
-    """Modal de boas-vindas do novo usuário, com os 3 passos do site.
+    """Modal de boas-vindas por etapa, conforme o que falta.
 
     Mesmo formato visual dos modais existentes (overlay escuro, caixa
     azul-marinho #0e2a47, botões lado a lado, Esc/clique fora fecham).
-    Aparece só para quem ainda não completou o começo (sem empresa ou
-    sem concorrente) e não dispensou; o botão principal leva direto ao
-    próximo passo (Minha Empresa ou Concorrentes).
+    A cada login mostra a etapa pendente atual (01 empresa, 02
+    concorrente, 03 coletas, 04 análises); quem completou tudo não
+    vê, e dispensar uma etapa não dispensa as próximas.
     """
     usuario = st.session_state.get("user")
     if not usuario:
@@ -24079,19 +24086,42 @@ def _renderizar_modal_boas_vindas():
         return
     dados = st.session_state.get("dados") or {}
     metadata = getattr(usuario, "user_metadata", None) or {}
-    if not _boas_vindas.deve_mostrar(metadata, dados):
+    # Coletas/análises pelas atividades concluídas (mesmos tipos do
+    # funil), lidas uma vez por sessão. Falha de leitura = None e as
+    # etapas 03/04 não são cobradas.
+    if "_boas_vindas_atividades" not in st.session_state:
+        try:
+            _res_bv = (
+                supabase.table("atividades")
+                .select("tipo, status")
+                .eq("user_id", usuario.id)
+                .in_(
+                    "tipo",
+                    list(_boas_vindas.TIPOS_COLETA)
+                    + [_boas_vindas.TIPO_ANALISE],
+                )
+                .limit(200)
+                .execute()
+            )
+            st.session_state["_boas_vindas_atividades"] = (
+                _res_bv.data or []
+            )
+        except Exception:
+            st.session_state["_boas_vindas_atividades"] = None
+    _atividades_bv = st.session_state.get("_boas_vindas_atividades")
+    if not _boas_vindas.deve_mostrar(metadata, dados, _atividades_bv):
         return
-
-    _destino_bv, _rotulo_bv = _boas_vindas.proximo_passo(dados)
-    _passo1_ok = _boas_vindas.passo1_concluido(dados)
+    _etapa_bv = _boas_vindas.etapa_pendente(dados, _atividades_bv)
+    _destino_bv = _etapa_bv["pagina"]
+    _rotulo_bv = _etapa_bv["botao"]
 
     with st.container(key="_ghost_wrap_boas_vindas"):
         if st.button("_boas_vindas_comecar_", key="_btn_boas_vindas_comecar"):
-            _dispensar_boas_vindas()
+            _dispensar_boas_vindas(_etapa_bv["numero"])
             trocar_pagina(_destino_bv)
             st.rerun()
         if st.button("_boas_vindas_depois_", key="_btn_boas_vindas_depois"):
-            _dispensar_boas_vindas()
+            _dispensar_boas_vindas(_etapa_bv["numero"])
             st.rerun()
 
     st.markdown("""
@@ -24110,15 +24140,18 @@ def _renderizar_modal_boas_vindas():
     """, unsafe_allow_html=True)
 
     _passos_html = ""
-    for _i, _passo in enumerate(_boas_vindas.PASSOS):
-        _feito = _i == 0 and _passo1_ok
+    for _passo in _boas_vindas.ETAPAS:
+        _feito = _passo["numero"] < _etapa_bv["numero"]
+        _atual = _passo["numero"] == _etapa_bv["numero"]
+        if not (_feito or _atual):
+            continue
         _circulo = (
             "background:#00c853;border:2px solid #00c853;color:#fff;"
             if _feito else
             "background:linear-gradient(135deg,#0b7bd4,#00c853);"
             "border:2px solid transparent;color:#fff;"
         )
-        _marca = "✓" if _feito else _passo["numero"]
+        _marca = "✓" if _feito else _passo["rotulo"]
         _passos_html += (
             '<div style="display:flex;gap:14px;align-items:flex-start;'
             'text-align:left;margin-bottom:18px;">'
@@ -24128,7 +24161,7 @@ def _renderizar_modal_boas_vindas():
             f'{_marca}</div>'
             '<div>'
             '<div style="font-size:15px;font-weight:800;color:#f1f5f9;'
-            f'margin-bottom:4px;">{_passo["titulo"]}</div>'
+            f'margin-bottom:4px;">{_passo["chamada"]}</div>'
             '<div style="font-size:13px;color:#94a3b8;line-height:1.55;">'
             f'{_passo["descricao"]}</div>'
             '</div></div>'
@@ -24182,11 +24215,11 @@ def _renderizar_modal_boas_vindas():
 
         var tit = doc.createElement('div');
         tit.style.cssText = 'font-size:22px;font-weight:800;color:#f1f5f9;text-align:center;margin-bottom:8px;';
-        tit.textContent = 'Bem-vindo ao Marketylics';
+        tit.textContent = {json.dumps(_etapa_bv["titulo"])};
 
         var sub = doc.createElement('div');
         sub.style.cssText = 'font-size:14px;color:#94a3b8;text-align:center;line-height:1.6;margin-bottom:26px;';
-        sub.textContent = 'Do cadastro à análise competitiva em 3 passos:';
+        sub.textContent = 'Etapa ' + {json.dumps(_etapa_bv["rotulo"])} + ' de 04';
 
         var passos = doc.createElement('div');
         passos.innerHTML = {json.dumps(_passos_html)};

@@ -73,11 +73,22 @@ class TestEtapas(unittest.TestCase):
 
 
 class TestHtmlPassos(unittest.TestCase):
-    def test_mostra_as_quatro_etapas(self):
+    def test_contagem_horizontal_com_os_quatro_nomes(self):
         html = boas_vindas.html_passos(1)
-        for etapa in boas_vindas.ETAPAS:
-            self.assertIn(etapa["chamada"], html)
-            self.assertIn(etapa["descricao"], html)
+        # 1-Empresa, 2-Concorrência, 3-Coleta, 4-Análise lado a lado.
+        self.assertIn("display:flex;align-items:flex-start", html)
+        posicoes = [
+            html.index(nome)
+            for nome in ("Empresa", "Concorrência", "Coleta", "Análise")
+        ]
+        self.assertEqual(posicoes, sorted(posicoes))
+
+    def test_texto_so_da_etapa_atual(self):
+        html = boas_vindas.html_passos(2)
+        self.assertIn(boas_vindas.ETAPAS[1]["chamada"], html)
+        self.assertIn(boas_vindas.ETAPAS[1]["descricao"], html)
+        self.assertNotIn(boas_vindas.ETAPAS[0]["chamada"], html)
+        self.assertNotIn(boas_vindas.ETAPAS[2]["chamada"], html)
 
     def test_atual_destacada_e_pendentes_apagadas(self):
         html = boas_vindas.html_passos(2)

@@ -24071,10 +24071,12 @@ def _dispensar_boas_vindas(numero_etapa):
 def _renderizar_modal_boas_vindas():
     """Modal de boas-vindas por etapa, conforme o que falta.
 
-    Modal branco com a contagem das 4 etapas na horizontal
-    (1-Empresa, 2-Concorrência, 3-Coleta, 4-Análise), para
-    deixar claro que é fácil: atual destacada com o texto dela,
-    concluídas com ✓, pendentes apagadas.
+    Modal branco com as 4 etapas na horizontal (1-Empresa,
+    2-Concorrência, 3-Coleta, 4-Análise), para deixar claro que
+    é fácil: atual destacada com o texto dela, concluídas com ✓,
+    pendentes apagadas. Sem contagem "Etapa 0X de 04": a faixa
+    abaixo do topo explica que em poucos passos dá para obter
+    as análises, e o X de fechar é preto em círculo branco.
     Botões lado a lado, Esc/clique fora fecham. A cada login mostra
     a etapa pendente atual; quem completou tudo não vê, e dispensar
     uma etapa não dispensa as próximas.
@@ -24184,7 +24186,7 @@ def _renderizar_modal_boas_vindas():
         var fecharBtn = doc.createElement('button');
         fecharBtn.textContent = '×';
         fecharBtn.setAttribute('aria-label', 'Fechar');
-        fecharBtn.style.cssText = 'background:none;border:none;color:rgba(255,255,255,0.85);font-size:24px;line-height:1;cursor:pointer;font-family:DM Sans,sans-serif;padding:2px 6px;border-radius:8px;';
+        fecharBtn.style.cssText = 'background:#ffffff;border:none;color:#000000;width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:700;line-height:1;cursor:pointer;font-family:DM Sans,sans-serif;padding:0;flex-shrink:0;box-shadow:0 2px 8px rgba(15,23,42,0.25);';
         fecharBtn.onclick = function() {{
             fechar('_btn_boas_vindas_depois');
         }};
@@ -24195,7 +24197,7 @@ def _renderizar_modal_boas_vindas():
 
         var sub = doc.createElement('div');
         sub.style.cssText = 'font-size:14px;color:#334155;text-align:left;line-height:1.6;';
-        sub.textContent = 'Etapa ' + {json.dumps(_etapa_bv["rotulo"])} + ' de 04';
+        sub.textContent = {json.dumps(_boas_vindas.TEXTO_POUCOS_PASSOS)};
 
         var passos = doc.createElement('div');
         passos.innerHTML = {json.dumps(_passos_html)};

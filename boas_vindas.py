@@ -16,10 +16,12 @@ SQL novo. A dispensa antiga (``boas_vindas_visto``, do modal único de
 3 passos) conta como etapas 01 e 02 dispensadas.
 
 Visual (pedidos do Thiago, 2026-12-31 e 2027-01-01): modal branco
-com a contagem das 4 etapas na horizontal (1-Empresa,
-2-Concorrência, 3-Coleta, 4-Análise), para deixar claro que é
-fácil — atual destacada com o texto dela, concluídas com ✓ e
-pendentes apagadas.
+com as 4 etapas na horizontal (1-Empresa, 2-Concorrência,
+3-Coleta, 4-Análise), para deixar claro que é fácil — atual
+destacada com o texto dela, concluídas com ✓ e pendentes apagadas.
+Sem contagem "Etapa 0X de 04": a faixa abaixo do topo explica que
+em poucos passos dá para obter as análises, e o X de fechar é
+preto dentro de um círculo branco, em destaque.
 
 Coleta/análise feita = atividade concluída (mesmos tipos e status do
 funil de uso). Sem leitura das atividades (``None``), as etapas 03/04
@@ -27,6 +29,12 @@ não são cobradas — nunca afirmar pendência sem prova.
 """
 
 CHAVE_DISPENSA = "boas_vindas_visto"
+
+# Faixa gelo abaixo do topo do modal (sem contagem de etapas).
+TEXTO_POUCOS_PASSOS = (
+    "Em poucos passos você cadastra, coleta e já obtém as suas "
+    "análises competitivas."
+)
 CHAVE_DISPENSAS_ETAPAS = "boas_vindas_etapas_vistas"
 
 ETAPAS = (

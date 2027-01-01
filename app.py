@@ -24071,9 +24071,10 @@ def _dispensar_boas_vindas(numero_etapa):
 def _renderizar_modal_boas_vindas():
     """Modal de boas-vindas por etapa, conforme o que falta.
 
-    Modal branco mostrando já as 4 etapas (01 empresa, 02
-    concorrente, 03 coletas, 04 análises), para deixar claro que é
-    fácil: atual destacada, concluídas com ✓, pendentes apagadas.
+    Modal branco com a contagem das 4 etapas na horizontal
+    (1-Empresa, 2-Concorrência, 3-Coleta, 4-Análise), para
+    deixar claro que é fácil: atual destacada com o texto dela,
+    concluídas com ✓, pendentes apagadas.
     Botões lado a lado, Esc/clique fora fecham. A cada login mostra
     a etapa pendente atual; quem completou tudo não vê, e dispensar
     uma etapa não dispensa as próximas.

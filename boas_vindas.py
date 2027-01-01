@@ -15,9 +15,11 @@ dispensas ficam nos metadados do usuário no Supabase Auth
 SQL novo. A dispensa antiga (``boas_vindas_visto``, do modal único de
 3 passos) conta como etapas 01 e 02 dispensadas.
 
-Visual (pedido do Thiago, 2026-12-31): modal branco mostrando já
-as 4 etapas, para deixar claro que é fácil — atual destacada,
-concluídas com ✓ e pendentes apagadas.
+Visual (pedidos do Thiago, 2026-12-31 e 2027-01-01): modal branco
+com a contagem das 4 etapas na horizontal (1-Empresa,
+2-Concorrência, 3-Coleta, 4-Análise), para deixar claro que é
+fácil — atual destacada com o texto dela, concluídas com ✓ e
+pendentes apagadas.
 
 Coleta/análise feita = atividade concluída (mesmos tipos e status do
 funil de uso). Sem leitura das atividades (``None``), as etapas 03/04
@@ -31,6 +33,7 @@ ETAPAS = (
     {
         "numero": 1,
         "rotulo": "01",
+        "nome": "Empresa",
         "titulo": "Bem-vindo ao Marketylics",
         "chamada": "Primeiro, preencha os dados da sua empresa.",
         "descricao": (
@@ -43,6 +46,7 @@ ETAPAS = (
     {
         "numero": 2,
         "rotulo": "02",
+        "nome": "Concorrência",
         "titulo": "Quase lá",
         "chamada": "Agora preencha os dados do concorrente.",
         "descricao": (
@@ -55,6 +59,7 @@ ETAPAS = (
     {
         "numero": 3,
         "rotulo": "03",
+        "nome": "Coleta",
         "titulo": "Hora de coletar os dados",
         "chamada": "Colete redes sociais, sites, Meta Ads ou Google Ads.",
         "descricao": (
@@ -67,6 +72,7 @@ ETAPAS = (
     {
         "numero": 4,
         "rotulo": "04",
+        "nome": "Análise",
         "titulo": "Hora de saber como você está",
         "chamada": "Gere sua primeira análise competitiva com IA.",
         "descricao": (
@@ -163,14 +169,16 @@ def comeco_completo(dados) -> bool:
 
 
 def html_passos(numero_atual) -> str:
-    """As 4 etapas de uma vez, para o modal branco.
+    """Contagem das 4 etapas na horizontal + texto da etapa atual.
 
-    Atual destacada (fundo azul gelo, círculo em degradê), concluídas
-    com ✓ verde e pendentes apagadas (cinza). Só visual: a lógica de
-    etapa/dispensa não muda.
+    1-Empresa, 2-Concorrência, 3-Coleta, 4-Análise lado a lado,
+    ligados por uma linha: atual destacada (círculo em degradê),
+    concluídas com ✓ verde e pendentes apagadas (cinza). Abaixo, a
+    caixa gelo com a chamada/descrição só da etapa atual. Só visual:
+    a lógica de etapa/dispensa não muda.
     """
-    partes = []
-    for passo in ETAPAS:
+    itens = []
+    for indice, passo in enumerate(ETAPAS):
         feito = passo["numero"] < numero_atual
         atual = passo["numero"] == numero_atual
         if feito:
@@ -179,44 +187,56 @@ def html_passos(numero_atual) -> str:
                 "color:#fff;"
             )
             marca = "✓"
-            caixa = "background:transparent;border:1px solid transparent;"
-            cor_chamada = "#1a2e4a"
-            cor_descricao = "#64748b"
+            cor_nome = "#1a2e4a"
             opacidade = ""
         elif atual:
             circulo = (
                 "background:linear-gradient(135deg,#2563eb,#16a34a);"
                 "border:2px solid transparent;color:#fff;"
             )
-            marca = passo["rotulo"]
-            caixa = "background:#eef4fb;border:1px solid #dbe7f3;"
-            cor_chamada = "#1a2e4a"
-            cor_descricao = "#475569"
+            marca = str(passo["numero"])
+            cor_nome = "#1a2e4a"
             opacidade = ""
         else:
             circulo = (
                 "background:#ffffff;border:2px solid #cbd5e1;"
                 "color:#94a3b8;"
             )
-            marca = passo["rotulo"]
-            caixa = "background:transparent;border:1px solid transparent;"
-            cor_chamada = "#94a3b8"
-            cor_descricao = "#94a3b8"
+            marca = str(passo["numero"])
+            cor_nome = "#94a3b8"
             opacidade = "opacity:0.65;"
-        partes.append(
-            '<div style="display:flex;gap:14px;align-items:flex-start;'
-            'text-align:left;margin-bottom:10px;padding:10px 12px;'
-            f'border-radius:12px;{caixa}{opacidade}">'
-            '<div style="flex-shrink:0;width:40px;height:40px;'
-            f'border-radius:50%;{circulo}display:flex;'
-            'align-items:center;justify-content:center;'
-            f'font-size:14px;font-weight:800;">{marca}</div>'
-            '<div>'
-            f'<div style="font-size:15px;font-weight:800;'
-            f'color:{cor_chamada};margin-bottom:4px;">'
-            f'{passo["chamada"]}</div>'
-            f'<div style="font-size:13px;color:{cor_descricao};'
-            f'line-height:1.55;">{passo["descricao"]}</div>'
-            '</div></div>'
+        if indice:
+            cor_linha = "#00c853" if feito or atual else "#dbe7f3"
+            itens.append(
+                '<div style="flex:1;height:2px;margin-top:19px;'
+                f'background:{cor_linha};border-radius:2px;"></div>'
+            )
+        itens.append(
+            '<div style="display:flex;flex-direction:column;'
+            'align-items:center;gap:6px;width:76px;flex-shrink:0;'
+            f'text-align:center;{opacidade}">'
+            '<div style="width:38px;height:38px;border-radius:50%;'
+            f'{circulo}display:flex;align-items:center;'
+            'justify-content:center;font-size:15px;'
+            f'font-weight:800;">{marca}</div>'
+            f'<div style="font-size:12px;font-weight:800;'
+            f'color:{cor_nome};">{passo["nome"]}</div>'
+            '</div>'
         )
-    return "".join(partes)
+    etapa = ETAPAS[numero_atual - 1]
+    detalhe = (
+        '<div style="background:#eef4fb;border:1px solid #dbe7f3;'
+        'border-radius:12px;padding:14px 16px;margin-top:18px;'
+        'text-align:left;">'
+        f'<div style="font-size:15px;font-weight:800;'
+        f'color:#1a2e4a;margin-bottom:4px;">{etapa["chamada"]}</div>'
+        f'<div style="font-size:13px;color:#475569;'
+        f'line-height:1.55;">{etapa["descricao"]}</div>'
+        '</div>'
+    )
+    return (
+        '<div style="display:flex;align-items:flex-start;">'
+        + "".join(itens)
+        + '</div>'
+        + detalhe
+    )

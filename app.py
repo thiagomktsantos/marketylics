@@ -24071,11 +24071,12 @@ def _dispensar_boas_vindas(numero_etapa):
 def _renderizar_modal_boas_vindas():
     """Modal de boas-vindas por etapa, conforme o que falta.
 
-    Mesmo formato visual dos modais existentes (overlay escuro, caixa
-    azul-marinho #0e2a47, botões lado a lado, Esc/clique fora fecham).
-    A cada login mostra a etapa pendente atual (01 empresa, 02
-    concorrente, 03 coletas, 04 análises); quem completou tudo não
-    vê, e dispensar uma etapa não dispensa as próximas.
+    Modal branco mostrando já as 4 etapas (01 empresa, 02
+    concorrente, 03 coletas, 04 análises), para deixar claro que é
+    fácil: atual destacada, concluídas com ✓, pendentes apagadas.
+    Botões lado a lado, Esc/clique fora fecham. A cada login mostra
+    a etapa pendente atual; quem completou tudo não vê, e dispensar
+    uma etapa não dispensa as próximas.
     """
     usuario = st.session_state.get("user")
     if not usuario:
@@ -24139,33 +24140,7 @@ def _renderizar_modal_boas_vindas():
     </style>
     """, unsafe_allow_html=True)
 
-    _passos_html = ""
-    for _passo in _boas_vindas.ETAPAS:
-        _feito = _passo["numero"] < _etapa_bv["numero"]
-        _atual = _passo["numero"] == _etapa_bv["numero"]
-        if not (_feito or _atual):
-            continue
-        _circulo = (
-            "background:#00c853;border:2px solid #00c853;color:#fff;"
-            if _feito else
-            "background:linear-gradient(135deg,#0b7bd4,#00c853);"
-            "border:2px solid transparent;color:#fff;"
-        )
-        _marca = "✓" if _feito else _passo["rotulo"]
-        _passos_html += (
-            '<div style="display:flex;gap:14px;align-items:flex-start;'
-            'text-align:left;margin-bottom:18px;">'
-            f'<div style="flex-shrink:0;width:40px;height:40px;'
-            f'border-radius:50%;{_circulo}display:flex;align-items:center;'
-            'justify-content:center;font-size:14px;font-weight:800;">'
-            f'{_marca}</div>'
-            '<div>'
-            '<div style="font-size:15px;font-weight:800;color:#f1f5f9;'
-            f'margin-bottom:4px;">{_passo["chamada"]}</div>'
-            '<div style="font-size:13px;color:#94a3b8;line-height:1.55;">'
-            f'{_passo["descricao"]}</div>'
-            '</div></div>'
-        )
+    _passos_html = _boas_vindas.html_passos(_etapa_bv["numero"])
 
     components.html(f"""
     <script>
@@ -24187,10 +24162,10 @@ def _renderizar_modal_boas_vindas():
 
         var ov = doc.createElement('div');
         ov.id = 'boas_vindas_overlay';
-        ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.72);z-index:999999;display:flex;align-items:center;justify-content:center;padding:24px;overflow-y:auto;';
+        ov.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,0.6);z-index:999999;display:flex;align-items:center;justify-content:center;padding:24px;overflow-y:auto;';
 
         var box = doc.createElement('div');
-        box.style.cssText = 'background:#0e2a47;border-radius:20px;padding:32px;width:min(95vw,560px);box-shadow:0 20px 60px rgba(0,0,0,0.5);border:1px solid #1e3a5f;font-family:DM Sans,sans-serif;position:relative;';
+        box.style.cssText = 'background:#ffffff;border-radius:20px;padding:32px;width:min(95vw,560px);box-shadow:0 20px 60px rgba(15,23,42,0.35);border:1px solid #e6eaf0;font-family:DM Sans,sans-serif;position:relative;';
 
         function fechar(chave) {{
             ov.remove();
@@ -24214,11 +24189,11 @@ def _renderizar_modal_boas_vindas():
         }};
 
         var tit = doc.createElement('div');
-        tit.style.cssText = 'font-size:22px;font-weight:800;color:#f1f5f9;text-align:center;margin-bottom:8px;';
+        tit.style.cssText = 'font-size:22px;font-weight:800;color:#1a2e4a;text-align:center;margin-bottom:8px;';
         tit.textContent = {json.dumps(_etapa_bv["titulo"])};
 
         var sub = doc.createElement('div');
-        sub.style.cssText = 'font-size:14px;color:#94a3b8;text-align:center;line-height:1.6;margin-bottom:26px;';
+        sub.style.cssText = 'font-size:14px;color:#64748b;text-align:center;line-height:1.6;margin-bottom:20px;';
         sub.textContent = 'Etapa ' + {json.dumps(_etapa_bv["rotulo"])} + ' de 04';
 
         var passos = doc.createElement('div');
@@ -24229,7 +24204,7 @@ def _renderizar_modal_boas_vindas():
 
         var depoisBtn = doc.createElement('button');
         depoisBtn.textContent = 'Ver depois';
-        depoisBtn.style.cssText = 'padding:12px;border-radius:10px;border:1.5px solid #1e3a5f;background:#0e1e35;color:#94a3b8;font-size:14px;font-weight:700;cursor:pointer;font-family:DM Sans,sans-serif;';
+        depoisBtn.style.cssText = 'padding:12px;border-radius:10px;border:1.5px solid #d9dee7;background:#ffffff;color:#475569;font-size:14px;font-weight:700;cursor:pointer;font-family:DM Sans,sans-serif;';
         depoisBtn.onclick = function() {{
             fechar('_btn_boas_vindas_depois');
         }};

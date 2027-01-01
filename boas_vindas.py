@@ -15,6 +15,10 @@ dispensas ficam nos metadados do usuário no Supabase Auth
 SQL novo. A dispensa antiga (``boas_vindas_visto``, do modal único de
 3 passos) conta como etapas 01 e 02 dispensadas.
 
+Visual (pedido do Thiago, 2026-12-31): modal branco mostrando já
+as 4 etapas, para deixar claro que é fácil — atual destacada,
+concluídas com ✓ e pendentes apagadas.
+
 Coleta/análise feita = atividade concluída (mesmos tipos e status do
 funil de uso). Sem leitura das atividades (``None``), as etapas 03/04
 não são cobradas — nunca afirmar pendência sem prova.
@@ -156,3 +160,63 @@ def deve_mostrar(user_metadata, dados, atividades) -> bool:
 
 def comeco_completo(dados) -> bool:
     return empresa_cadastrada(dados) and tem_concorrente(dados)
+
+
+def html_passos(numero_atual) -> str:
+    """As 4 etapas de uma vez, para o modal branco.
+
+    Atual destacada (fundo azul gelo, círculo em degradê), concluídas
+    com ✓ verde e pendentes apagadas (cinza). Só visual: a lógica de
+    etapa/dispensa não muda.
+    """
+    partes = []
+    for passo in ETAPAS:
+        feito = passo["numero"] < numero_atual
+        atual = passo["numero"] == numero_atual
+        if feito:
+            circulo = (
+                "background:#00c853;border:2px solid #00c853;"
+                "color:#fff;"
+            )
+            marca = "✓"
+            caixa = "background:transparent;border:1px solid transparent;"
+            cor_chamada = "#1a2e4a"
+            cor_descricao = "#64748b"
+            opacidade = ""
+        elif atual:
+            circulo = (
+                "background:linear-gradient(135deg,#0b7bd4,#00c853);"
+                "border:2px solid transparent;color:#fff;"
+            )
+            marca = passo["rotulo"]
+            caixa = "background:#eef6ff;border:1px solid #bfdbfe;"
+            cor_chamada = "#1a2e4a"
+            cor_descricao = "#475569"
+            opacidade = ""
+        else:
+            circulo = (
+                "background:#ffffff;border:2px solid #cbd5e1;"
+                "color:#94a3b8;"
+            )
+            marca = passo["rotulo"]
+            caixa = "background:transparent;border:1px solid transparent;"
+            cor_chamada = "#94a3b8"
+            cor_descricao = "#94a3b8"
+            opacidade = "opacity:0.65;"
+        partes.append(
+            '<div style="display:flex;gap:14px;align-items:flex-start;'
+            'text-align:left;margin-bottom:10px;padding:10px 12px;'
+            f'border-radius:12px;{caixa}{opacidade}">'
+            '<div style="flex-shrink:0;width:40px;height:40px;'
+            f'border-radius:50%;{circulo}display:flex;'
+            'align-items:center;justify-content:center;'
+            f'font-size:14px;font-weight:800;">{marca}</div>'
+            '<div>'
+            f'<div style="font-size:15px;font-weight:800;'
+            f'color:{cor_chamada};margin-bottom:4px;">'
+            f'{passo["chamada"]}</div>'
+            f'<div style="font-size:13px;color:{cor_descricao};'
+            f'line-height:1.55;">{passo["descricao"]}</div>'
+            '</div></div>'
+        )
+    return "".join(partes)

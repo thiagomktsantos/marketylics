@@ -72,5 +72,22 @@ class TestEtapas(unittest.TestCase):
         self.assertTrue(boas_vindas.deve_mostrar(metadata, COMPLETO, []))
 
 
+class TestHtmlPassos(unittest.TestCase):
+    def test_mostra_as_quatro_etapas(self):
+        html = boas_vindas.html_passos(1)
+        for etapa in boas_vindas.ETAPAS:
+            self.assertIn(etapa["chamada"], html)
+            self.assertIn(etapa["descricao"], html)
+
+    def test_atual_destacada_e_pendentes_apagadas(self):
+        html = boas_vindas.html_passos(2)
+        # Concluída com check, atual em degradê/fundo gelo,
+        # pendentes apagadas.
+        self.assertIn("✓", html)
+        self.assertIn("linear-gradient(135deg,#0b7bd4,#00c853)", html)
+        self.assertIn("background:#eef6ff", html)
+        self.assertEqual(html.count("opacity:0.65"), 2)
+
+
 if __name__ == "__main__":
     unittest.main()

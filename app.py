@@ -41,6 +41,7 @@ import ocr_memoria as _ocr_memoria
 import cache_memoria as _cache_memoria
 import detalhe_erro_midia as _detalhe_erro_midia
 import redes_coleta as _redes_coleta
+import boas_vindas as _boas_vindas
 
 # ---- Relatório em PDF: a mesma análise da plataforma, formatada ----
 # O PDF reproduz integralmente o texto exibido/exportado em cada tela
@@ -23988,6 +23989,191 @@ if st.session_state.get("user"):
             st.session_state["_bloqueio_checado_em"] = _agora_bloqueio
             if _barrar_se_bloqueada(st.session_state.user):
                 st.rerun()
+
+def _dispensar_boas_vindas():
+    """Persiste a dispensa do modal nos metadados do usuário (sem SQL).
+
+    Mesmo caminho do nome do usuário (auth.update_user). A flag de
+    sessão esconde o modal na hora mesmo se a gravação falhar; nesse
+    caso ele pode voltar no próximo login, nunca em loop no mesmo.
+    """
+    st.session_state["_boas_vindas_dispensado_sessao"] = True
+    try:
+        res = supabase.auth.update_user(
+            {"data": {_boas_vindas.CHAVE_DISPENSA: True}}
+        )
+        if res.user:
+            st.session_state.user = res.user
+    except Exception as exc:
+        print(
+            "[BOAS-VINDAS] dispensa não persistida: "
+            f"{type(exc).__name__}",
+            flush=True,
+        )
+
+
+def _renderizar_modal_boas_vindas():
+    """Modal de boas-vindas do novo usuário, com os 3 passos do site.
+
+    Mesmo formato visual dos modais existentes (overlay escuro, caixa
+    azul-marinho #0e2a47, botões lado a lado, Esc/clique fora fecham).
+    Aparece só para quem ainda não completou o começo (sem empresa ou
+    sem concorrente) e não dispensou; o botão principal leva direto ao
+    próximo passo (Minha Empresa ou Concorrentes).
+    """
+    usuario = st.session_state.get("user")
+    if not usuario:
+        return
+    if st.session_state.get("_boas_vindas_dispensado_sessao"):
+        return
+    if st.session_state.get("pagina") not in ("home", "cad", "geral"):
+        return
+    dados = st.session_state.get("dados") or {}
+    metadata = getattr(usuario, "user_metadata", None) or {}
+    if not _boas_vindas.deve_mostrar(metadata, dados):
+        return
+
+    _destino_bv, _rotulo_bv = _boas_vindas.proximo_passo(dados)
+    _passo1_ok = _boas_vindas.passo1_concluido(dados)
+
+    with st.container(key="_ghost_wrap_boas_vindas"):
+        if st.button("_boas_vindas_comecar_", key="_btn_boas_vindas_comecar"):
+            _dispensar_boas_vindas()
+            trocar_pagina(_destino_bv)
+            st.rerun()
+        if st.button("_boas_vindas_depois_", key="_btn_boas_vindas_depois"):
+            _dispensar_boas_vindas()
+            st.rerun()
+
+    st.markdown("""
+    <style>
+    .st-key-_ghost_wrap_boas_vindas {
+        position: fixed !important;
+        left: -10000px !important;
+        top: -10000px !important;
+        width: 1px !important;
+        height: 1px !important;
+        overflow: hidden !important;
+        opacity: 0 !important;
+        pointer-events: none !important;
+    }
+    </style>
+    """, unsafe_allow_html=True)
+
+    _passos_html = ""
+    for _i, _passo in enumerate(_boas_vindas.PASSOS):
+        _feito = _i == 0 and _passo1_ok
+        _circulo = (
+            "background:#00c853;border:2px solid #00c853;color:#fff;"
+            if _feito else
+            "background:linear-gradient(135deg,#0b7bd4,#00c853);"
+            "border:2px solid transparent;color:#fff;"
+        )
+        _marca = "✓" if _feito else _passo["numero"]
+        _passos_html += (
+            '<div style="display:flex;gap:14px;align-items:flex-start;'
+            'text-align:left;margin-bottom:18px;">'
+            f'<div style="flex-shrink:0;width:40px;height:40px;'
+            f'border-radius:50%;{_circulo}display:flex;align-items:center;'
+            'justify-content:center;font-size:14px;font-weight:800;">'
+            f'{_marca}</div>'
+            '<div>'
+            '<div style="font-size:15px;font-weight:800;color:#f1f5f9;'
+            f'margin-bottom:4px;">{_passo["titulo"]}</div>'
+            '<div style="font-size:13px;color:#94a3b8;line-height:1.55;">'
+            f'{_passo["descricao"]}</div>'
+            '</div></div>'
+        )
+
+    components.html(f"""
+    <script>
+    (function() {{
+        var doc = window.parent.document;
+        var old = doc.getElementById('boas_vindas_overlay');
+        if (old) old.remove();
+
+        function clicarFantasma(chave, tentativas) {{
+            tentativas = tentativas || 0;
+            var el = doc.querySelector('.st-key-' + chave + ' button');
+            if (el) {{ el.click(); return; }}
+            if (tentativas < 20) {{
+                setTimeout(function() {{
+                    clicarFantasma(chave, tentativas + 1);
+                }}, 100);
+            }}
+        }}
+
+        var ov = doc.createElement('div');
+        ov.id = 'boas_vindas_overlay';
+        ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.72);z-index:999999;display:flex;align-items:center;justify-content:center;padding:24px;overflow-y:auto;';
+
+        var box = doc.createElement('div');
+        box.style.cssText = 'background:#0e2a47;border-radius:20px;padding:32px;width:min(95vw,560px);box-shadow:0 20px 60px rgba(0,0,0,0.5);border:1px solid #1e3a5f;font-family:DM Sans,sans-serif;position:relative;';
+
+        function fechar(chave) {{
+            ov.remove();
+            doc.removeEventListener('keydown', escFn);
+            clicarFantasma(chave, 0);
+        }}
+        ov.onclick = function(e) {{
+            if (e.target === ov) fechar('_btn_boas_vindas_depois');
+        }};
+        var escFn = function(e) {{
+            if (e.key === 'Escape') fechar('_btn_boas_vindas_depois');
+        }};
+        doc.addEventListener('keydown', escFn);
+
+        var fecharBtn = doc.createElement('button');
+        fecharBtn.textContent = '×';
+        fecharBtn.setAttribute('aria-label', 'Fechar');
+        fecharBtn.style.cssText = 'position:absolute;top:14px;right:16px;background:none;border:none;color:#94a3b8;font-size:24px;line-height:1;cursor:pointer;font-family:DM Sans,sans-serif;';
+        fecharBtn.onclick = function() {{
+            fechar('_btn_boas_vindas_depois');
+        }};
+
+        var tit = doc.createElement('div');
+        tit.style.cssText = 'font-size:22px;font-weight:800;color:#f1f5f9;text-align:center;margin-bottom:8px;';
+        tit.textContent = 'Bem-vindo ao Marketylics';
+
+        var sub = doc.createElement('div');
+        sub.style.cssText = 'font-size:14px;color:#94a3b8;text-align:center;line-height:1.6;margin-bottom:26px;';
+        sub.textContent = 'Do cadastro à análise competitiva em 3 passos:';
+
+        var passos = doc.createElement('div');
+        passos.innerHTML = {json.dumps(_passos_html)};
+
+        var btnsRow = doc.createElement('div');
+        btnsRow.style.cssText = 'display:grid;grid-template-columns:1fr 1.4fr;gap:12px;margin-top:8px;';
+
+        var depoisBtn = doc.createElement('button');
+        depoisBtn.textContent = 'Ver depois';
+        depoisBtn.style.cssText = 'padding:12px;border-radius:10px;border:1.5px solid #1e3a5f;background:#0e1e35;color:#94a3b8;font-size:14px;font-weight:700;cursor:pointer;font-family:DM Sans,sans-serif;';
+        depoisBtn.onclick = function() {{
+            fechar('_btn_boas_vindas_depois');
+        }};
+
+        var comecarBtn = doc.createElement('button');
+        comecarBtn.textContent = {json.dumps(_rotulo_bv)};
+        comecarBtn.style.cssText = 'padding:12px;border-radius:10px;border:none;background:linear-gradient(90deg,#0b7bd4,#00c853);color:#fff;font-size:14px;font-weight:700;cursor:pointer;font-family:DM Sans,sans-serif;';
+        comecarBtn.onclick = function() {{
+            fechar('_btn_boas_vindas_comecar');
+        }};
+
+        btnsRow.appendChild(depoisBtn);
+        btnsRow.appendChild(comecarBtn);
+        box.appendChild(fecharBtn);
+        box.appendChild(tit);
+        box.appendChild(sub);
+        box.appendChild(passos);
+        box.appendChild(btnsRow);
+        ov.appendChild(box);
+        doc.body.appendChild(ov);
+    }})();
+    </script>
+    """, height=0, scrolling=False)
+
+
+_renderizar_modal_boas_vindas()
 
 with st.sidebar:
 

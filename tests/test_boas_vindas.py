@@ -84,8 +84,8 @@ class TestHtmlPassos(unittest.TestCase):
         # Concluída com check, atual em degradê/fundo gelo,
         # pendentes apagadas.
         self.assertIn("✓", html)
-        self.assertIn("linear-gradient(135deg,#0b7bd4,#00c853)", html)
-        self.assertIn("background:#eef6ff", html)
+        self.assertIn("linear-gradient(135deg,#2563eb,#16a34a)", html)
+        self.assertIn("background:#eef4fb", html)
         self.assertEqual(html.count("opacity:0.65"), 2)
 
 

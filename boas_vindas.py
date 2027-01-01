@@ -185,11 +185,11 @@ def html_passos(numero_atual) -> str:
             opacidade = ""
         elif atual:
             circulo = (
-                "background:linear-gradient(135deg,#0b7bd4,#00c853);"
+                "background:linear-gradient(135deg,#2563eb,#16a34a);"
                 "border:2px solid transparent;color:#fff;"
             )
             marca = passo["rotulo"]
-            caixa = "background:#eef6ff;border:1px solid #bfdbfe;"
+            caixa = "background:#eef4fb;border:1px solid #dbe7f3;"
             cor_chamada = "#1a2e4a"
             cor_descricao = "#475569"
             opacidade = ""

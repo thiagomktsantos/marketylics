@@ -24165,7 +24165,7 @@ def _renderizar_modal_boas_vindas():
         ov.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,0.6);z-index:999999;display:flex;align-items:center;justify-content:center;padding:24px;overflow-y:auto;';
 
         var box = doc.createElement('div');
-        box.style.cssText = 'background:#ffffff;border-radius:20px;padding:32px;width:min(95vw,560px);box-shadow:0 20px 60px rgba(15,23,42,0.35);border:1px solid #e6eaf0;font-family:DM Sans,sans-serif;position:relative;';
+        box.style.cssText = 'background:#ffffff;border-radius:20px;padding:0;overflow:hidden;width:min(95vw,560px);box-shadow:0 20px 60px rgba(15,23,42,0.35);border:1px solid #e6eaf0;font-family:DM Sans,sans-serif;position:relative;';
 
         function fechar(chave) {{
             ov.remove();
@@ -24183,17 +24183,17 @@ def _renderizar_modal_boas_vindas():
         var fecharBtn = doc.createElement('button');
         fecharBtn.textContent = '×';
         fecharBtn.setAttribute('aria-label', 'Fechar');
-        fecharBtn.style.cssText = 'position:absolute;top:14px;right:16px;background:none;border:none;color:#94a3b8;font-size:24px;line-height:1;cursor:pointer;font-family:DM Sans,sans-serif;';
+        fecharBtn.style.cssText = 'background:none;border:none;color:rgba(255,255,255,0.85);font-size:24px;line-height:1;cursor:pointer;font-family:DM Sans,sans-serif;padding:2px 6px;border-radius:8px;';
         fecharBtn.onclick = function() {{
             fechar('_btn_boas_vindas_depois');
         }};
 
         var tit = doc.createElement('div');
-        tit.style.cssText = 'font-size:22px;font-weight:800;color:#1a2e4a;text-align:center;margin-bottom:8px;';
+        tit.style.cssText = 'font-size:20px;font-weight:800;color:#ffffff;text-align:left;';
         tit.textContent = {json.dumps(_etapa_bv["titulo"])};
 
         var sub = doc.createElement('div');
-        sub.style.cssText = 'font-size:14px;color:#64748b;text-align:center;line-height:1.6;margin-bottom:20px;';
+        sub.style.cssText = 'font-size:14px;color:#334155;text-align:left;line-height:1.6;';
         sub.textContent = 'Etapa ' + {json.dumps(_etapa_bv["rotulo"])} + ' de 04';
 
         var passos = doc.createElement('div');
@@ -24211,18 +24211,34 @@ def _renderizar_modal_boas_vindas():
 
         var comecarBtn = doc.createElement('button');
         comecarBtn.textContent = {json.dumps(_rotulo_bv)};
-        comecarBtn.style.cssText = 'padding:12px;border-radius:10px;border:none;background:linear-gradient(90deg,#0b7bd4,#00c853);color:#fff;font-size:14px;font-weight:700;cursor:pointer;font-family:DM Sans,sans-serif;';
+        comecarBtn.style.cssText = 'padding:12px;border-radius:10px;border:none;background:linear-gradient(90deg,#2563eb,#16a34a);color:#fff;font-size:14px;font-weight:700;cursor:pointer;font-family:DM Sans,sans-serif;';
         comecarBtn.onclick = function() {{
             fechar('_btn_boas_vindas_comecar');
         }};
 
         btnsRow.appendChild(depoisBtn);
         btnsRow.appendChild(comecarBtn);
-        box.appendChild(fecharBtn);
-        box.appendChild(tit);
-        box.appendChild(sub);
-        box.appendChild(passos);
-        box.appendChild(btnsRow);
+
+        // Mesmo padrão do modal "Falar com a equipe" do site:
+        // topo em degradê azul→verde com título branco à esquerda
+        // e X à direita, faixa gelo abaixo, corpo branco.
+        var topo = doc.createElement('div');
+        topo.style.cssText = 'display:flex;align-items:flex-start;justify-content:space-between;gap:16px;background:linear-gradient(90deg,#1a2e4a,#2563eb,#16a34a);padding:16px 24px;';
+        topo.appendChild(tit);
+        topo.appendChild(fecharBtn);
+
+        var faixa = doc.createElement('div');
+        faixa.style.cssText = 'background:#eef4fb;border-bottom:1px solid #dbe7f3;padding:10px 24px;';
+        faixa.appendChild(sub);
+
+        var corpo = doc.createElement('div');
+        corpo.style.cssText = 'padding:20px 24px 24px;';
+        corpo.appendChild(passos);
+        corpo.appendChild(btnsRow);
+
+        box.appendChild(topo);
+        box.appendChild(faixa);
+        box.appendChild(corpo);
         ov.appendChild(box);
         doc.body.appendChild(ov);
     }})();

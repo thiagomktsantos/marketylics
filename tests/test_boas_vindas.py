@@ -72,6 +72,15 @@ class TestEtapas(unittest.TestCase):
         self.assertTrue(boas_vindas.deve_mostrar(metadata, COMPLETO, []))
 
 
+class TestTextoPoucosPassos(unittest.TestCase):
+    def test_faixa_explica_poucos_passos_sem_contagem(self):
+        texto = boas_vindas.TEXTO_POUCOS_PASSOS
+        self.assertIn("poucos passos", texto)
+        self.assertIn("análises", texto)
+        self.assertNotIn("de 04", texto)
+        self.assertNotIn("Etapa", texto)
+
+
 class TestHtmlPassos(unittest.TestCase):
     def test_contagem_horizontal_com_os_quatro_nomes(self):
         html = boas_vindas.html_passos(1)

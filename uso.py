@@ -719,6 +719,22 @@ def estimar_custo_google_ads_apify_periodo(
     return resultado
 
 
+# Preço do Facebook Ad Library Scraper na foto de 17/12/2026
+# (DADOS_ENVIADOS_20261217): a partir de US$ 0,75 por 1.000 anúncios.
+# Só serve de estimativa quando o custo medido do run não veio; o
+# custo real continua sendo o usageTotalUsd do evento.
+PRECO_META_ADS_APIFY_1000_ANUNCIOS_USD = 0.75
+
+
+def custo_estimado_coleta_meta_ads_apify(anuncios):
+    """Estimativa de uma coleta do Meta pelo preço registrado."""
+    return (
+        max(0.0, _numero(anuncios))
+        / 1000
+        * PRECO_META_ADS_APIFY_1000_ANUNCIOS_USD
+    )
+
+
 def rotulo_apify(evento):
     metadados = (evento or {}).get("metadados") or {}
     ator = str(metadados.get("ator") or "").strip()

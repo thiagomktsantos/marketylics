@@ -42,6 +42,7 @@ import cache_memoria as _cache_memoria
 import detalhe_erro_midia as _detalhe_erro_midia
 import redes_coleta as _redes_coleta
 import boas_vindas as _boas_vindas
+import apify_custo as _apify_custo
 import verificacoes_fundo as _verificacoes_fundo
 
 # ---- Relatório em PDF: a mesma análise da plataforma, formatada ----
@@ -36941,18 +36942,29 @@ elif st.session_state.pagina == "ads":
 
     def _apify_run_sync(search_term: str, limit: int = 100, deadline_seconds: int = 180, country: str = "ALL", exact_phrase: bool = False, user_id: str = None, empresa: str = None) -> tuple:
         _inicio_uso_apify = time.monotonic()
-        _estado_uso_apify = {"run_id": None, "dataset_id": None, "usage_total_usd": 0, "usage": {}, "stats": {}, "registrado": False}
+        _estado_uso_apify = {"run_id": None, "dataset_id": None, "usage_total_usd": 0, "usage": {}, "stats": {}, "charged_event_counts": {}, "status_url": None, "coletou": False, "registrado": False}
         def _registrar_apify_uso(status_uso, itens_uso=0, erro_uso=""):
             if _estado_uso_apify["registrado"]:
                 return
             _estado_uso_apify["registrado"] = True
+            if _estado_uso_apify.get("coletou") and _estado_uso_apify.get("status_url"):
+                # A Apify fecha o custo com atraso apos o SUCCEEDED:
+                # reler ate aparecer/estabilizar antes de gravar, senao
+                # coleta rapida grava zero e coleta longa subconta.
+                def _ler_run_custo():
+                    return _http_get(_estado_uso_apify["status_url"], timeout=15).json().get("data", {})
+                _apify_custo.aguardar_custo_final(_ler_run_custo, _estado_uso_apify)
+            _custo_evento, _fonte_evento = _apify_custo.decidir_custo_evento(
+                "meta_ads", itens_uso, _estado_uso_apify.get("usage_total_usd"),
+                tem_run=bool(_estado_uso_apify.get("run_id")),
+            )
             registrar_evento_uso(
                 user_id=user_id, fornecedor="apify",
                 servico="meta_ads", operacao="coleta_meta_ads",
                 quantidade=itens_uso, unidade="item",
                 duracao_ms=int((time.monotonic() - _inicio_uso_apify) * 1000),
-                custo_usd=_estado_uso_apify.get("usage_total_usd") or 0,
-                custo_fonte="apify_usage_total_usd", status=status_uso,
+                custo_usd=_custo_evento,
+                custo_fonte=_fonte_evento, status=status_uso,
                 metadados={
                     "ator": APIFY_ACTOR_ID, "empresa": str(empresa or "")[:160],
                     "run_id": _estado_uso_apify.get("run_id"),
@@ -36960,6 +36972,9 @@ elif st.session_state.pagina == "ads":
                     "limite_solicitado": limit,
                     "usage": _estado_uso_apify.get("usage") or {},
                     "stats": _estado_uso_apify.get("stats") or {},
+                    "charged_event_counts": _estado_uso_apify.get("charged_event_counts") or {},
+                    "custo_medido_usd": _estado_uso_apify.get("usage_total_usd") or 0,
+                    "releituras_custo": _estado_uso_apify.get("releituras_custo") or 0,
                     "erro": str(erro_uso or "")[:240],
                 },
             )
@@ -37035,13 +37050,15 @@ elif st.session_state.pagina == "ads":
         run_id     = run_data.get("data", {}).get("id") or run_data.get("id")
         dataset_id = run_data.get("data", {}).get("defaultDatasetId") or run_data.get("defaultDatasetId")
         _dados_run_uso = run_data.get("data", {}) if isinstance(run_data, dict) else {}
-        _estado_uso_apify.update({"run_id": run_id, "dataset_id": dataset_id, "usage_total_usd": _dados_run_uso.get("usageTotalUsd") or 0, "usage": _dados_run_uso.get("usage") or {}, "stats": _dados_run_uso.get("stats") or {}})
+        _estado_uso_apify.update({"run_id": run_id, "dataset_id": dataset_id})
+        _apify_custo.atualizar_estado_custo(_estado_uso_apify, _dados_run_uso)
 
         if not run_id:
             _registrar_apify_uso("erro", 0, f"Apify não retornou run ID. Resposta: {run_data}")
             return [], [], f"Apify não retornou run ID. Resposta: {run_data}"
 
         status_url = f"https://api.apify.com/v2/actor-runs/{run_id}?token={api_token}"
+        _estado_uso_apify["status_url"] = status_url
         deadline   = _time.time() + deadline_seconds
         status     = "RUNNING"
         while _time.time() < deadline:
@@ -37049,7 +37066,7 @@ elif st.session_state.pagina == "ads":
                 r_st   = _http_get(status_url, timeout=15)
                 jdata  = r_st.json().get("data", {})
                 status = jdata.get("status", "RUNNING")
-                _estado_uso_apify.update({"usage_total_usd": jdata.get("usageTotalUsd") or _estado_uso_apify.get("usage_total_usd") or 0, "usage": jdata.get("usage") or _estado_uso_apify.get("usage") or {}, "stats": jdata.get("stats") or _estado_uso_apify.get("stats") or {}})
+                _apify_custo.atualizar_estado_custo(_estado_uso_apify, jdata)
                 if not dataset_id:
                     dataset_id = jdata.get("defaultDatasetId") or dataset_id
             except Exception:
@@ -37061,6 +37078,7 @@ elif st.session_state.pagina == "ads":
         if status != "SUCCEEDED":
             _registrar_apify_uso("erro", 0, f"Run Apify terminou com status: {status}")
             return [], [], f"Run Apify terminou com status: {status}"
+        _estado_uso_apify["coletou"] = True
         if not dataset_id:
             _registrar_apify_uso("erro", 0, "Apify não retornou dataset ID.")
             return [], [], "Apify não retornou dataset ID."
@@ -44639,18 +44657,29 @@ elif st.session_state.pagina == "google_ads":
 
     def _apify_run_sync(search_term: str, limit: int = 1000, deadline_seconds: int = 600, region: str = "BR", on_chunk=None, chunk_size: int = 50, ids_alvo=None, user_id: str = None, empresa: str = None) -> tuple:
         _inicio_uso_apify = time.monotonic()
-        _estado_uso_apify = {"run_id": None, "dataset_id": None, "usage_total_usd": 0, "usage": {}, "stats": {}, "registrado": False}
+        _estado_uso_apify = {"run_id": None, "dataset_id": None, "usage_total_usd": 0, "usage": {}, "stats": {}, "charged_event_counts": {}, "status_url": None, "coletou": False, "registrado": False}
         def _registrar_apify_uso(status_uso, itens_uso=0, erro_uso=""):
             if _estado_uso_apify["registrado"]:
                 return
             _estado_uso_apify["registrado"] = True
+            if _estado_uso_apify.get("coletou") and _estado_uso_apify.get("status_url"):
+                # A Apify fecha o custo com atraso apos o SUCCEEDED:
+                # reler ate aparecer/estabilizar antes de gravar, senao
+                # coleta rapida grava zero e coleta longa subconta.
+                def _ler_run_custo():
+                    return _http_get(_estado_uso_apify["status_url"], timeout=15).json().get("data", {})
+                _apify_custo.aguardar_custo_final(_ler_run_custo, _estado_uso_apify)
+            _custo_evento, _fonte_evento = _apify_custo.decidir_custo_evento(
+                "google_ads", itens_uso, _estado_uso_apify.get("usage_total_usd"),
+                tem_run=bool(_estado_uso_apify.get("run_id")),
+            )
             registrar_evento_uso(
                 user_id=user_id, fornecedor="apify",
                 servico="google_ads", operacao="coleta_google_ads",
                 quantidade=itens_uso, unidade="item",
                 duracao_ms=int((time.monotonic() - _inicio_uso_apify) * 1000),
-                custo_usd=_estado_uso_apify.get("usage_total_usd") or 0,
-                custo_fonte="apify_usage_total_usd", status=status_uso,
+                custo_usd=_custo_evento,
+                custo_fonte=_fonte_evento, status=status_uso,
                 metadados={
                     "ator": APIFY_ACTOR_ID, "empresa": str(empresa or "")[:160],
                     "run_id": _estado_uso_apify.get("run_id"),
@@ -44658,6 +44687,9 @@ elif st.session_state.pagina == "google_ads":
                     "limite_solicitado": limit,
                     "usage": _estado_uso_apify.get("usage") or {},
                     "stats": _estado_uso_apify.get("stats") or {},
+                    "charged_event_counts": _estado_uso_apify.get("charged_event_counts") or {},
+                    "custo_medido_usd": _estado_uso_apify.get("usage_total_usd") or 0,
+                    "releituras_custo": _estado_uso_apify.get("releituras_custo") or 0,
                     "erro": str(erro_uso or "")[:240],
                 },
             )
@@ -44697,7 +44729,8 @@ elif st.session_state.pagina == "google_ads":
         run_id     = run_data.get("data", {}).get("id") or run_data.get("id")
         dataset_id = run_data.get("data", {}).get("defaultDatasetId") or run_data.get("defaultDatasetId")
         _dados_run_uso = run_data.get("data", {}) if isinstance(run_data, dict) else {}
-        _estado_uso_apify.update({"run_id": run_id, "dataset_id": dataset_id, "usage_total_usd": _dados_run_uso.get("usageTotalUsd") or 0, "usage": _dados_run_uso.get("usage") or {}, "stats": _dados_run_uso.get("stats") or {}})
+        _estado_uso_apify.update({"run_id": run_id, "dataset_id": dataset_id})
+        _apify_custo.atualizar_estado_custo(_estado_uso_apify, _dados_run_uso)
 
         if not run_id:
             print(f"[APIFY-DEBUG] termo={termo!r} sem run_id na resposta: {run_data}", flush=True)
@@ -44705,6 +44738,7 @@ elif st.session_state.pagina == "google_ads":
             return [], [], f"Apify não retornou run ID. Resposta: {run_data}"
 
         status_url = f"https://api.apify.com/v2/actor-runs/{run_id}?token={api_token}"
+        _estado_uso_apify["status_url"] = status_url
         deadline   = _time.time() + deadline_seconds
         status     = "RUNNING"
         while _time.time() < deadline:
@@ -44712,7 +44746,7 @@ elif st.session_state.pagina == "google_ads":
                 r_st   = _http_get(status_url, timeout=15)
                 jdata  = r_st.json().get("data", {})
                 status = jdata.get("status", "RUNNING")
-                _estado_uso_apify.update({"usage_total_usd": jdata.get("usageTotalUsd") or _estado_uso_apify.get("usage_total_usd") or 0, "usage": jdata.get("usage") or _estado_uso_apify.get("usage") or {}, "stats": jdata.get("stats") or _estado_uso_apify.get("stats") or {}})
+                _apify_custo.atualizar_estado_custo(_estado_uso_apify, jdata)
                 if not dataset_id:
                     dataset_id = jdata.get("defaultDatasetId") or dataset_id
             except Exception:
@@ -44726,6 +44760,7 @@ elif st.session_state.pagina == "google_ads":
         if status != "SUCCEEDED":
             _registrar_apify_uso("erro", 0, f"Run Apify terminou com status: {status}")
             return [], [], f"Run Apify terminou com status: {status}"
+        _estado_uso_apify["coletou"] = True
         if not dataset_id:
             _registrar_apify_uso("erro", 0, "Apify não retornou dataset ID.")
             return [], [], "Apify não retornou dataset ID."

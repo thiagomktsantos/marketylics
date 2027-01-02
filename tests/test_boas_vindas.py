@@ -45,7 +45,7 @@ class TestEtapas(unittest.TestCase):
             boas_vindas.etapa_pendente(COMPLETO, COLETA + ANALISE)
         )
         self.assertFalse(
-            boas_vindas.deve_mostrar({}, COMPLETO, COLETA + ANALISE)
+            boas_vindas.deve_mostrar(COMPLETO, COLETA + ANALISE)
         )
 
     def test_coleta_com_erro_nao_conta(self):
@@ -56,20 +56,20 @@ class TestEtapas(unittest.TestCase):
 
     def test_sem_leitura_nao_cobra_03_04(self):
         self.assertIsNone(boas_vindas.etapa_pendente(COMPLETO, None))
-        self.assertFalse(boas_vindas.deve_mostrar({}, COMPLETO, None))
+        self.assertFalse(boas_vindas.deve_mostrar(COMPLETO, None))
 
-    def test_dispensa_so_naquela_etapa(self):
-        metadata = {boas_vindas.CHAVE_DISPENSAS_ETAPAS: [1]}
-        self.assertFalse(boas_vindas.deve_mostrar(metadata, dados(), []))
-        # Próxima etapa pendente aparece no próximo login.
+    def test_etapa_pendente_sempre_mostra_ate_concluir(self):
+        # Fechar só vale para a sessão: sem dispensa gravada, a
+        # mesma etapa pendente volta no próximo login.
+        self.assertTrue(boas_vindas.deve_mostrar(dados(), []))
         self.assertTrue(
-            boas_vindas.deve_mostrar(metadata, dados(empresa="Loja"), [])
+            boas_vindas.deve_mostrar(dados(empresa="Loja"), [])
         )
-
-    def test_dispensa_antiga_cobre_01_02(self):
-        metadata = {boas_vindas.CHAVE_DISPENSA: True}
-        self.assertFalse(boas_vindas.deve_mostrar(metadata, dados(), []))
-        self.assertTrue(boas_vindas.deve_mostrar(metadata, COMPLETO, []))
+        self.assertTrue(boas_vindas.deve_mostrar(COMPLETO, []))
+        self.assertTrue(boas_vindas.deve_mostrar(COMPLETO, COLETA))
+        self.assertFalse(
+            boas_vindas.deve_mostrar(COMPLETO, COLETA + ANALISE)
+        )
 
 
 class TestTextoPoucosPassos(unittest.TestCase):

@@ -8,12 +8,11 @@ Thiago, 2026-12-31):
 - 03 sem coletas: hora de coletar os dados;
 - 04 sem análises: hora de saber como está com os concorrentes.
 
-Quem completou tudo não vê. Dispensar não volta a incomodar naquela
-etapa, mas a próxima etapa pendente aparece no próximo login. As
-dispensas ficam nos metadados do usuário no Supabase Auth
-(``user_metadata.boas_vindas_etapas_vistas``, lista de números) — sem
-SQL novo. A dispensa antiga (``boas_vindas_visto``, do modal único de
-3 passos) conta como etapas 01 e 02 dispensadas.
+Quem completou tudo não vê. A etapa pendente aparece a cada login
+até ser concluída (decisão do Thiago, 2027-01-01): fechar no X, em
+"Ver depois" ou pelo botão principal só fecha naquela sessão, sem
+gravar dispensa da etapa. Dispensas antigas gravadas nos metadados
+do usuário são ignoradas.
 
 Visual (pedidos do Thiago, 2026-12-31 e 2027-01-01): modal branco
 com as 4 etapas na horizontal (1-Empresa, 2-Concorrência,
@@ -28,14 +27,11 @@ funil de uso). Sem leitura das atividades (``None``), as etapas 03/04
 não são cobradas — nunca afirmar pendência sem prova.
 """
 
-CHAVE_DISPENSA = "boas_vindas_visto"
-
 # Faixa gelo abaixo do topo do modal (sem contagem de etapas).
 TEXTO_POUCOS_PASSOS = (
     "Em poucos passos você cadastra, coleta e já obtém as suas "
     "análises competitivas."
 )
-CHAVE_DISPENSAS_ETAPAS = "boas_vindas_etapas_vistas"
 
 ETAPAS = (
     {
@@ -151,25 +147,14 @@ def etapa_pendente(dados, atividades):
     return None
 
 
-def etapas_dispensadas(user_metadata) -> set:
-    metadata = user_metadata or {}
-    vistas = set()
-    for valor in metadata.get(CHAVE_DISPENSAS_ETAPAS) or []:
-        try:
-            vistas.add(int(valor))
-        except (TypeError, ValueError):
-            continue
-    if metadata.get(CHAVE_DISPENSA):
-        # Modal antigo (único, 3 passos) cobria empresa e concorrentes.
-        vistas.update((1, 2))
-    return vistas
+def deve_mostrar(dados, atividades) -> bool:
+    """Sempre mostrar a etapa pendente até ela ser concluída.
 
-
-def deve_mostrar(user_metadata, dados, atividades) -> bool:
-    etapa = etapa_pendente(dados, atividades)
-    if etapa is None:
-        return False
-    return etapa["numero"] not in etapas_dispensadas(user_metadata)
+    Fechar o modal só vale para a sessão atual (flag no app.py);
+    nenhuma dispensa é gravada, então no próximo login a mesma
+    etapa pendente volta a aparecer.
+    """
+    return etapa_pendente(dados, atividades) is not None
 
 
 def comeco_completo(dados) -> bool:
@@ -183,7 +168,7 @@ def html_passos(numero_atual) -> str:
     ligados por uma linha: atual destacada (círculo em degradê),
     concluídas com ✓ verde e pendentes apagadas (cinza). Abaixo, a
     caixa gelo com a chamada/descrição só da etapa atual. Só visual:
-    a lógica de etapa/dispensa não muda.
+    a lógica de etapa não muda.
     """
     itens = []
     for indice, passo in enumerate(ETAPAS):

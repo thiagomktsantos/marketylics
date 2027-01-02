@@ -24039,33 +24039,14 @@ if st.session_state.get("user"):
             if _barrar_se_bloqueada(st.session_state.user):
                 st.rerun()
 
-def _dispensar_boas_vindas(numero_etapa):
-    """Persiste a dispensa da etapa nos metadados do usuário (sem SQL).
+def _fechar_boas_vindas_sessao():
+    """Fecha o modal só nesta sessão, sem gravar dispensa.
 
-    Mesmo caminho do nome do usuário (auth.update_user). A flag de
-    sessão esconde o modal na hora mesmo se a gravação falhar; nesse
-    caso ele pode voltar no próximo login, nunca em loop no mesmo.
-    Dispensar uma etapa não dispensa as próximas.
+    Decisão do Thiago (2027-01-01): a etapa pendente aparece a
+    cada login até ser concluída — fechar no X, em "Ver depois"
+    ou pelo botão principal não dispensa a etapa.
     """
-    st.session_state["_boas_vindas_dispensado_sessao"] = True
-    try:
-        metadata = getattr(
-            st.session_state.get("user"), "user_metadata", None
-        ) or {}
-        vistas = sorted(
-            _boas_vindas.etapas_dispensadas(metadata) | {numero_etapa}
-        )
-        res = supabase.auth.update_user(
-            {"data": {_boas_vindas.CHAVE_DISPENSAS_ETAPAS: vistas}}
-        )
-        if res.user:
-            st.session_state.user = res.user
-    except Exception as exc:
-        print(
-            "[BOAS-VINDAS] dispensa não persistida: "
-            f"{type(exc).__name__}",
-            flush=True,
-        )
+    st.session_state["_boas_vindas_fechado_sessao"] = True
 
 
 def _renderizar_modal_boas_vindas():
@@ -24078,18 +24059,17 @@ def _renderizar_modal_boas_vindas():
     abaixo do topo explica que em poucos passos dá para obter
     as análises, e o X de fechar é preto em círculo branco.
     Botões lado a lado, Esc/clique fora fecham. A cada login mostra
-    a etapa pendente atual; quem completou tudo não vê, e dispensar
-    uma etapa não dispensa as próximas.
+    a etapa pendente atual até ela ser concluída; quem completou
+    tudo não vê, e fechar só vale para a sessão atual.
     """
     usuario = st.session_state.get("user")
     if not usuario:
         return
-    if st.session_state.get("_boas_vindas_dispensado_sessao"):
+    if st.session_state.get("_boas_vindas_fechado_sessao"):
         return
     if st.session_state.get("pagina") not in ("home", "cad", "geral"):
         return
     dados = st.session_state.get("dados") or {}
-    metadata = getattr(usuario, "user_metadata", None) or {}
     # Coletas/análises pelas atividades concluídas (mesmos tipos do
     # funil), lidas uma vez por sessão. Falha de leitura = None e as
     # etapas 03/04 não são cobradas.
@@ -24113,7 +24093,7 @@ def _renderizar_modal_boas_vindas():
         except Exception:
             st.session_state["_boas_vindas_atividades"] = None
     _atividades_bv = st.session_state.get("_boas_vindas_atividades")
-    if not _boas_vindas.deve_mostrar(metadata, dados, _atividades_bv):
+    if not _boas_vindas.deve_mostrar(dados, _atividades_bv):
         return
     _etapa_bv = _boas_vindas.etapa_pendente(dados, _atividades_bv)
     _destino_bv = _etapa_bv["pagina"]
@@ -24121,11 +24101,11 @@ def _renderizar_modal_boas_vindas():
 
     with st.container(key="_ghost_wrap_boas_vindas"):
         if st.button("_boas_vindas_comecar_", key="_btn_boas_vindas_comecar"):
-            _dispensar_boas_vindas(_etapa_bv["numero"])
+            _fechar_boas_vindas_sessao()
             trocar_pagina(_destino_bv)
             st.rerun()
         if st.button("_boas_vindas_depois_", key="_btn_boas_vindas_depois"):
-            _dispensar_boas_vindas(_etapa_bv["numero"])
+            _fechar_boas_vindas_sessao()
             st.rerun()
 
     st.markdown("""
